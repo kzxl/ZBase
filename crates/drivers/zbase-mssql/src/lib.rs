@@ -11,10 +11,11 @@
 
 pub mod decode;
 pub mod metadata;
+mod programmable;
 pub mod session;
 pub mod sp_runner;
 
-pub use session::{build_mssql_config, MssqlSession};
+pub use session::{build_mssql_config, MssqlSession, DEFAULT_MAX_ROWS};
 pub use sp_runner::{
     build_deploy_script, build_exec_script, supports_create_or_alter, to_create_or_alter,
     ParamValue,

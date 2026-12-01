@@ -168,7 +168,11 @@ pub struct EnvGuard;
 
 impl EnvGuard {
     pub fn check_sql(env: EnvTier, read_only: bool, sql: &str) -> Result<(), DbError> {
-        let upper = sql.to_ascii_uppercase();
+        if sql.trim().is_empty() {
+            return Err(DbError::InvalidArgument("SQL batch is empty".into()));
+        }
+        let scrubbed = strip_sql_comments_and_strings(sql);
+        let upper = scrubbed.to_ascii_uppercase();
         let trimmed = upper.trim_start();
         if trimmed.is_empty() {
             return Err(DbError::InvalidArgument("SQL batch is empty".into()));
@@ -196,6 +200,48 @@ impl EnvGuard {
         }
         Ok(())
     }
+}
+
+fn strip_sql_comments_and_strings(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut chars = sql.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if ch == '-' && chars.peek() == Some(&'-') {
+            chars.next();
+            out.push(' ');
+            for c in chars.by_ref() {
+                if c == '\n' {
+                    out.push('\n');
+                    break;
+                }
+            }
+        } else if ch == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            out.push(' ');
+            while let Some(c) = chars.next() {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+        } else if ch == '\'' {
+            out.push(' ');
+            while let Some(c) = chars.next() {
+                if c == '\'' {
+                    if chars.peek() == Some(&'\'') {
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+
+    out
 }
 
 fn is_mutating_keyword(upper: &str) -> bool {
@@ -242,6 +288,26 @@ mod tests {
         );
         assert!(EnvGuard::check_sql(EnvTier::Dev, true, "SELECT * FROM dbo.Orders").is_ok());
         assert!(EnvGuard::check_sql(EnvTier::Dev, true, "UPDATE dbo.Orders SET X = 1").is_err());
+
+        // Strings and comments must not cause false positives or hide missing WHERE.
+        assert!(
+            EnvGuard::check_sql(
+                EnvTier::Dev,
+                true,
+                "SELECT * FROM Logs WHERE Action = 'INSERT' -- update later"
+            )
+            .is_ok()
+        );
+        assert!(
+            EnvGuard::check_sql(EnvTier::Prod, false, "DELETE FROM Orders -- WHERE id = 1")
+                .is_err()
+        );
+        assert!(
+            EnvGuard::check_sql(EnvTier::Prod, false, "/* note */ DROP TABLE Users").is_err()
+        );
+        assert!(
+            EnvGuard::check_sql(EnvTier::Dev, true, "/* note */ DROP TABLE Users").is_err()
+        );
     }
 
     #[test]

@@ -5,7 +5,10 @@ use super::state::{
 use super::ZBaseApp;
 use crate::engine::worker::WorkerResponse;
 use crate::platform::config::profiles_path;
-use zbase_core::{export_csv_file, save_profiles, ConnectionProfile};
+use std::path::Path;
+use zbase_core::{
+    export_csv_file, export_json_file, save_profiles, ConnectionProfile, DbError, ResultSet,
+};
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, pull_objects_to_dir};
 use zero_ui::{StatusTone, UiContext};
@@ -79,7 +82,7 @@ impl ZBaseApp {
                     ResultTabView::ResultSet(0)
                 };
                 tab.exec_state = QueryExecState::Ready(out);
-                tab.scroll_row = 0;
+                tab.reset_result_view_state();
                 self.notice = Some(NoticeBanner {
                     message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
                     tone: StatusTone::Success,
@@ -186,7 +189,7 @@ impl ZBaseApp {
                             ResultTabView::ResultSet(0)
                         };
                         tab.exec_state = QueryExecState::Ready(output);
-                        tab.scroll_row = 0;
+                        tab.reset_result_view_state();
                     }
                     self.notice = Some(NoticeBanner {
                         message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
@@ -207,6 +210,19 @@ impl ZBaseApp {
     }
 
     pub(crate) fn export_active_csv(&mut self) {
+        self.export_active_table("csv", "CSV", export_csv_file);
+    }
+
+    pub(crate) fn export_active_json(&mut self) {
+        self.export_active_table("json", "JSON", export_json_file);
+    }
+
+    fn export_active_table(
+        &mut self,
+        ext: &str,
+        label: &str,
+        writer: fn(&ResultSet, &Path) -> Result<usize, DbError>,
+    ) {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
@@ -222,8 +238,8 @@ impl ZBaseApp {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect();
-        let path = self.export_dir.join(format!("{safe_name}_export.csv"));
-        match export_csv_file(rs, &path) {
+        let path = self.export_dir.join(format!("{safe_name}_export.{ext}"));
+        match writer(rs, &path) {
             Ok(count) => {
                 self.notice = Some(NoticeBanner {
                     message: format!("Exported {count} row(s) to {}", path.display()),
@@ -232,11 +248,41 @@ impl ZBaseApp {
             }
             Err(err) => {
                 self.notice = Some(NoticeBanner {
-                    message: format!("CSV export failed: {err}"),
+                    message: format!("{label} export failed: {err}"),
                     tone: StatusTone::Danger,
                 });
             }
         }
+    }
+
+    pub(crate) fn copy_selected_row(&mut self) {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
+            return;
+        };
+        let Some(rs) = tab.active_result_set() else {
+            self.notice = Some(NoticeBanner {
+                message: "No active result set to copy.".into(),
+                tone: StatusTone::Warning,
+            });
+            return;
+        };
+        if rs.row_count() == 0 {
+            self.notice = Some(NoticeBanner {
+                message: "Result set has 0 rows.".into(),
+                tone: StatusTone::Warning,
+            });
+            return;
+        }
+        let row_idx = tab
+            .selected_row
+            .unwrap_or(0)
+            .min(rs.row_count().saturating_sub(1));
+        let tsv = rs.format_row_tsv(row_idx);
+        let _ = zero_ui::clipboard::set_text(&tsv);
+        self.notice = Some(NoticeBanner {
+            message: format!("Copied row {} ({} chars)", row_idx + 1, tsv.len()),
+            tone: StatusTone::Success,
+        });
     }
 
     pub(crate) fn git_pull_to_workspace(&mut self) {

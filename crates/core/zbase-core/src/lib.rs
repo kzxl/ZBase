@@ -24,7 +24,7 @@ pub use driver::{
     ProgrammableExt, RuntimeSecret,
 };
 pub use error::DbError;
-pub use export::{export_csv, export_csv_file, export_json};
+pub use export::{export_csv, export_csv_file, export_json, export_json_file};
 pub use value::{
     ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,
 };

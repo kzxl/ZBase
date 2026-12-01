@@ -6,7 +6,10 @@ mod update;
 mod update_ops;
 
 use crate::engine::WorkbenchEngine;
-use crate::platform::config::{default_export_dir, default_git_workspace_dir, AppConfig, Language};
+use crate::platform::config::{
+    config_path, default_export_dir, default_git_workspace_dir, load_config, save_config,
+    AppConfig, Language,
+};
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use drawer_state::DrawerCache;
@@ -19,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use zbase_core::{CatalogNode, ConnectionProfile, DbKind};
 use zbase_git::DriftEntry;
-use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplication};
+use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplication, ZTheme};
 
 pub struct ZBaseApp {
     pub dark_theme: bool,
@@ -48,6 +51,7 @@ pub struct ZBaseApp {
     pub saved_profiles: Vec<ConnectionProfile>,
     pub git_repo_dir: PathBuf,
     pub export_dir: PathBuf,
+    pub config_path: PathBuf,
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
@@ -93,6 +97,7 @@ impl ZBaseApp {
             saved_profiles: Vec::new(),
             git_repo_dir: default_git_workspace_dir(),
             export_dir: default_export_dir(),
+            config_path: config_path(),
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
             notice: None,
@@ -102,6 +107,31 @@ impl ZBaseApp {
 
     pub fn tr(&self) -> &'static Strings {
         i18n::strings(self.language)
+    }
+
+    pub fn load_persisted_config(&mut self, ctx: &mut UiContext) {
+        let cfg = load_config(&self.config_path);
+        self.dark_theme = cfg.dark_theme;
+        self.language = cfg.language;
+        self.sidebar_width = cfg.sidebar_width.clamp(180.0, 420.0);
+        self.drawer_width = cfg.drawer_width.clamp(240.0, 560.0);
+        self.editor_rows = cfg.editor_rows.clamp(4, 24);
+        ctx.theme = if self.dark_theme {
+            ZTheme::obsidian_dark()
+        } else {
+            ZTheme::clean_light()
+        };
+    }
+
+    pub fn save_persisted_config(&self) {
+        let cfg = AppConfig {
+            dark_theme: self.dark_theme,
+            sidebar_width: self.sidebar_width,
+            drawer_width: self.drawer_width,
+            editor_rows: self.editor_rows,
+            language: self.language,
+        };
+        let _ = save_config(&self.config_path, &cfg);
     }
 
     pub fn active_row_count(&self) -> usize {
@@ -181,6 +211,7 @@ fn item_matches(node: &CatalogNode, needle: &str) -> bool {
 impl ZApplication for ZBaseApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
         self.bootstrap(ctx);
+        self.load_persisted_config(ctx);
         self.engine.start_worker(Some(ctx.waker()));
     }
 

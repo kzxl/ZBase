@@ -61,6 +61,15 @@ pub fn export_json(rs: &ResultSet, out: &mut impl Write) -> Result<usize, DbErro
     Ok(rows)
 }
 
+pub fn export_json_file(rs: &ResultSet, path: &Path) -> Result<usize, DbError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = File::create(path)?;
+    let mut writer = BufWriter::new(file);
+    export_json(rs, &mut writer)
+}
+
 fn cell_to_json(col: Option<&ColumnData>, row: usize) -> Value {
     let Some(col) = col else {
         return Value::Null;

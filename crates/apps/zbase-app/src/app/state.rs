@@ -4,7 +4,7 @@ use zbase_core::{
     AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, ResultSet,
     RuntimeSecret,
 };
-use zero_ui::{StatusTone, TextAreaState, TextInputState};
+use zero_ui::{SortDirection, StatusTone, TextAreaState, TextInputState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionState {
@@ -77,6 +77,9 @@ pub struct QueryTabState {
     pub exec_state: QueryExecState,
     pub result_view: ResultTabView,
     pub scroll_row: usize,
+    pub sort_col: Option<(usize, SortDirection)>,
+    pub sorted_indices: Option<Vec<usize>>,
+    pub selected_row: Option<usize>,
 }
 
 impl QueryTabState {
@@ -92,7 +95,31 @@ impl QueryTabState {
             exec_state: QueryExecState::Idle,
             result_view: ResultTabView::ResultSet(0),
             scroll_row: 0,
+            sort_col: None,
+            sorted_indices: None,
+            selected_row: None,
         }
+    }
+
+    pub fn reset_result_view_state(&mut self) {
+        self.scroll_row = 0;
+        self.sort_col = None;
+        self.sorted_indices = None;
+        self.selected_row = None;
+    }
+
+    pub fn toggle_sort_col(&mut self, col_idx: usize) {
+        let next = match self.sort_col {
+            Some((c, SortDirection::Asc)) if c == col_idx => Some((col_idx, SortDirection::Desc)),
+            Some((c, SortDirection::Desc)) if c == col_idx => None,
+            _ => Some((col_idx, SortDirection::Asc)),
+        };
+        self.sort_col = next;
+        self.sorted_indices = next.and_then(|(c, dir)| {
+            self.active_result_set()
+                .map(|rs| rs.sorted_row_indices(c, dir == SortDirection::Asc))
+        });
+        self.scroll_row = 0;
     }
 
     pub fn output(&self) -> Option<&QueryOutput> {

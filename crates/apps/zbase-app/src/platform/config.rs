@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Language {
@@ -42,6 +43,25 @@ pub fn profiles_path() -> PathBuf {
 
 pub fn default_git_workspace_dir() -> PathBuf {
     zbase_data_dir().join("git-workspace")
+}
+
+pub fn config_path() -> PathBuf {
+    zbase_data_dir().join("config.json")
+}
+
+pub fn load_config(path: &Path) -> AppConfig {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return AppConfig::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_config(path: &Path, cfg: &AppConfig) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    fs::write(path, json).map_err(|e| e.to_string())
 }
 
 pub fn default_export_dir() -> PathBuf {

@@ -73,6 +73,10 @@ pub enum AppCommand {
     FocusSpParam(usize),
     ToggleSpParamNull(usize),
     SelectDriftEntry(usize),
+    ExportActiveJson,
+    CopySelectedRow,
+    SortResultCol(usize),
+    SelectResultRow(usize),
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -126,6 +130,8 @@ const TAG_QS_CONFIRM: u64 = 48;
 const TAG_CONNECT_NEXT_FIELD: u64 = 49;
 const TAG_CONNECT_PREV_FIELD: u64 = 50;
 const TAG_OPEN_SP_SOURCE: u64 = 51;
+const TAG_EXPORT_ACTIVE_JSON: u64 = 52;
+const TAG_COPY_SELECTED_ROW: u64 = 53;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -138,6 +144,8 @@ const BASE_SELECT_DATABASE: u64 = 8_000;
 const BASE_FOCUS_SP_PARAM: u64 = 9_000;
 const BASE_TOGGLE_SP_PARAM_NULL: u64 = 10_000;
 const BASE_SELECT_DRIFT: u64 = 11_000;
+const BASE_SORT_RESULT_COL: u64 = 12_000;
+const BASE_SELECT_RESULT_ROW: u64 = 13_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -194,6 +202,8 @@ impl AppCommand {
             Self::ConnectNextField => TAG_CONNECT_NEXT_FIELD,
             Self::ConnectPrevField => TAG_CONNECT_PREV_FIELD,
             Self::OpenSpSourceToTab => TAG_OPEN_SP_SOURCE,
+            Self::ExportActiveJson => TAG_EXPORT_ACTIVE_JSON,
+            Self::CopySelectedRow => TAG_COPY_SELECTED_ROW,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -205,6 +215,8 @@ impl AppCommand {
             Self::FocusSpParam(idx) => BASE_FOCUS_SP_PARAM + (idx as u64),
             Self::ToggleSpParamNull(idx) => BASE_TOGGLE_SP_PARAM_NULL + (idx as u64),
             Self::SelectDriftEntry(idx) => BASE_SELECT_DRIFT + (idx as u64),
+            Self::SortResultCol(idx) => BASE_SORT_RESULT_COL + (idx as u64),
+            Self::SelectResultRow(idx) => BASE_SELECT_RESULT_ROW + (idx as u64),
         }
     }
 
@@ -261,6 +273,8 @@ impl AppCommand {
             TAG_CONNECT_NEXT_FIELD => Some(Self::ConnectNextField),
             TAG_CONNECT_PREV_FIELD => Some(Self::ConnectPrevField),
             TAG_OPEN_SP_SOURCE => Some(Self::OpenSpSourceToTab),
+            TAG_EXPORT_ACTIVE_JSON => Some(Self::ExportActiveJson),
+            TAG_COPY_SELECTED_ROW => Some(Self::CopySelectedRow),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -293,6 +307,12 @@ impl AppCommand {
             }
             x if x >= BASE_SELECT_DRIFT && x < BASE_SELECT_DRIFT + RANGE_LEN => {
                 Some(Self::SelectDriftEntry((x - BASE_SELECT_DRIFT) as usize))
+            }
+            x if x >= BASE_SORT_RESULT_COL && x < BASE_SORT_RESULT_COL + RANGE_LEN => {
+                Some(Self::SortResultCol((x - BASE_SORT_RESULT_COL) as usize))
+            }
+            x if x >= BASE_SELECT_RESULT_ROW && x < BASE_SELECT_RESULT_ROW + RANGE_LEN => {
+                Some(Self::SelectResultRow((x - BASE_SELECT_RESULT_ROW) as usize))
             }
             _ => None,
         }

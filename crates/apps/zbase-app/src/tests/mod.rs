@@ -1,3 +1,5 @@
+mod ux_tests;
+
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{ActiveOverlay, QueryExecState, ResultTabView, RightDrawer, SessionState};
 use crate::app::ZBaseApp;
@@ -80,6 +82,12 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::ToggleSpParamNull(1),
         AppCommand::SelectDriftEntry(0),
         AppCommand::SelectDriftEntry(4),
+        AppCommand::ExportActiveJson,
+        AppCommand::CopySelectedRow,
+        AppCommand::SortResultCol(0),
+        AppCommand::SortResultCol(4),
+        AppCommand::SelectResultRow(0),
+        AppCommand::SelectResultRow(12),
     ];
 
     for cmd in all {

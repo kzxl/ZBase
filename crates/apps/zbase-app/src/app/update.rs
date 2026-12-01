@@ -238,16 +238,28 @@ impl ZBaseApp {
             AppCommand::SelectResultSet(idx) => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     tab.result_view = ResultTabView::ResultSet(idx);
-                    tab.scroll_row = 0;
+                    tab.reset_result_view_state();
                 }
             }
             AppCommand::ShowMessagesTab => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     tab.result_view = ResultTabView::Messages;
-                    tab.scroll_row = 0;
+                    tab.reset_result_view_state();
+                }
+            }
+            AppCommand::SortResultCol(col_idx) => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.toggle_sort_col(col_idx);
+                }
+            }
+            AppCommand::SelectResultRow(row_idx) => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.selected_row = Some(row_idx);
                 }
             }
             AppCommand::ExportActiveCsv => self.export_active_csv(),
+            AppCommand::ExportActiveJson => self.export_active_json(),
+            AppCommand::CopySelectedRow => self.copy_selected_row(),
             AppCommand::GitPullToWorkspace => self.git_pull_to_workspace(),
             AppCommand::CloseOverlay => {
                 self.overlay = ActiveOverlay::None;
@@ -261,12 +273,14 @@ impl ZBaseApp {
                 } else {
                     ZTheme::clean_light()
                 };
+                self.save_persisted_config();
             }
             AppCommand::ToggleLanguage => {
                 self.language = match self.language {
                     crate::platform::config::Language::En => crate::platform::config::Language::Vi,
                     crate::platform::config::Language::Vi => crate::platform::config::Language::En,
                 };
+                self.save_persisted_config();
             }
             AppCommand::ToggleDryRun => {
                 self.sp_dry_run = !self.sp_dry_run;
@@ -276,7 +290,10 @@ impl ZBaseApp {
             AppCommand::WindowDrag => ctx.start_window_drag(),
             AppCommand::WindowMinimize => ctx.set_minimized(),
             AppCommand::WindowMaximize => ctx.toggle_maximized(),
-            AppCommand::WindowClose => ctx.request_exit(),
+            AppCommand::WindowClose => {
+                self.save_persisted_config();
+                ctx.request_exit();
+            }
             AppCommand::SidebarSplit
             | AppCommand::DrawerSplit
             | AppCommand::EditorSplit

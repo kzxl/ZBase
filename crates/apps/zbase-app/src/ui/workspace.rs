@@ -1,5 +1,5 @@
 use crate::app::command::AppCommand;
-use crate::app::state::{compute_result_visible_rows, QueryExecState, ResultTabView};
+use crate::app::state::{compute_result_visible_rows, QueryExecState, QueryTabState, ResultTabView};
 use crate::app::ZBaseApp;
 use zbase_core::{ColumnType, MessageSeverity, QueryOutput};
 use zero_ui::{
@@ -96,9 +96,7 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
             Some((s.run_query, AppCommand::RunQuery.to_id())),
             t,
         ),
-        QueryExecState::Ready(output) => {
-            view_ready_output(output, active.result_view, active.scroll_row, vis_rows, ctx, app)
-        }
+        QueryExecState::Ready(output) => view_ready_output(output, active, vis_rows, ctx, app),
     };
 
     col()
@@ -132,21 +130,21 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
 fn view_ready_output(
     output: &QueryOutput,
-    result_view: ResultTabView,
-    scroll_row: usize,
+    active: &QueryTabState,
     vis_rows: usize,
     ctx: &UiContext,
     app: &ZBaseApp,
 ) -> Element {
     let t = &ctx.theme;
     let s = app.tr();
+    let result_view = active.result_view;
     let mut sub_bar = row().w_full().gap(6.0).items_center();
 
     for (idx, rs) in output.result_sets.iter().enumerate() {
-        let active = result_view == ResultTabView::ResultSet(idx);
+        let is_active = result_view == ResultTabView::ResultSet(idx);
         sub_bar = sub_bar.child(z_toggle_button(
             &format!("Result {} ({})", idx + 1, rs.row_count()),
-            active,
+            is_active,
             AppCommand::SelectResultSet(idx).to_id(),
             t,
         ));
@@ -161,8 +159,18 @@ fn view_ready_output(
         ))
         .child(spacer())
         .child(z_button_secondary(
+            s.copy_row,
+            AppCommand::CopySelectedRow.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
             s.export_csv,
             AppCommand::ExportActiveCsv.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            s.export_json,
+            AppCommand::ExportActiveJson.to_id(),
             t,
         ));
 
@@ -195,7 +203,8 @@ fn view_ready_output(
                 let cols: Vec<DataGridColumn<'_>> = rs
                     .columns
                     .iter()
-                    .map(|c| {
+                    .enumerate()
+                    .map(|(col_idx, c)| {
                         let numeric = matches!(c.col_type, ColumnType::Int64 | ColumnType::Float64);
                         DataGridColumn {
                             title: &c.name,
@@ -206,23 +215,28 @@ fn view_ready_output(
                             } else {
                                 TextAlign::Left
                             },
-                            sort_action: None,
+                            sort_action: Some(AppCommand::SortResultCol(col_idx).to_id()),
                         }
                     })
                     .collect();
                 let cfg = DataGridConfig {
                     total_rows: rs.row_count(),
-                    scroll_row,
+                    scroll_row: active.scroll_row,
                     visible_rows: vis_rows,
                     row_height: 26.0,
-                    sort_col: None,
+                    sort_col: active.sort_col,
                     zebra: true,
                     scroll_track_action: Some(AppCommand::ResultScrollTrack.to_id()),
                 };
 
-                z_data_grid(&cols, &cfg, t, |row_idx, striped| {
+                z_data_grid(&cols, &cfg, t, |display_idx, striped| {
+                    let actual_idx = active
+                        .sorted_indices
+                        .as_deref()
+                        .and_then(|map| map.get(display_idx).copied())
+                        .unwrap_or(display_idx);
                     let formatted: Vec<std::borrow::Cow<'_, str>> = (0..rs.column_count())
-                        .map(|col_idx| rs.format_cell(row_idx, col_idx))
+                        .map(|col_idx| rs.format_cell(actual_idx, col_idx))
                         .collect();
                     let cells: Vec<(&str, Option<f32>, bool, TextAlign)> = formatted
                         .iter()
@@ -231,7 +245,14 @@ fn view_ready_output(
                             (val.as_ref(), col_def.width, col_def.mono, col_def.align)
                         })
                         .collect();
-                    z_data_grid_row(&cells, false, striped, 26.0, None, t)
+                    z_data_grid_row(
+                        &cells,
+                        active.selected_row == Some(actual_idx),
+                        striped,
+                        26.0,
+                        Some(AppCommand::SelectResultRow(actual_idx).to_id()),
+                        t,
+                    )
                 })
             } else {
                 z_empty_state(

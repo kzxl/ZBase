@@ -91,6 +91,73 @@ impl ResultSet {
             .map(|c| c.format_cell(row))
             .unwrap_or(Cow::Borrowed(""))
     }
+
+    pub fn sorted_row_indices(&self, col_idx: usize, asc: bool) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.row_count()).collect();
+        let Some(col) = self.data.get(col_idx) else {
+            return indices;
+        };
+        indices.sort_by(|&a, &b| {
+            let ord = compare_column_cells(col, a, b);
+            if asc {
+                ord
+            } else {
+                ord.reverse()
+            }
+        });
+        indices
+    }
+
+    pub fn format_row_tsv(&self, row_idx: usize) -> String {
+        let cols = self.column_count();
+        let mut out = String::new();
+        for c in 0..cols {
+            if c > 0 {
+                out.push('\t');
+            }
+            let cell = self.format_cell(row_idx, c);
+            for ch in cell.chars() {
+                match ch {
+                    '\t' | '\r' | '\n' => out.push(' '),
+                    _ => out.push(ch),
+                }
+            }
+        }
+        out
+    }
+}
+
+fn compare_column_cells(col: &ColumnData, a: usize, b: usize) -> std::cmp::Ordering {
+    match col {
+        ColumnData::Int64(v) => v.get(a).copied().flatten().cmp(&v.get(b).copied().flatten()),
+        ColumnData::Float64(v) => match (v.get(a).copied().flatten(), v.get(b).copied().flatten()) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) => x.total_cmp(&y),
+        },
+        ColumnData::Bool(v) => v.get(a).copied().flatten().cmp(&v.get(b).copied().flatten()),
+        ColumnData::Text(v) => {
+            match (
+                v.get(a).and_then(|s| s.as_deref()),
+                v.get(b).and_then(|s| s.as_deref()),
+            ) {
+                (None, None) => std::cmp::Ordering::Equal,
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (Some(x), Some(y)) => x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase()),
+            }
+        }
+        ColumnData::Bytes(v) => match (
+            v.get(a).and_then(|x| x.as_deref()),
+            v.get(b).and_then(|x| x.as_deref()),
+        ) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) => x.len().cmp(&y.len()).then_with(|| x.cmp(y)),
+        },
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,5 +218,31 @@ mod tests {
         assert_eq!(rs.format_cell(1, 0), "NULL");
         assert_eq!(rs.format_cell(1, 1), "NULL");
         assert_eq!(rs.format_cell(1, 2), "false");
+        assert_eq!(rs.format_row_tsv(0), "101\tINV-01\ttrue");
+    }
+
+    #[test]
+    fn sorts_numeric_and_text_columns_with_nulls() {
+        let rs = ResultSet {
+            columns: vec![
+                ColumnSchema {
+                    name: "num".into(),
+                    col_type: ColumnType::Int64,
+                },
+                ColumnSchema {
+                    name: "label".into(),
+                    col_type: ColumnType::Text,
+                },
+            ],
+            data: vec![
+                ColumnData::Int64(vec![Some(30), None, Some(10)]),
+                ColumnData::Text(vec![Some("b".into()), Some("A".into()), Some("c".into())]),
+            ],
+        };
+
+        assert_eq!(rs.sorted_row_indices(0, true), vec![1, 2, 0]);
+        assert_eq!(rs.sorted_row_indices(0, false), vec![0, 2, 1]);
+        assert_eq!(rs.sorted_row_indices(1, true), vec![1, 0, 2]);
+        assert_eq!(rs.sorted_row_indices(1, false), vec![2, 0, 1]);
     }
 }

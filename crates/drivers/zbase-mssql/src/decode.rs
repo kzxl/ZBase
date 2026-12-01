@@ -50,6 +50,10 @@ impl ColumnarResultBuilder {
         }
     }
 
+    pub fn row_count(&self) -> usize {
+        self.data.first().map(CoreColData::len).unwrap_or(0)
+    }
+
     pub fn finish(self) -> ResultSet {
         ResultSet {
             columns: self.columns,

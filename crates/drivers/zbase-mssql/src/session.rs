@@ -1,20 +1,16 @@
 use crate::decode::{map_ms_err, ColumnarResultBuilder};
-use crate::metadata::{
-    SYS_DATABASES_SQL, SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL,
-    SYS_SERVER_VERSION_SQL, SYS_TABLES_SQL,
-};
-use crate::sp_runner::{build_deploy_script, supports_create_or_alter};
+use crate::metadata::{SYS_DATABASES_SQL, SYS_SERVER_VERSION_SQL, SYS_TABLES_SQL};
 use futures_util::stream::TryStreamExt;
 use mssql_rs::{AuthMethod, Client, Config, QueryItem};
-use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 use zbase_core::{
     AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession, EnvGuard,
-    MessageSeverity, ObjectDependency, ParameterDef, ParameterDirection, ProgrammableExt,
-    ProgrammableKind, ProgrammableObject, QueryMessage, QueryOutput, ResultSet, RuntimeSecret,
+    MessageSeverity, ProgrammableExt, QueryMessage, QueryOutput, ResultSet, RuntimeSecret,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
+
+pub const DEFAULT_MAX_ROWS: usize = 50_000;
 
 /// Builds a Microsoft `mssql_rs::Config` from `ConnectionProfile` and ephemeral `RuntimeSecret`.
 pub fn build_mssql_config(
@@ -69,6 +65,7 @@ pub fn build_mssql_config(
 pub struct MssqlSession {
     profile: ConnectionProfile,
     server_version: String,
+    max_rows: usize,
     rt: tokio::runtime::Runtime,
     client: Mutex<Client>,
 }
@@ -88,11 +85,12 @@ impl MssqlSession {
         let mut sess = Self {
             profile: profile.clone(),
             server_version: String::new(),
+            max_rows: DEFAULT_MAX_ROWS,
             rt,
             client: Mutex::new(client),
         };
-        if let Ok(sets) = sess.run_raw_query(SYS_SERVER_VERSION_SQL) {
-            if let Some(rs) = sets.first() {
+        if let Ok(sets) = sess.run_raw_query(SYS_SERVER_VERSION_SQL, 0) {
+            if let Some((rs, _)) = sets.first() {
                 if rs.row_count() > 0 {
                     sess.server_version = rs.format_cell(0, 0).into_owned();
                 }
@@ -105,23 +103,40 @@ impl MssqlSession {
         &self.server_version
     }
 
-    fn run_raw_query(&self, sql: &str) -> Result<Vec<ResultSet>, DbError> {
+    pub fn with_max_rows(mut self, max_rows: usize) -> Self {
+        self.max_rows = max_rows;
+        self
+    }
+
+    pub fn max_rows(&self) -> usize {
+        self.max_rows
+    }
+
+    pub(crate) fn run_raw_query(
+        &self,
+        sql: &str,
+        max_rows: usize,
+    ) -> Result<Vec<(ResultSet, bool)>, DbError> {
         let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
         self.rt.block_on(async move {
             let mut stream = client.simple_query_compat(sql);
-            let mut builders: Vec<ColumnarResultBuilder> = Vec::new();
+            let mut builders: Vec<(ColumnarResultBuilder, bool)> = Vec::new();
 
             while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
                 match item {
                     QueryItem::Metadata(meta) => {
-                        builders.push(ColumnarResultBuilder::new(meta.columns()));
+                        builders.push((ColumnarResultBuilder::new(meta.columns()), false));
                     }
                     QueryItem::Row(row) => {
                         if builders.is_empty() {
-                            builders.push(ColumnarResultBuilder::new(row.columns()));
+                            builders.push((ColumnarResultBuilder::new(row.columns()), false));
                         }
-                        if let Some(builder) = builders.last_mut() {
-                            builder.push_row(&row);
+                        if let Some((builder, truncated)) = builders.last_mut() {
+                            if max_rows > 0 && builder.row_count() >= max_rows {
+                                *truncated = true;
+                            } else {
+                                builder.push_row(&row);
+                            }
                         }
                     }
                 }
@@ -129,7 +144,7 @@ impl MssqlSession {
 
             Ok(builders
                 .into_iter()
-                .map(ColumnarResultBuilder::finish)
+                .map(|(b, truncated)| (b.finish(), truncated))
                 .collect())
         })
     }
@@ -151,7 +166,7 @@ impl DbSession for MssqlSession {
         let mut output = QueryOutput::default();
 
         for (idx, batch) in batches.iter().enumerate() {
-            let sets = self.run_raw_query(batch)?;
+            let sets = self.run_raw_query(batch, self.max_rows)?;
             if sets.is_empty() {
                 output.messages.push(QueryMessage {
                     severity: MessageSeverity::Info,
@@ -159,7 +174,7 @@ impl DbSession for MssqlSession {
                     text: format!("Batch {} completed.", idx + 1),
                 });
             } else {
-                for rs in sets {
+                for (rs, truncated) in sets {
                     let count = rs.row_count();
                     output.result_sets.push(rs);
                     output.messages.push(QueryMessage {
@@ -167,6 +182,16 @@ impl DbSession for MssqlSession {
                         line: None,
                         text: format!("{count} row(s) returned."),
                     });
+                    if truncated {
+                        output.messages.push(QueryMessage {
+                            severity: MessageSeverity::Warning,
+                            line: None,
+                            text: format!(
+                                "Result set truncated at {} row(s) to protect memory.",
+                                self.max_rows
+                            ),
+                        });
+                    }
                 }
             }
         }
@@ -198,8 +223,8 @@ impl DbSession for MssqlSession {
             _ => return Ok(Vec::new()),
         };
 
-        let sets = self.run_raw_query(&sql)?;
-        let Some(rs) = sets.first() else {
+        let sets = self.run_raw_query(&sql, 0)?;
+        let Some((rs, _)) = sets.first() else {
             return Ok(Vec::new());
         };
         let mut nodes = Vec::with_capacity(rs.row_count());
@@ -219,8 +244,8 @@ impl DbSession for MssqlSession {
     }
 
     fn list_databases(&self) -> Result<Vec<String>, DbError> {
-        let sets = self.run_raw_query(SYS_DATABASES_SQL)?;
-        let Some(rs) = sets.first() else {
+        let sets = self.run_raw_query(SYS_DATABASES_SQL, 0)?;
+        let Some((rs, _)) = sets.first() else {
             return Ok(Vec::new());
         };
         let mut dbs = Vec::with_capacity(rs.row_count());
@@ -232,88 +257,6 @@ impl DbSession for MssqlSession {
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         Some(self)
-    }
-}
-
-impl ProgrammableExt for MssqlSession {
-    fn list_programmables(&self) -> Result<Vec<ProgrammableObject>, DbError> {
-        let mut param_map: HashMap<String, Vec<ParameterDef>> = HashMap::new();
-        if let Some(param_rs) = self.run_raw_query(SYS_PARAMETERS_SQL)?.first() {
-            for r in 0..param_rs.row_count() {
-                let schema = param_rs.format_cell(r, 0).into_owned();
-                let obj_name = param_rs.format_cell(r, 1).into_owned();
-                let p_name = param_rs.format_cell(r, 3).into_owned();
-                let sql_type = param_rs.format_cell(r, 4).into_owned();
-                let is_output = param_rs.format_cell(r, 5) == "true";
-                let has_default = param_rs.format_cell(r, 6) == "true";
-                param_map
-                    .entry(format!("{schema}.{obj_name}"))
-                    .or_default()
-                    .push(ParameterDef {
-                        name: p_name,
-                        sql_type,
-                        direction: if is_output {
-                            ParameterDirection::InOut
-                        } else {
-                            ParameterDirection::In
-                        },
-                        has_default,
-                        default_expr: None,
-                    });
-            }
-        }
-
-        let sets = self.run_raw_query(SYS_PROGRAMMABLES_SQL)?;
-        let Some(rs) = sets.first() else {
-            return Ok(Vec::new());
-        };
-
-        let mut out = Vec::with_capacity(rs.row_count());
-        for r in 0..rs.row_count() {
-            let schema = rs.format_cell(r, 0).into_owned();
-            let name = rs.format_cell(r, 1).into_owned();
-            let kind_raw = rs.format_cell(r, 2);
-            let kind = ProgrammableKind::from_str_name(kind_raw.trim())
-                .unwrap_or(ProgrammableKind::Procedure);
-            let definition = rs.format_cell(r, 3).into_owned();
-            let key = format!("{schema}.{name}");
-            let parameters = param_map.remove(&key).unwrap_or_default();
-            out.push(ProgrammableObject {
-                schema,
-                name,
-                kind,
-                definition,
-                parameters,
-            });
-        }
-        Ok(out)
-    }
-
-    fn get_definition(&self, schema: &str, name: &str) -> Result<ProgrammableObject, DbError> {
-        self.list_programmables()?
-            .into_iter()
-            .find(|p| p.schema.eq_ignore_ascii_case(schema) && p.name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| DbError::Query(format!("programmable '{schema}.{name}' not found")))
-    }
-
-    fn get_dependencies(&self) -> Result<Vec<ObjectDependency>, DbError> {
-        let sets = self.run_raw_query(SYS_DEPENDENCIES_SQL)?;
-        let Some(rs) = sets.first() else {
-            return Ok(Vec::new());
-        };
-        let mut out = Vec::with_capacity(rs.row_count());
-        for r in 0..rs.row_count() {
-            out.push(ObjectDependency {
-                caller_key: rs.format_cell(r, 0).into_owned(),
-                callee_key: rs.format_cell(r, 1).into_owned(),
-                relation: rs.format_cell(r, 2).into_owned(),
-            });
-        }
-        Ok(out)
-    }
-
-    fn build_deploy_sql(&self, _kind: ProgrammableKind, definition: &str) -> String {
-        build_deploy_script(definition, supports_create_or_alter(&self.server_version))
     }
 }
 
@@ -399,6 +342,7 @@ mod tests {
 
     #[test]
     fn metadata_queries_avoid_invalid_columns_and_preserve_param_lengths() {
+        use crate::metadata::{SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_SERVER_VERSION_SQL};
         assert!(!SYS_DEPENDENCIES_SQL.contains("is_updated"));
         assert!(SYS_DEPENDENCIES_SQL.contains("is_caller_dependent"));
         assert!(SYS_PARAMETERS_SQL.contains("(MAX)"));

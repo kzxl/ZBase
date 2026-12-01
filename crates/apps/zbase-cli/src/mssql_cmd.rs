@@ -257,3 +257,75 @@ fn print_mssql_help() {
          \x20 sp-search --query \"<term>\""
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vec_args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn parses_integrated_defaults_and_full_mssql_flags() {
+        let (p1, s1, a1, r1) =
+            parse_mssql_args(&vec_args(&["query", "SELECT 1"])).expect("default parse");
+        assert_eq!(p1.host, "127.0.0.1");
+        assert_eq!(p1.port, 1433);
+        assert_eq!(p1.database, "master");
+        assert_eq!(p1.auth, AuthMode::WindowsIntegrated);
+        assert!(s1.password.is_none());
+        assert_eq!(a1, "query");
+        assert_eq!(r1, vec!["SELECT 1"]);
+
+        std::env::set_var("ZBASE_CLI_TEST_PW_1", "Secret#99");
+        let (p2, s2, a2, r2) = parse_mssql_args(&vec_args(&[
+            "--host",
+            "192.168.19.70",
+            "--port",
+            "1433",
+            "--db",
+            "KhoMOP",
+            "--instance",
+            "SQLEXPRESS",
+            "--user",
+            "testing",
+            "--password-env",
+            "ZBASE_CLI_TEST_PW_1",
+            "--trust-cert",
+            "--read-only",
+            "--env",
+            "prod",
+            "sp-search",
+            "--query",
+            "Invoice",
+        ]))
+        .expect("full parse");
+        std::env::remove_var("ZBASE_CLI_TEST_PW_1");
+
+        assert_eq!(p2.host, "192.168.19.70");
+        assert_eq!(p2.database, "KhoMOP");
+        assert_eq!(p2.instance_name.as_deref(), Some("SQLEXPRESS"));
+        assert_eq!(p2.env, EnvTier::Prod);
+        assert!(p2.trust_cert);
+        assert!(p2.read_only);
+        assert_eq!(
+            p2.auth,
+            AuthMode::SqlPassword {
+                username: "testing".into()
+            }
+        );
+        assert_eq!(s2.password.as_deref(), Some("Secret#99"));
+        assert_eq!(a2, "sp-search");
+        assert_eq!(r2, vec!["--query", "Invoice"]);
+    }
+
+    #[test]
+    fn rejects_invalid_flags_missing_action_and_missing_password_env() {
+        assert!(parse_mssql_args(&vec_args(&["--host", "localhost"])).is_err());
+        assert!(parse_mssql_args(&vec_args(&["--unknown", "query"])).is_err());
+        assert!(parse_mssql_args(&vec_args(&["--port", "abc", "query"])).is_err());
+        assert!(parse_mssql_args(&vec_args(&["--env", "qa", "query"])).is_err());
+        assert!(parse_mssql_args(&vec_args(&["--user", "sa", "query"])).is_err());
+    }
+}
