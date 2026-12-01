@@ -60,6 +60,22 @@ impl CatalogIndex {
             .map_err(map_sql_err)
     }
 
+    fn with_transaction<T>(&self, f: impl FnOnce() -> Result<T, DbError>) -> Result<T, DbError> {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE;")
+            .map_err(map_sql_err)?;
+        match f() {
+            Ok(val) => {
+                self.conn.execute_batch("COMMIT;").map_err(map_sql_err)?;
+                Ok(val)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(err)
+            }
+        }
+    }
+
     pub fn upsert_object(&self, obj: &ProgrammableObject) -> Result<(), DbError> {
         let key = obj.key();
         let kind_str = obj.kind.as_str();
@@ -89,21 +105,67 @@ impl CatalogIndex {
         Ok(())
     }
 
-    pub fn replace_dependencies(&self, deps: &[ObjectDependency]) -> Result<(), DbError> {
-        self.conn
-            .execute("DELETE FROM dependencies", [])
-            .map_err(map_sql_err)?;
-        let mut stmt = self
-            .conn
-            .prepare(
-                "INSERT OR IGNORE INTO dependencies(caller_key, callee_key, relation) VALUES (?1, ?2, ?3)",
-            )
-            .map_err(map_sql_err)?;
-        for d in deps {
-            stmt.execute(params![d.caller_key, d.callee_key, d.relation])
-                .map_err(map_sql_err)?;
+    pub fn upsert_objects(&self, objects: &[ProgrammableObject]) -> Result<(), DbError> {
+        if objects.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        self.with_transaction(|| {
+            let mut upsert_obj = self
+                .conn
+                .prepare(
+                    "INSERT INTO objects(obj_key, schema_name, object_name, kind, definition)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(obj_key) DO UPDATE SET
+                       schema_name = excluded.schema_name,
+                       object_name = excluded.object_name,
+                       kind = excluded.kind,
+                       definition = excluded.definition",
+                )
+                .map_err(map_sql_err)?;
+            let mut del_fts = self
+                .conn
+                .prepare("DELETE FROM objects_fts WHERE obj_key = ?1")
+                .map_err(map_sql_err)?;
+            let mut ins_fts = self
+                .conn
+                .prepare(
+                    "INSERT INTO objects_fts(obj_key, schema_name, object_name, kind, definition)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .map_err(map_sql_err)?;
+
+            for obj in objects {
+                let key = obj.key();
+                let kind_str = obj.kind.as_str();
+                upsert_obj
+                    .execute(params![key, obj.schema, obj.name, kind_str, obj.definition])
+                    .map_err(map_sql_err)?;
+                del_fts.execute(params![key]).map_err(map_sql_err)?;
+                ins_fts
+                    .execute(params![key, obj.schema, obj.name, kind_str, obj.definition])
+                    .map_err(map_sql_err)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn replace_dependencies(&self, deps: &[ObjectDependency]) -> Result<(), DbError> {
+        self.with_transaction(|| {
+            self.conn
+                .execute("DELETE FROM dependencies", [])
+                .map_err(map_sql_err)?;
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "INSERT OR IGNORE INTO dependencies(caller_key, callee_key, relation) VALUES (?1, ?2, ?3)",
+                )
+                .map_err(map_sql_err)?;
+            for d in deps {
+                stmt.execute(params![d.caller_key, d.callee_key, d.relation])
+                    .map_err(map_sql_err)?;
+            }
+            Ok(())
+        })
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, DbError> {
@@ -283,5 +345,40 @@ mod tests {
         let callers = idx.used_by("dbo.StockLedger").expect("used_by");
         assert_eq!(callers.len(), 1);
         assert_eq!(callers[0].caller_key, "dbo.usp_PostInvoice");
+    }
+
+    #[test]
+    fn batch_upsert_objects_updates_and_indexes_in_single_transaction() {
+        let idx = CatalogIndex::open_in_memory().expect("open catalog");
+        let initial = vec![
+            ProgrammableObject {
+                schema: "dbo".into(),
+                name: "usp_A".into(),
+                kind: ProgrammableKind::Procedure,
+                definition: "CREATE PROCEDURE dbo.usp_A AS SELECT * FROM dbo.OldTable;".into(),
+                parameters: vec![],
+            },
+            ProgrammableObject {
+                schema: "dbo".into(),
+                name: "vw_B".into(),
+                kind: ProgrammableKind::View,
+                definition: "CREATE VIEW dbo.vw_B AS SELECT * FROM dbo.StockLedger;".into(),
+                parameters: vec![],
+            },
+        ];
+        idx.upsert_objects(&initial).expect("batch insert");
+        assert_eq!(idx.search("OldTable", 10).expect("search").len(), 1);
+
+        let updated = vec![ProgrammableObject {
+            schema: "dbo".into(),
+            name: "usp_A".into(),
+            kind: ProgrammableKind::Procedure,
+            definition: "CREATE PROCEDURE dbo.usp_A AS SELECT * FROM dbo.NewTable;".into(),
+            parameters: vec![],
+        }];
+        idx.upsert_objects(&updated).expect("batch update");
+        assert!(idx.search("OldTable", 10).expect("old cleared").is_empty());
+        assert_eq!(idx.search("NewTable", 10).expect("new indexed").len(), 1);
+        assert_eq!(idx.search("StockLedger", 10).expect("vw_B kept").len(), 1);
     }
 }

@@ -12,6 +12,46 @@ pub fn to_create_or_alter(sql: &str) -> String {
     canonicalize_sql(sql, SqlDialectKind::TSql)
 }
 
+/// Returns `true` when SQL Server `ProductVersion` supports `CREATE OR ALTER` (SQL Server 2016 SP1 / 13.0.4001+).
+pub fn supports_create_or_alter(product_version: &str) -> bool {
+    let mut parts = product_version.trim().split('.');
+    let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let _minor: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    let build: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    major >= 14 || (major == 13 && build >= 4001)
+}
+
+/// Builds a version-aware deploy script (`CREATE OR ALTER` on 2016 SP1+, `ALTER` fallback on legacy servers).
+pub fn build_deploy_script(definition: &str, supports_coa: bool) -> String {
+    let canonical = to_create_or_alter(definition);
+    if supports_coa {
+        return canonical;
+    }
+    let mut out = String::with_capacity(canonical.len());
+    let mut replaced = false;
+    for (idx, line) in canonical.lines().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        if !replaced {
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("CREATE OR ALTER ") {
+                let indent = line.len() - trimmed.len();
+                out.push_str(&line[..indent]);
+                out.push_str("ALTER ");
+                out.push_str(rest);
+                replaced = true;
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    if canonical.ends_with('\n') && !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
 /// Synthesizes a T-SQL `EXEC` harness capturing `RETURN` code, `OUTPUT` parameters, and optional `DryRun` rollback.
 pub fn build_exec_script(
     schema: &str,
@@ -125,5 +165,24 @@ mod tests {
         let dry = build_exec_script("dbo", "usp_PostInvoice", &params, true);
         assert!(dry.starts_with("SET XACT_ABORT ON;\nBEGIN TRANSACTION;"));
         assert!(dry.ends_with("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;"));
+    }
+
+    #[test]
+    fn detects_create_or_alter_support_by_product_version() {
+        assert!(!supports_create_or_alter("11.0.2100.60"));
+        assert!(!supports_create_or_alter("12.0.2000.8"));
+        assert!(!supports_create_or_alter("13.0.1601.5"));
+        assert!(supports_create_or_alter("13.0.4001.0"));
+        assert!(supports_create_or_alter("15.0.2000.5"));
+        assert!(supports_create_or_alter("16.0.1000.6"));
+        assert!(!supports_create_or_alter(""));
+        assert!(!supports_create_or_alter("invalid"));
+    }
+
+    #[test]
+    fn builds_deploy_script_with_legacy_alter_fallback() {
+        let raw = "CREATE PROCEDURE dbo.usp_Ping AS SELECT 1;\n";
+        assert!(build_deploy_script(raw, true).starts_with("CREATE OR ALTER PROCEDURE dbo.usp_Ping"));
+        assert!(build_deploy_script(raw, false).starts_with("ALTER PROCEDURE dbo.usp_Ping"));
     }
 }

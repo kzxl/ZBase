@@ -1,8 +1,9 @@
 use crate::decode::{map_ms_err, rows_to_result_set};
 use crate::metadata::{
-    SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL, SYS_TABLES_SQL,
+    SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL, SYS_SERVER_VERSION_SQL,
+    SYS_TABLES_SQL,
 };
-use crate::sp_runner::to_create_or_alter;
+use crate::sp_runner::{build_deploy_script, supports_create_or_alter};
 use futures_util::stream::TryStreamExt;
 use mssql_rs::{AuthMethod, Client, Column, Config, QueryItem, Row};
 use std::collections::HashMap;
@@ -67,6 +68,7 @@ pub fn build_mssql_config(
 
 pub struct MssqlSession {
     profile: ConnectionProfile,
+    server_version: String,
     rt: tokio::runtime::Runtime,
     client: Mutex<Client>,
 }
@@ -83,11 +85,24 @@ impl MssqlSession {
             .block_on(async { Client::connect(&config).await })
             .map_err(|e| DbError::Connection(e.to_string()))?;
 
-        Ok(Self {
+        let mut sess = Self {
             profile: profile.clone(),
+            server_version: String::new(),
             rt,
             client: Mutex::new(client),
-        })
+        };
+        if let Ok(sets) = sess.run_raw_query(SYS_SERVER_VERSION_SQL) {
+            if let Some(rs) = sets.first() {
+                if rs.row_count() > 0 {
+                    sess.server_version = rs.format_cell(0, 0).into_owned();
+                }
+            }
+        }
+        Ok(sess)
+    }
+
+    pub fn server_version(&self) -> &str {
+        &self.server_version
     }
 
     fn run_raw_query(&self, sql: &str) -> Result<Vec<ResultSet>, DbError> {
@@ -287,7 +302,7 @@ impl ProgrammableExt for MssqlSession {
     }
 
     fn build_deploy_sql(&self, _kind: ProgrammableKind, definition: &str) -> String {
-        to_create_or_alter(definition)
+        build_deploy_script(definition, supports_create_or_alter(&self.server_version))
     }
 }
 
@@ -369,5 +384,13 @@ mod tests {
             true,
         );
         assert!(build_mssql_config(&profile, &RuntimeSecret::empty()).is_ok());
+    }
+
+    #[test]
+    fn metadata_queries_avoid_invalid_columns_and_preserve_param_lengths() {
+        assert!(!SYS_DEPENDENCIES_SQL.contains("is_updated"));
+        assert!(SYS_DEPENDENCIES_SQL.contains("is_caller_dependent"));
+        assert!(SYS_PARAMETERS_SQL.contains("(MAX)"));
+        assert!(SYS_SERVER_VERSION_SQL.contains("ProductVersion"));
     }
 }

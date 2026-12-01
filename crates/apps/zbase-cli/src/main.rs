@@ -97,9 +97,7 @@ fn cmd_sp_search(args: &[String]) -> Result<(), DbError> {
 
     let index = CatalogIndex::open_in_memory()?;
     let (objs, deps) = demo_mssql_objects();
-    for obj in &objs {
-        index.upsert_object(obj)?;
-    }
+    index.upsert_objects(&objs)?;
     index.replace_dependencies(&deps)?;
 
     println!("FTS5 Search for '{query}':");

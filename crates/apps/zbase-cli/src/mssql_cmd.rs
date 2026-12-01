@@ -98,9 +98,7 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             let objs = prog.list_programmables()?;
             let deps = prog.get_dependencies()?;
             let idx = CatalogIndex::open_in_memory()?;
-            for obj in &objs {
-                idx.upsert_object(obj)?;
-            }
+            idx.upsert_objects(&objs)?;
             idx.replace_dependencies(&deps)?;
             println!("Indexed {} objects. Search hits for '{term}':", objs.len());
             for hit in idx.search(term, 20)? {

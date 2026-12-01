@@ -15,7 +15,10 @@ pub mod session;
 pub mod sp_runner;
 
 pub use session::{build_mssql_config, MssqlSession};
-pub use sp_runner::{build_exec_script, to_create_or_alter, ParamValue};
+pub use sp_runner::{
+    build_deploy_script, build_exec_script, supports_create_or_alter, to_create_or_alter,
+    ParamValue,
+};
 use zbase_core::{ConnectionProfile, DbDriver, DbError, DbKind, DbSession, RuntimeSecret};
 
 pub struct MssqlDriver;

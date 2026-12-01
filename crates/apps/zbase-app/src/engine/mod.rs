@@ -40,9 +40,7 @@ impl WorkbenchEngine {
         let nodes = collect_catalog_nodes(session.as_ref());
 
         let catalog = CatalogIndex::open_in_memory()?;
-        for sp in &self.demo_sps {
-            catalog.upsert_object(sp)?;
-        }
+        catalog.upsert_objects(&self.demo_sps)?;
         catalog.replace_dependencies(&sample_dependencies())?;
 
         self.demo_session = Some(session);
@@ -108,9 +106,7 @@ impl WorkbenchEngine {
         deps: &[ObjectDependency],
     ) {
         if let Ok(idx) = CatalogIndex::open_in_memory() {
-            for obj in &objects {
-                let _ = idx.upsert_object(obj);
-            }
+            let _ = idx.upsert_objects(&objects);
             let _ = idx.replace_dependencies(deps);
             self.catalog = Some(idx);
         }
