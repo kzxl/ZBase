@@ -12,6 +12,7 @@
 pub mod decode;
 pub mod metadata;
 mod programmable;
+mod schema;
 pub mod session;
 pub mod sp_runner;
 

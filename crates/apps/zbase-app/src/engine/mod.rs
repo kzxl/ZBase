@@ -6,6 +6,7 @@ use zbase_catalog::{CatalogIndex, SearchHit};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
+    TableSchemaInfo,
 };
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::GenerationGate;
@@ -90,6 +91,15 @@ impl WorkbenchEngine {
         }
     }
 
+    pub fn dispatch_inspect_table(&self, schema: String, table: String) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_inspect_table(schema, table);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn poll_worker(&self) -> Vec<WorkerResponse> {
         let Some(ref worker) = self.worker else {
             return Vec::new();
@@ -103,7 +113,9 @@ impl WorkbenchEngine {
                 | WorkerResponse::CatalogSynced { gen_token, .. }
                 | WorkerResponse::ConnectFailed { gen_token, .. }
                 | WorkerResponse::QueryDone { gen_token, .. }
-                | WorkerResponse::QueryFailed { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::QueryFailed { gen_token, .. }
+                | WorkerResponse::TableSchemaLoaded { gen_token, .. }
+                | WorkerResponse::TableSchemaFailed { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }
@@ -128,6 +140,13 @@ impl WorkbenchEngine {
             return Err(DbError::Connection("no active database session".into()));
         };
         session.execute(sql)
+    }
+
+    pub fn inspect_table_sync(&self, schema: &str, table: &str) -> Result<TableSchemaInfo, DbError> {
+        let Some(ref session) = self.demo_session else {
+            return Err(DbError::Connection("no active database session".into()));
+        };
+        session.inspect_table(schema, table)
     }
 
     pub fn search_catalog(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, DbError> {

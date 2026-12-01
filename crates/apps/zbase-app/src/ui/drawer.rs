@@ -5,8 +5,8 @@ use zbase_core::ParameterDirection;
 use zbase_git::DriftKind;
 use zero_ui::{
     box_el, col, row, text, z_button_primary, z_button_secondary, z_card, z_checkbox,
-    z_status_pill, z_text_input_state, z_toggle_button, Color, CursorKind, Element, StatusTone,
-    UiContext,
+    z_skeleton_rows, z_status_pill, z_text_input_state, z_toggle_button, Color, CursorKind,
+    Element, StatusTone, UiContext,
 };
 
 pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -14,6 +14,7 @@ pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let body = match app.right_drawer {
         RightDrawer::None => return box_el(),
         RightDrawer::SpInspector => view_sp_inspector(app, ctx),
+        RightDrawer::TableSchema => view_table_schema(app, ctx),
         RightDrawer::DependencyGraph => view_dep_graph(app, ctx),
         RightDrawer::GitDiff => view_git_diff(app, ctx),
     };
@@ -228,4 +229,110 @@ fn view_git_diff(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     .color(t.text_secondary),
             ),
         )
+}
+
+fn view_table_schema(app: &ZBaseApp, ctx: &UiContext) -> Element {
+    let t = &ctx.theme;
+    if app.drawer.table_schema_loading {
+        return z_card(Some("Table Schema"), Some("Inspecting metadata..."), t)
+            .child(z_skeleton_rows(6, t));
+    }
+    if let Some(ref err) = app.drawer.table_schema_error {
+        return z_card(Some("Table Schema"), None, t)
+            .child(text(err).font_size(11.5).color(t.danger));
+    }
+    let Some(ref info) = app.drawer.table_schema else {
+        return z_card(Some("Table Schema"), None, t).child(
+            text("Click any Table or View in Explorer to inspect columns and indexes.")
+                .font_size(11.5)
+                .color(t.text_muted),
+        );
+    };
+
+    let key = info.key();
+    let mut cols_card = z_card(Some(&key), Some("Columns"), t).child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .child(z_button_primary(
+                "Generate SELECT",
+                AppCommand::GenerateSelectFromSchema.to_id(),
+                t,
+            ))
+            .child(z_button_secondary(
+                "Copy Columns",
+                AppCommand::CopySchemaColumns.to_id(),
+                t,
+            )),
+    );
+
+    for c in info.columns.iter().take(24) {
+        let mut badges = row()
+            .gap(4.0)
+            .items_center()
+            .child(
+                text(&c.sql_type)
+                    .font_size(11.0)
+                    .mono()
+                    .color(t.primary_accent),
+            );
+        if c.is_primary_key {
+            badges = badges.child(z_status_pill("PK", StatusTone::Warning, t));
+        }
+        badges = badges.child(z_status_pill(
+            if c.nullable { "NULL" } else { "REQ" },
+            if c.nullable {
+                StatusTone::Neutral
+            } else {
+                StatusTone::Info
+            },
+            t,
+        ));
+        cols_card = cols_card.child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(
+                    text(&c.name)
+                        .font_size(11.5)
+                        .mono()
+                        .truncate()
+                        .color(t.text_primary),
+                )
+                .child(badges),
+        );
+    }
+
+    let mut idx_card = z_card(Some("Indexes"), None, t);
+    if info.indexes.is_empty() {
+        idx_card = idx_card.child(text("No indexes.").font_size(11.5).color(t.text_muted));
+    } else {
+        for ix in info.indexes.iter().take(10) {
+            let (flag, tone) = if ix.is_primary_key {
+                ("PK", StatusTone::Warning)
+            } else if ix.is_unique {
+                ("UQ", StatusTone::Success)
+            } else {
+                ("IX", StatusTone::Neutral)
+            };
+            let label = format!("{} ({})", ix.name, ix.columns.join(", "));
+            idx_card = idx_card.child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        text(label)
+                            .font_size(11.0)
+                            .mono()
+                            .truncate()
+                            .color(t.text_secondary),
+                    )
+                    .child(z_status_pill(flag, tone, t)),
+            );
+        }
+    }
+
+    col().w_full().gap(8.0).child(cols_card).child(idx_card)
 }

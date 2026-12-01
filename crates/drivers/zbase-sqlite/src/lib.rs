@@ -9,6 +9,8 @@
     )
 )]
 
+mod schema;
+
 use rusqlite::{types::ValueRef, Connection};
 use std::path::Path;
 use std::sync::Mutex;
@@ -17,7 +19,7 @@ use zbase_core::{
     CatalogNode, CatalogNodeKind, ColumnData, ColumnSchema, ColumnType, ConnectionProfile,
     DbDriver, DbError, DbKind, DbSession, EnvGuard, MessageSeverity, ObjectDependency,
     ProgrammableExt, ProgrammableKind, ProgrammableObject, QueryMessage, QueryOutput, ResultSet,
-    RuntimeSecret,
+    RuntimeSecret, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -172,6 +174,11 @@ impl DbSession for SqliteSession {
             });
         }
         Ok(nodes)
+    }
+
+    fn inspect_table(&self, schema: &str, table: &str) -> Result<TableSchemaInfo, DbError> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        schema::inspect_sqlite_table(&conn, schema, table)
     }
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
@@ -381,5 +388,11 @@ mod tests {
         let views = prog.list_programmables().expect("views");
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].name, "vw_Invoices");
+
+        let info = session.inspect_table("main", "Invoices").expect("inspect");
+        assert_eq!(info.columns.len(), 3);
+        assert!(info.columns[0].is_primary_key);
+        assert_eq!(info.columns[0].name, "Id");
+        assert_eq!(info.columns[1].sql_type, "TEXT");
     }
 }

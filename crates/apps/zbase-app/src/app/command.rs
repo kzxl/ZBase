@@ -4,6 +4,7 @@ use zero_ui::ActionId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawerKind {
     SpInspector,
+    TableSchema,
     DependencyGraph,
     GitDiff,
 }
@@ -77,6 +78,8 @@ pub enum AppCommand {
     CopySelectedRow,
     SortResultCol(usize),
     SelectResultRow(usize),
+    CopySchemaColumns,
+    GenerateSelectFromSchema,
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -132,6 +135,9 @@ const TAG_CONNECT_PREV_FIELD: u64 = 50;
 const TAG_OPEN_SP_SOURCE: u64 = 51;
 const TAG_EXPORT_ACTIVE_JSON: u64 = 52;
 const TAG_COPY_SELECTED_ROW: u64 = 53;
+const TAG_DRAWER_SCHEMA: u64 = 54;
+const TAG_COPY_SCHEMA_COLUMNS: u64 = 55;
+const TAG_GEN_SELECT_SCHEMA: u64 = 56;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -169,6 +175,7 @@ impl AppCommand {
             Self::WindowClose => TAG_WINDOW_CLOSE,
             Self::ResultScrollTrack => TAG_RESULT_SCROLL_TRACK,
             Self::ToggleRightDrawer(DrawerKind::SpInspector) => TAG_DRAWER_SP,
+            Self::ToggleRightDrawer(DrawerKind::TableSchema) => TAG_DRAWER_SCHEMA,
             Self::ToggleRightDrawer(DrawerKind::DependencyGraph) => TAG_DRAWER_DEP,
             Self::ToggleRightDrawer(DrawerKind::GitDiff) => TAG_DRAWER_GIT,
             Self::OpenConnectModal => TAG_OPEN_CONNECT,
@@ -204,6 +211,8 @@ impl AppCommand {
             Self::OpenSpSourceToTab => TAG_OPEN_SP_SOURCE,
             Self::ExportActiveJson => TAG_EXPORT_ACTIVE_JSON,
             Self::CopySelectedRow => TAG_COPY_SELECTED_ROW,
+            Self::CopySchemaColumns => TAG_COPY_SCHEMA_COLUMNS,
+            Self::GenerateSelectFromSchema => TAG_GEN_SELECT_SCHEMA,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -240,6 +249,7 @@ impl AppCommand {
             TAG_WINDOW_CLOSE => Some(Self::WindowClose),
             TAG_RESULT_SCROLL_TRACK => Some(Self::ResultScrollTrack),
             TAG_DRAWER_SP => Some(Self::ToggleRightDrawer(DrawerKind::SpInspector)),
+            TAG_DRAWER_SCHEMA => Some(Self::ToggleRightDrawer(DrawerKind::TableSchema)),
             TAG_DRAWER_DEP => Some(Self::ToggleRightDrawer(DrawerKind::DependencyGraph)),
             TAG_DRAWER_GIT => Some(Self::ToggleRightDrawer(DrawerKind::GitDiff)),
             TAG_OPEN_CONNECT => Some(Self::OpenConnectModal),
@@ -275,6 +285,8 @@ impl AppCommand {
             TAG_OPEN_SP_SOURCE => Some(Self::OpenSpSourceToTab),
             TAG_EXPORT_ACTIVE_JSON => Some(Self::ExportActiveJson),
             TAG_COPY_SELECTED_ROW => Some(Self::CopySelectedRow),
+            TAG_COPY_SCHEMA_COLUMNS => Some(Self::CopySchemaColumns),
+            TAG_GEN_SELECT_SCHEMA => Some(Self::GenerateSelectFromSchema),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }

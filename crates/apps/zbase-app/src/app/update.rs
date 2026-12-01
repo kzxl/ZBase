@@ -24,6 +24,13 @@ impl ZBaseApp {
                 self.refresh_git_drifts();
                 self.refresh_drawer_sp();
                 self.refresh_drawer_deps();
+                if let Some(first_tbl) = nodes
+                    .iter()
+                    .find(|n| matches!(n.kind, CatalogNodeKind::Table))
+                {
+                    let schema = first_tbl.badge.as_deref().unwrap_or("main");
+                    self.inspect_table(schema, &first_tbl.label);
+                }
                 self.execute_active_tab_sync();
             }
             Err(err) => {
@@ -260,6 +267,8 @@ impl ZBaseApp {
             AppCommand::ExportActiveCsv => self.export_active_csv(),
             AppCommand::ExportActiveJson => self.export_active_json(),
             AppCommand::CopySelectedRow => self.copy_selected_row(),
+            AppCommand::CopySchemaColumns => self.copy_schema_columns(),
+            AppCommand::GenerateSelectFromSchema => self.generate_select_from_schema(),
             AppCommand::GitPullToWorkspace => self.git_pull_to_workspace(),
             AppCommand::CloseOverlay => {
                 self.overlay = ActiveOverlay::None;
@@ -348,18 +357,9 @@ impl ZBaseApp {
             } else {
                 format!("SELECT TOP 100 * FROM [{schema}].[{label}];")
             };
-            let preview_title = format!("{label} (Preview)");
-            if let Some(existing_idx) = self.tabs.iter().position(|t| t.title == preview_title) {
-                self.active_tab = existing_idx;
-                if let Some(tab) = self.tabs.get_mut(existing_idx) {
-                    tab.editor.value = preview_sql;
-                    tab.editor.cursor = tab.editor.value.len();
-                }
-            } else {
-                self.tabs.push(QueryTabState::new(preview_title, preview_sql));
-                self.active_tab = self.tabs.len().saturating_sub(1);
-            }
+            self.open_or_replace_tab(format!("{label} (Preview)"), preview_sql);
             self.trigger_run_query();
+            self.inspect_table(&schema, &label);
         } else if matches!(
             kind,
             CatalogNodeKind::Procedure | CatalogNodeKind::Function | CatalogNodeKind::Trigger

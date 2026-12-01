@@ -7,6 +7,7 @@ use std::time::Instant;
 use zbase_core::{
     AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession, EnvGuard,
     MessageSeverity, ProgrammableExt, QueryMessage, QueryOutput, ResultSet, RuntimeSecret,
+    TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -253,6 +254,10 @@ impl DbSession for MssqlSession {
             dbs.push(rs.format_cell(row_idx, 0).into_owned());
         }
         Ok(dbs)
+    }
+
+    fn inspect_table(&self, schema: &str, table: &str) -> Result<TableSchemaInfo, DbError> {
+        crate::schema::inspect_mssql_table(self, schema, table)
     }
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {

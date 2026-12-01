@@ -1,4 +1,5 @@
-use crate::app::command::AppCommand;
+use crate::app::command::{AppCommand, DrawerKind};
+use crate::app::state::RightDrawer;
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use std::fs;
@@ -93,4 +94,52 @@ fn result_grid_sorts_columns_selects_row_copies_tsv_and_exports_json() {
     assert_eq!(parsed.as_array().map(Vec::len), Some(4));
 
     let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn schema_inspector_loads_columns_copies_list_and_generates_select() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.dispatch(AppCommand::ToggleRightDrawer(DrawerKind::TableSchema), &mut ctx);
+    assert_eq!(app.right_drawer, RightDrawer::TableSchema);
+
+    let info = app
+        .drawer
+        .table_schema
+        .as_ref()
+        .expect("bootstrap inspected first table");
+    assert_eq!(info.name, "Invoices");
+    assert_eq!(info.columns.len(), 5);
+    assert!(info.columns.iter().any(|c| c.name == "Id" && c.is_primary_key));
+
+    app.dispatch(AppCommand::CopySchemaColumns, &mut ctx);
+    let notice = app.notice.as_ref().expect("copy columns notice");
+    assert_eq!(notice.tone, StatusTone::Success);
+    assert!(notice.message.contains("Copied 5 column(s)"));
+
+    app.dispatch(AppCommand::GenerateSelectFromSchema, &mut ctx);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.tabs[0].title, "Invoices.sql");
+    assert!(app.tabs[0].editor.value.contains("\"Id\""));
+    assert!(app.tabs[0].editor.value.contains("FROM \"Invoices\""));
+
+    let stock_idx = app
+        .explorer
+        .iter()
+        .position(|e| e.node.label == "StockLedger")
+        .expect("StockLedger node");
+    app.dispatch(AppCommand::SelectTreeNode(stock_idx), &mut ctx);
+    let stock_info = app
+        .drawer
+        .table_schema
+        .as_ref()
+        .expect("StockLedger inspected");
+    assert_eq!(stock_info.name, "StockLedger");
+
+    app.dispatch(AppCommand::GenerateSelectFromSchema, &mut ctx);
+    assert_eq!(app.tabs.len(), 3);
+    assert_eq!(app.tabs[2].title, "StockLedger.sql");
+    assert!(app.tabs[2].editor.value.contains("\"Sku\""));
 }

@@ -1,5 +1,6 @@
 use crate::catalog::{
     CatalogNode, DbKind, EnvTier, ObjectDependency, ProgrammableKind, ProgrammableObject,
+    TableSchemaInfo,
 };
 use crate::error::DbError;
 use crate::value::QueryOutput;
@@ -149,6 +150,11 @@ pub trait DbSession: Send {
         } else {
             Ok(vec![db.to_string()])
         }
+    }
+    fn inspect_table(&self, _schema: &str, _table: &str) -> Result<TableSchemaInfo, DbError> {
+        Err(DbError::Unsupported(
+            "table schema inspection unavailable".into(),
+        ))
     }
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         None

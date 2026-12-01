@@ -18,6 +18,7 @@ pub enum SessionState {
 pub enum RightDrawer {
     None,
     SpInspector,
+    TableSchema,
     DependencyGraph,
     GitDiff,
 }
@@ -31,6 +32,7 @@ impl RightDrawer {
         matches!(
             (self, kind),
             (Self::SpInspector, DrawerKind::SpInspector)
+                | (Self::TableSchema, DrawerKind::TableSchema)
                 | (Self::DependencyGraph, DrawerKind::DependencyGraph)
                 | (Self::GitDiff, DrawerKind::GitDiff)
         )
@@ -42,6 +44,7 @@ impl RightDrawer {
         } else {
             match kind {
                 DrawerKind::SpInspector => Self::SpInspector,
+                DrawerKind::TableSchema => Self::TableSchema,
                 DrawerKind::DependencyGraph => Self::DependencyGraph,
                 DrawerKind::GitDiff => Self::GitDiff,
             }

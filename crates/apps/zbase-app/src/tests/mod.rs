@@ -23,6 +23,7 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SelectTreeNode(99),
         AppCommand::ToggleTreeFolder(3),
         AppCommand::ToggleRightDrawer(DrawerKind::SpInspector),
+        AppCommand::ToggleRightDrawer(DrawerKind::TableSchema),
         AppCommand::ToggleRightDrawer(DrawerKind::DependencyGraph),
         AppCommand::ToggleRightDrawer(DrawerKind::GitDiff),
         AppCommand::ToggleQuickSearch,
@@ -88,6 +89,8 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SortResultCol(4),
         AppCommand::SelectResultRow(0),
         AppCommand::SelectResultRow(12),
+        AppCommand::CopySchemaColumns,
+        AppCommand::GenerateSelectFromSchema,
     ];
 
     for cmd in all {

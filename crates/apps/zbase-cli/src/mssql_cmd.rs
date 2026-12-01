@@ -112,8 +112,36 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             }
             Ok(())
         }
+        "schema" => {
+            let target = rest.first().ok_or_else(|| {
+                DbError::InvalidArgument("missing table name after 'schema'".into())
+            })?;
+            let (schema, table) = match target.split_once('.') {
+                Some((s, t)) => (s, t),
+                None => ("dbo", target.as_str()),
+            };
+            let info = session.inspect_table(schema, table)?;
+            println!("Schema: {}.{} ({} columns, {} indexes)", info.schema, info.name, info.columns.len(), info.indexes.len());
+            for c in &info.columns {
+                let pk = if c.is_primary_key { "PK" } else { "-" };
+                let nul = if c.nullable { "NULL" } else { "NOT NULL" };
+                let dflt = c.default_expr.as_deref().unwrap_or("-");
+                println!("  {} | {} | {} | {} | {}", c.name, c.sql_type, pk, nul, dflt);
+            }
+            for ix in &info.indexes {
+                let kind = if ix.is_primary_key {
+                    "PK"
+                } else if ix.is_unique {
+                    "UNIQUE"
+                } else {
+                    "IDX"
+                };
+                println!("  [{}] {} ({})", kind, ix.name, ix.columns.join(", "));
+            }
+            Ok(())
+        }
         other => Err(DbError::InvalidArgument(format!(
-            "unknown mssql action '{other}' (expected query, sp-pull, git-drift, or sp-search)"
+            "unknown mssql action '{other}' (expected query, sp-pull, git-drift, sp-search, or schema)"
         ))),
     }
 }
@@ -254,7 +282,8 @@ fn print_mssql_help() {
          \x20 query \"<sql>\" [--export-csv <path>]  Execute T-SQL batches\n\
          \x20 sp-pull --out <dir> [--alias <name>]\n\
          \x20 git-drift --repo <dir> [--alias <name>]\n\
-         \x20 sp-search --query \"<term>\""
+         \x20 sp-search --query \"<term>\"\n\
+         \x20 schema <table-or-schema.table>"
     );
 }
 
@@ -322,6 +351,12 @@ mod tests {
 
     #[test]
     fn rejects_invalid_flags_missing_action_and_missing_password_env() {
+        let (_, _, act, rest) =
+            parse_mssql_args(&vec_args(&["--db", "KhoMOP", "schema", "dbo.Users"]))
+                .expect("schema parse");
+        assert_eq!(act, "schema");
+        assert_eq!(rest, vec!["dbo.Users"]);
+
         assert!(parse_mssql_args(&vec_args(&["--host", "localhost"])).is_err());
         assert!(parse_mssql_args(&vec_args(&["--unknown", "query"])).is_err());
         assert!(parse_mssql_args(&vec_args(&["--port", "abc", "query"])).is_err());

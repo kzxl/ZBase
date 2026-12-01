@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvTier,
-    ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret,
+    ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_mssql::MssqlDriver;
 use zbase_sqlite::SqliteDriver;
@@ -22,6 +22,11 @@ pub enum WorkerRequest {
         gen_token: u64,
         tab_idx: usize,
         sql: String,
+    },
+    InspectTable {
+        gen_token: u64,
+        schema: String,
+        table: String,
     },
 }
 
@@ -53,6 +58,14 @@ pub enum WorkerResponse {
     QueryFailed {
         gen_token: u64,
         tab_idx: usize,
+        error: String,
+    },
+    TableSchemaLoaded {
+        gen_token: u64,
+        schema: TableSchemaInfo,
+    },
+    TableSchemaFailed {
+        gen_token: u64,
         error: String,
     },
 }
@@ -113,6 +126,11 @@ impl DbWorkerHandle {
                     tab_idx,
                     sql,
                 } => handle_execute(gen_token, tab_idx, &sql, session.as_deref()),
+                WorkerRequest::InspectTable {
+                    gen_token,
+                    schema,
+                    table,
+                } => handle_inspect_table(gen_token, &schema, &table, session.as_deref()),
             };
             let _ = tx.send(resp);
             wake_ui(&waker_bg);
@@ -169,6 +187,16 @@ impl DbWorkerHandle {
             gen_token,
             tab_idx,
             sql,
+        });
+        gen_token
+    }
+
+    pub fn send_inspect_table(&self, schema: String, table: String) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::InspectTable {
+            gen_token,
+            schema,
+            table,
         });
         gen_token
     }
@@ -258,6 +286,30 @@ fn handle_execute(
         Err(err) => WorkerResponse::QueryFailed {
             gen_token,
             tab_idx,
+            error: err.to_string(),
+        },
+    }
+}
+
+fn handle_inspect_table(
+    gen_token: u64,
+    schema: &str,
+    table: &str,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let Some(sess) = session else {
+        return WorkerResponse::TableSchemaFailed {
+            gen_token,
+            error: "no active database session".into(),
+        };
+    };
+    match sess.inspect_table(schema, table) {
+        Ok(info) => WorkerResponse::TableSchemaLoaded {
+            gen_token,
+            schema: info,
+        },
+        Err(err) => WorkerResponse::TableSchemaFailed {
+            gen_token,
             error: err.to_string(),
         },
     }

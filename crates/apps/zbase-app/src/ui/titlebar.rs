@@ -77,6 +77,12 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_toggle_button(
+            s.schema_inspector,
+            app.right_drawer.matches_kind(DrawerKind::TableSchema),
+            AppCommand::ToggleRightDrawer(DrawerKind::TableSchema).to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
             s.dep_graph,
             app.right_drawer.matches_kind(DrawerKind::DependencyGraph),
             AppCommand::ToggleRightDrawer(DrawerKind::DependencyGraph).to_id(),

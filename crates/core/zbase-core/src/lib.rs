@@ -17,7 +17,8 @@ pub mod value;
 
 pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
-    ParameterDirection, ProgrammableKind, ProgrammableObject,
+    ParameterDirection, ProgrammableKind, ProgrammableObject, TableColumnInfo, TableIndexInfo,
+    TableSchemaInfo,
 };
 pub use driver::{
     load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,

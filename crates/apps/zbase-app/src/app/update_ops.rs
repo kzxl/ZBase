@@ -7,7 +7,8 @@ use crate::engine::worker::WorkerResponse;
 use crate::platform::config::profiles_path;
 use std::path::Path;
 use zbase_core::{
-    export_csv_file, export_json_file, save_profiles, ConnectionProfile, DbError, ResultSet,
+    export_csv_file, export_json_file, save_profiles, ConnectionProfile, DbError, DbKind,
+    ResultSet,
 };
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, pull_objects_to_dir};
@@ -141,6 +142,8 @@ impl ZBaseApp {
                     self.active_read_only = read_only;
                     self.available_databases = databases;
                     self.db_picker_open = false;
+                    self.drawer.table_schema = None;
+                    self.drawer.table_schema_error = None;
                     self.rebuild_explorer_nodes(&nodes);
                     self.notice = Some(NoticeBanner {
                         message: format!("Connected: {label}"),
@@ -204,6 +207,15 @@ impl ZBaseApp {
                         message: error,
                         tone: StatusTone::Danger,
                     });
+                }
+                WorkerResponse::TableSchemaLoaded { schema, .. } => {
+                    self.drawer.table_schema_loading = false;
+                    self.drawer.table_schema_error = None;
+                    self.drawer.table_schema = Some(schema);
+                }
+                WorkerResponse::TableSchemaFailed { error, .. } => {
+                    self.drawer.table_schema_loading = false;
+                    self.drawer.table_schema_error = Some(error);
                 }
             }
         }
@@ -340,21 +352,59 @@ impl ZBaseApp {
             .sync_git_diff(&self.git_drifts, objs, &self.git_repo_dir, &alias);
     }
 
+    pub(crate) fn open_or_replace_tab(&mut self, title: String, sql: String) {
+        if let Some(existing_idx) = self.tabs.iter().position(|t| t.title == title) {
+            self.active_tab = existing_idx;
+            if let Some(tab) = self.tabs.get_mut(existing_idx) {
+                tab.editor.value = sql;
+                tab.editor.cursor = tab.editor.value.len();
+            }
+        } else {
+            self.tabs.push(QueryTabState::new(title, sql));
+            self.active_tab = self.tabs.len().saturating_sub(1);
+        }
+    }
+
     pub(crate) fn open_sp_source_to_tab(&mut self) {
         let idx = self.engine.find_sp_index(&self.selected_sp_key);
         let Some(sp) = self.engine.sample_sp(idx).cloned() else {
             return;
         };
-        let title = format!("{}.sql", sp.name);
-        if let Some(existing_idx) = self.tabs.iter().position(|t| t.title == title) {
-            self.active_tab = existing_idx;
-            if let Some(tab) = self.tabs.get_mut(existing_idx) {
-                tab.editor.value = sp.definition;
-                tab.editor.cursor = tab.editor.value.len();
-            }
+        self.open_or_replace_tab(format!("{}.sql", sp.name), sp.definition);
+    }
+
+    pub(crate) fn inspect_table(&mut self, schema: &str, table: &str) {
+        self.drawer.table_schema_error = None;
+        if self.engine.has_worker() {
+            self.drawer.table_schema_loading = true;
+            self.engine
+                .dispatch_inspect_table(schema.to_string(), table.to_string());
         } else {
-            self.tabs.push(QueryTabState::new(title, sp.definition));
-            self.active_tab = self.tabs.len().saturating_sub(1);
+            self.drawer.table_schema_loading = false;
+            match self.engine.inspect_table_sync(schema, table) {
+                Ok(info) => self.drawer.table_schema = Some(info),
+                Err(err) => self.drawer.table_schema_error = Some(err.to_string()),
+            }
         }
+    }
+
+    pub(crate) fn copy_schema_columns(&mut self) {
+        let Some(ref info) = self.drawer.table_schema else {
+            return;
+        };
+        let list = info.column_list_sql(self.active_db_kind == DbKind::Mssql);
+        let _ = zero_ui::clipboard::set_text(&list);
+        self.notice = Some(NoticeBanner {
+            message: format!("Copied {} column(s) from {}", info.columns.len(), info.key()),
+            tone: StatusTone::Success,
+        });
+    }
+
+    pub(crate) fn generate_select_from_schema(&mut self) {
+        let Some(ref info) = self.drawer.table_schema else {
+            return;
+        };
+        let sql = info.build_select_sql(self.active_db_kind == DbKind::Mssql, 100);
+        self.open_or_replace_tab(format!("{}.sql", info.name), sql);
     }
 }
