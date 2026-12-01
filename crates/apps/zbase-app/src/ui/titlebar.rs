@@ -3,8 +3,8 @@ use crate::app::state::SessionState;
 use crate::app::ZBaseApp;
 use zbase_core::EnvTier;
 use zero_ui::{
-    row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_status_pill,
-    z_toggle_button, z_window_titlebar, col, Element, StatusTone, UiContext,
+    col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_status_pill,
+    z_toggle_button, z_window_titlebar, Element, StatusTone, UiContext,
 };
 
 pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -20,6 +20,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             };
             (label.as_str(), tone)
         }
+        SessionState::Connecting { label } => (label.as_str(), StatusTone::Info),
         SessionState::Disconnected => ("Disconnected", StatusTone::Neutral),
         SessionState::Error(_) => ("Error", StatusTone::Danger),
     };
@@ -33,6 +34,11 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .bg(t.bg_card)
         .border_bottom(1.0, t.border_subtle)
         .child(z_status_pill(env_label, env_tone, t))
+        .child(z_button_secondary(
+            "Connect",
+            AppCommand::OpenConnectModal.to_id(),
+            t,
+        ))
         .child(z_button_primary(
             s.run_query,
             AppCommand::RunQuery.to_id(),

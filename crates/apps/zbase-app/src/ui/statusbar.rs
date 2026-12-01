@@ -11,7 +11,7 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let elapsed = app
         .tabs
         .get(app.active_tab)
-        .and_then(|tab| tab.output.as_ref())
+        .and_then(|tab| tab.output())
         .map(|o| o.elapsed_ms)
         .unwrap_or(0);
 

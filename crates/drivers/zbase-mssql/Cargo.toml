@@ -8,5 +8,14 @@ repository.workspace = true
 description = "Microsoft SQL Server driver contracts, catalog DMV queries, and visual SP runner for ZBase"
 
 [dependencies]
+chrono = { workspace = true }
+futures-util = { workspace = true }
+rust_decimal = { workspace = true }
+tiberius = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
 zbase-core = { workspace = true }
 zbase-dialect = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+tiberius = { workspace = true, features = ["winauth"] }

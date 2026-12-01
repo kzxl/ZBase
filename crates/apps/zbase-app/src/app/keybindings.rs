@@ -10,11 +10,14 @@ pub fn map_key_to_command(
     app: &ZBaseApp,
     _ctx: &UiContext,
 ) -> Option<AppCommand> {
-    if matches!(app.overlay, ActiveOverlay::QuickSearch) && key == KeyCode::Escape {
+    if !matches!(app.overlay, ActiveOverlay::None) && key == KeyCode::Escape {
         return Some(AppCommand::CloseOverlay);
     }
     if modifiers.ctrl && key == KeyCode::KeyP {
         return Some(AppCommand::ToggleQuickSearch);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyK {
+        return Some(AppCommand::OpenConnectModal);
     }
     if modifiers.ctrl && key == KeyCode::KeyT {
         return Some(AppCommand::NewTab);

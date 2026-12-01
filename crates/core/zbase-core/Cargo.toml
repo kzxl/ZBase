@@ -9,4 +9,5 @@ description = "Core database traits, columnar result buffer, catalog models, and
 
 [dependencies]
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }

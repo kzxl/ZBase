@@ -4,6 +4,17 @@ use crate::catalog::{
 use crate::error::DbError;
 use crate::value::QueryOutput;
 use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::fs;
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AuthMode {
+    #[default]
+    None,
+    SqlPassword { username: String },
+    WindowsIntegrated,
+}
 
 /// Non-secret connection descriptor; credentials live in OS Keychain or local encrypted vault.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +27,12 @@ pub struct ConnectionProfile {
     pub database: String,
     pub env: EnvTier,
     pub read_only: bool,
+    #[serde(default)]
+    pub auth: AuthMode,
+    #[serde(default)]
+    pub trust_cert: bool,
+    #[serde(default)]
+    pub instance_name: Option<String>,
 }
 
 impl ConnectionProfile {
@@ -29,14 +46,95 @@ impl ConnectionProfile {
             database: "main".to_string(),
             env: EnvTier::Dev,
             read_only: false,
+            auth: AuthMode::None,
+            trust_cert: false,
+            instance_name: None,
         }
     }
+
+    pub fn mssql(
+        name: impl Into<String>,
+        host: impl Into<String>,
+        port: u16,
+        database: impl Into<String>,
+        env: EnvTier,
+        auth: AuthMode,
+        trust_cert: bool,
+    ) -> Self {
+        let name_s = name.into();
+        let host_s = host.into();
+        let db_s = database.into();
+        Self {
+            id: format!("mssql:{host_s}:{port}/{db_s}"),
+            name: name_s,
+            kind: DbKind::Mssql,
+            host: host_s,
+            port,
+            database: db_s,
+            env,
+            read_only: false,
+            auth,
+            trust_cert,
+            instance_name: None,
+        }
+    }
+}
+
+/// Ephemeral in-memory secret material; intentionally non-Serializable and redacted in `Debug`.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RuntimeSecret {
+    pub password: Option<String>,
+}
+
+impl RuntimeSecret {
+    pub fn empty() -> Self {
+        Self { password: None }
+    }
+
+    pub fn with_password(password: impl Into<String>) -> Self {
+        Self {
+            password: Some(password.into()),
+        }
+    }
+}
+
+impl fmt::Debug for RuntimeSecret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RuntimeSecret(***)")
+    }
+}
+
+pub fn save_profiles(path: &Path, profiles: &[ConnectionProfile]) -> Result<(), DbError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(profiles)
+        .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
+    fs::write(path, json)?;
+    Ok(())
+}
+
+pub fn load_profiles(path: &Path) -> Result<Vec<ConnectionProfile>, DbError> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(path)?;
+    serde_json::from_str(&raw).map_err(|e| DbError::InvalidArgument(e.to_string()))
 }
 
 /// Core factory trait implemented by each database engine adapter.
 pub trait DbDriver: Send + Sync {
     fn kind(&self) -> DbKind;
-    fn connect(&self, profile: &ConnectionProfile) -> Result<Box<dyn DbSession>, DbError>;
+
+    fn connect(&self, profile: &ConnectionProfile) -> Result<Box<dyn DbSession>, DbError> {
+        self.connect_with_secret(profile, &RuntimeSecret::empty())
+    }
+
+    fn connect_with_secret(
+        &self,
+        profile: &ConnectionProfile,
+        secret: &RuntimeSecret,
+    ) -> Result<Box<dyn DbSession>, DbError>;
 }
 
 /// Dedicated session bound to a single workspace tab so transactions and cancellation stay isolated.
@@ -123,6 +221,7 @@ fn is_ident_byte(b: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn env_guard_blocks_dangerous_prod_and_readonly_queries() {
@@ -135,5 +234,37 @@ mod tests {
         );
         assert!(EnvGuard::check_sql(EnvTier::Dev, true, "SELECT * FROM dbo.Orders").is_ok());
         assert!(EnvGuard::check_sql(EnvTier::Dev, true, "UPDATE dbo.Orders SET X = 1").is_err());
+    }
+
+    #[test]
+    fn runtime_secret_redacts_debug_and_profiles_roundtrip_without_secrets() {
+        let secret = RuntimeSecret::with_password("SuperSecret123!");
+        assert_eq!(format!("{secret:?}"), "RuntimeSecret(***)");
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("zbase_profiles_{nanos}.json"));
+
+        let profiles = vec![
+            ConnectionProfile::sqlite_memory("local"),
+            ConnectionProfile::mssql(
+                "ERP Prod",
+                "10.0.0.5",
+                1433,
+                "ERP_DB",
+                EnvTier::Prod,
+                AuthMode::SqlPassword {
+                    username: "sa".into(),
+                },
+                true,
+            ),
+        ];
+
+        save_profiles(&path, &profiles).expect("save profiles");
+        let loaded = load_profiles(&path).expect("load profiles");
+        assert_eq!(loaded, profiles);
+        let _ = fs::remove_file(&path);
     }
 }

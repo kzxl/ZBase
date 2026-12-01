@@ -9,6 +9,8 @@
     )
 )]
 
+mod mssql_cmd;
+
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -32,11 +34,12 @@ fn main() {
 fn run(args: &[String]) -> Result<(), DbError> {
     match args.first().map(String::as_str) {
         Some("sqlite") => cmd_sqlite(&args[1..]),
+        Some("mssql") => mssql_cmd::cmd_mssql(&args[1..]),
         Some("sp-search") => cmd_sp_search(&args[1..]),
         Some("git-drift") => cmd_git_drift(&args[1..]),
         _ => {
             println!(
-                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\"\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
+                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\"\n  zbase-cli mssql [OPTIONS] <query|sp-pull|git-drift|sp-search>\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
             );
             Ok(())
         }
@@ -70,7 +73,7 @@ fn cmd_sqlite(args: &[String]) -> Result<(), DbError> {
     Ok(())
 }
 
-fn print_result_set(rs: &ResultSet) {
+pub(crate) fn print_result_set(rs: &ResultSet) {
     let headers: Vec<&str> = rs.columns.iter().map(|c| c.name.as_str()).collect();
     println!("{}", headers.join(" | "));
     println!("{}", "-".repeat(headers.join(" | ").len().max(12)));

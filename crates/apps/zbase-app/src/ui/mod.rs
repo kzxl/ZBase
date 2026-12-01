@@ -1,3 +1,4 @@
+mod connect_modal;
 mod drawer;
 mod quick_search;
 mod sidebar;
@@ -31,8 +32,14 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         )
         .child(statusbar::view_statusbar(app, ctx));
 
-    if matches!(app.overlay, ActiveOverlay::QuickSearch) {
-        root = root.child(quick_search::view_quick_search(app, ctx));
+    match app.overlay {
+        ActiveOverlay::None => {}
+        ActiveOverlay::QuickSearch => {
+            root = root.child(quick_search::view_quick_search(app, ctx));
+        }
+        ActiveOverlay::ConnectModal => {
+            root = root.child(connect_modal::view_connect_modal(app, ctx));
+        }
     }
 
     if let Some(ref notice) = app.notice {

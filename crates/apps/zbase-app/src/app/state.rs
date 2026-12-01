@@ -1,11 +1,14 @@
-use super::command::DrawerKind;
+use super::command::{ConnectField, DrawerKind};
 use zbase_catalog::SearchHit;
-use zbase_core::{CatalogNode, EnvTier, QueryOutput};
+use zbase_core::{
+    AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, RuntimeSecret,
+};
 use zero_ui::{StatusTone, TextAreaState, TextInputState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionState {
     Disconnected,
+    Connecting { label: String },
     Ready { label: String, env: EnvTier },
     Error(String),
 }
@@ -49,14 +52,23 @@ impl RightDrawer {
 pub enum ActiveOverlay {
     None,
     QuickSearch,
+    ConnectModal,
+}
+
+/// 4-State algebraic query execution lifecycle (`R_UX_MATRIX` / `A3`).
+#[derive(Debug, Clone)]
+pub enum QueryExecState {
+    Idle,
+    Executing,
+    Ready(QueryOutput),
+    Error(String),
 }
 
 pub struct QueryTabState {
     pub title: String,
     pub editor: TextAreaState,
-    pub output: Option<QueryOutput>,
+    pub exec_state: QueryExecState,
     pub scroll_row: usize,
-    pub last_error: Option<String>,
 }
 
 impl QueryTabState {
@@ -69,9 +81,15 @@ impl QueryTabState {
         Self {
             title: title.into(),
             editor,
-            output: None,
+            exec_state: QueryExecState::Idle,
             scroll_row: 0,
-            last_error: None,
+        }
+    }
+
+    pub fn output(&self) -> Option<&QueryOutput> {
+        match &self.exec_state {
+            QueryExecState::Ready(out) => Some(out),
+            _ => None,
         }
     }
 }
@@ -86,6 +104,129 @@ pub struct ExplorerItem {
 pub struct QuickSearchState {
     pub input: TextInputState,
     pub hits: Vec<SearchHit>,
+}
+
+pub struct ConnectFormState {
+    pub db_kind: DbKind,
+    pub host: TextInputState,
+    pub port: TextInputState,
+    pub database: TextInputState,
+    pub username: TextInputState,
+    pub password: TextInputState,
+    pub instance_name: TextInputState,
+    pub windows_auth: bool,
+    pub trust_cert: bool,
+    pub read_only: bool,
+    pub env: EnvTier,
+    pub focused_field: ConnectField,
+}
+
+impl Default for ConnectFormState {
+    fn default() -> Self {
+        let mut form = Self {
+            db_kind: DbKind::Mssql,
+            host: input_with("127.0.0.1", false),
+            port: input_with("1433", false),
+            database: input_with("master", false),
+            username: input_with("sa", false),
+            password: input_with("", true),
+            instance_name: input_with("", false),
+            windows_auth: false,
+            trust_cert: true,
+            read_only: false,
+            env: EnvTier::Dev,
+            focused_field: ConnectField::Host,
+        };
+        form.focus_field(ConnectField::Host);
+        form
+    }
+}
+
+impl ConnectFormState {
+    pub fn focus_field(&mut self, field: ConnectField) {
+        self.focused_field = field;
+        self.host.set_focused(field == ConnectField::Host);
+        self.port.set_focused(field == ConnectField::Port);
+        self.database.set_focused(field == ConnectField::Database);
+        self.username.set_focused(field == ConnectField::Username);
+        self.password.set_focused(field == ConnectField::Password);
+        self.instance_name
+            .set_focused(field == ConnectField::Instance);
+    }
+
+    pub fn clear_all_focus(&mut self) {
+        self.host.set_focused(false);
+        self.port.set_focused(false);
+        self.database.set_focused(false);
+        self.username.set_focused(false);
+        self.password.set_focused(false);
+        self.instance_name.set_focused(false);
+    }
+
+    pub fn active_input_mut(&mut self) -> (&mut TextInputState, ConnectField) {
+        let f = self.focused_field;
+        let state = match f {
+            ConnectField::Host => &mut self.host,
+            ConnectField::Port => &mut self.port,
+            ConnectField::Database => &mut self.database,
+            ConnectField::Username => &mut self.username,
+            ConnectField::Password => &mut self.password,
+            ConnectField::Instance => &mut self.instance_name,
+        };
+        (state, f)
+    }
+
+    pub fn build_profile_and_secret(&self) -> (ConnectionProfile, RuntimeSecret) {
+        if self.db_kind == DbKind::Sqlite {
+            let mut p = ConnectionProfile::sqlite_memory(
+                if self.host.value.trim().is_empty() {
+                    "local"
+                } else {
+                    self.host.value.trim()
+                },
+            );
+            p.host = self.host.value.trim().to_string();
+            p.env = self.env;
+            p.read_only = self.read_only;
+            return (p, RuntimeSecret::empty());
+        }
+
+        let port = self.port.value.trim().parse::<u16>().unwrap_or(1433);
+        let (auth, secret) = if self.windows_auth {
+            (AuthMode::WindowsIntegrated, RuntimeSecret::empty())
+        } else {
+            (
+                AuthMode::SqlPassword {
+                    username: self.username.value.trim().to_string(),
+                },
+                RuntimeSecret::with_password(self.password.value.clone()),
+            )
+        };
+        let host = self.host.value.trim().to_string();
+        let db = self.database.value.trim().to_string();
+        let mut profile = ConnectionProfile::mssql(
+            format!("{host}/{db}"),
+            host,
+            port,
+            db,
+            self.env,
+            auth,
+            self.trust_cert,
+        );
+        profile.read_only = self.read_only;
+        if !self.instance_name.value.trim().is_empty() {
+            profile.instance_name = Some(self.instance_name.value.trim().to_string());
+        }
+        (profile, secret)
+    }
+}
+
+fn input_with(val: &str, password: bool) -> TextInputState {
+    let mut s = TextInputState::default();
+    s.value = val.to_string();
+    s.cursor = s.value.len();
+    s.password = password;
+    s
 }
 
 pub struct NoticeBanner {

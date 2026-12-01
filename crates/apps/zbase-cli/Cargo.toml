@@ -16,4 +16,5 @@ zbase-catalog = { workspace = true }
 zbase-core = { workspace = true }
 zbase-dialect = { workspace = true }
 zbase-git = { workspace = true }
+zbase-mssql = { workspace = true }
 zbase-sqlite = { workspace = true }

@@ -1,3 +1,4 @@
+use zbase_core::DbKind;
 use zero_ui::ActionId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -5,6 +6,16 @@ pub enum DrawerKind {
     SpInspector,
     DependencyGraph,
     GitDiff,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectField {
+    Host,
+    Port,
+    Database,
+    Username,
+    Password,
+    Instance,
 }
 
 /// Single bijective command enum mapping every UI interaction and hotkey (`A1`).
@@ -21,6 +32,15 @@ pub enum AppCommand {
     ToggleQuickSearch,
     FocusSearchInput,
     SelectSearchHit(usize),
+    OpenConnectModal,
+    SubmitConnect,
+    SelectConnectKind(DbKind),
+    ToggleConnectWindowsAuth,
+    ToggleConnectTrustCert,
+    ToggleConnectReadOnly,
+    CycleConnectEnv,
+    FocusConnectField(ConnectField),
+    InsertSpExecToTab,
     CloseOverlay,
     ToggleTheme,
     ToggleLanguage,
@@ -55,6 +75,23 @@ const TAG_RESULT_SCROLL_TRACK: u64 = 17;
 const TAG_DRAWER_SP: u64 = 18;
 const TAG_DRAWER_DEP: u64 = 19;
 const TAG_DRAWER_GIT: u64 = 20;
+const TAG_OPEN_CONNECT: u64 = 21;
+const TAG_SUBMIT_CONNECT: u64 = 22;
+const TAG_CONNECT_KIND_MSSQL: u64 = 23;
+const TAG_CONNECT_KIND_SQLITE: u64 = 24;
+const TAG_CONNECT_KIND_PG: u64 = 25;
+const TAG_CONNECT_KIND_MYSQL: u64 = 26;
+const TAG_CONNECT_WIN_AUTH: u64 = 27;
+const TAG_CONNECT_TRUST_CERT: u64 = 28;
+const TAG_CONNECT_READ_ONLY: u64 = 29;
+const TAG_CONNECT_CYCLE_ENV: u64 = 30;
+const TAG_CONNECT_FIELD_HOST: u64 = 31;
+const TAG_CONNECT_FIELD_PORT: u64 = 32;
+const TAG_CONNECT_FIELD_DB: u64 = 33;
+const TAG_CONNECT_FIELD_USER: u64 = 34;
+const TAG_CONNECT_FIELD_PASS: u64 = 35;
+const TAG_CONNECT_FIELD_INST: u64 = 36;
+const TAG_INSERT_SP_EXEC: u64 = 37;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -86,6 +123,23 @@ impl AppCommand {
             Self::ToggleRightDrawer(DrawerKind::SpInspector) => TAG_DRAWER_SP,
             Self::ToggleRightDrawer(DrawerKind::DependencyGraph) => TAG_DRAWER_DEP,
             Self::ToggleRightDrawer(DrawerKind::GitDiff) => TAG_DRAWER_GIT,
+            Self::OpenConnectModal => TAG_OPEN_CONNECT,
+            Self::SubmitConnect => TAG_SUBMIT_CONNECT,
+            Self::SelectConnectKind(DbKind::Mssql) => TAG_CONNECT_KIND_MSSQL,
+            Self::SelectConnectKind(DbKind::Sqlite) => TAG_CONNECT_KIND_SQLITE,
+            Self::SelectConnectKind(DbKind::Postgres) => TAG_CONNECT_KIND_PG,
+            Self::SelectConnectKind(DbKind::Mysql) => TAG_CONNECT_KIND_MYSQL,
+            Self::ToggleConnectWindowsAuth => TAG_CONNECT_WIN_AUTH,
+            Self::ToggleConnectTrustCert => TAG_CONNECT_TRUST_CERT,
+            Self::ToggleConnectReadOnly => TAG_CONNECT_READ_ONLY,
+            Self::CycleConnectEnv => TAG_CONNECT_CYCLE_ENV,
+            Self::FocusConnectField(ConnectField::Host) => TAG_CONNECT_FIELD_HOST,
+            Self::FocusConnectField(ConnectField::Port) => TAG_CONNECT_FIELD_PORT,
+            Self::FocusConnectField(ConnectField::Database) => TAG_CONNECT_FIELD_DB,
+            Self::FocusConnectField(ConnectField::Username) => TAG_CONNECT_FIELD_USER,
+            Self::FocusConnectField(ConnectField::Password) => TAG_CONNECT_FIELD_PASS,
+            Self::FocusConnectField(ConnectField::Instance) => TAG_CONNECT_FIELD_INST,
+            Self::InsertSpExecToTab => TAG_INSERT_SP_EXEC,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -116,6 +170,23 @@ impl AppCommand {
             TAG_DRAWER_SP => Some(Self::ToggleRightDrawer(DrawerKind::SpInspector)),
             TAG_DRAWER_DEP => Some(Self::ToggleRightDrawer(DrawerKind::DependencyGraph)),
             TAG_DRAWER_GIT => Some(Self::ToggleRightDrawer(DrawerKind::GitDiff)),
+            TAG_OPEN_CONNECT => Some(Self::OpenConnectModal),
+            TAG_SUBMIT_CONNECT => Some(Self::SubmitConnect),
+            TAG_CONNECT_KIND_MSSQL => Some(Self::SelectConnectKind(DbKind::Mssql)),
+            TAG_CONNECT_KIND_SQLITE => Some(Self::SelectConnectKind(DbKind::Sqlite)),
+            TAG_CONNECT_KIND_PG => Some(Self::SelectConnectKind(DbKind::Postgres)),
+            TAG_CONNECT_KIND_MYSQL => Some(Self::SelectConnectKind(DbKind::Mysql)),
+            TAG_CONNECT_WIN_AUTH => Some(Self::ToggleConnectWindowsAuth),
+            TAG_CONNECT_TRUST_CERT => Some(Self::ToggleConnectTrustCert),
+            TAG_CONNECT_READ_ONLY => Some(Self::ToggleConnectReadOnly),
+            TAG_CONNECT_CYCLE_ENV => Some(Self::CycleConnectEnv),
+            TAG_CONNECT_FIELD_HOST => Some(Self::FocusConnectField(ConnectField::Host)),
+            TAG_CONNECT_FIELD_PORT => Some(Self::FocusConnectField(ConnectField::Port)),
+            TAG_CONNECT_FIELD_DB => Some(Self::FocusConnectField(ConnectField::Database)),
+            TAG_CONNECT_FIELD_USER => Some(Self::FocusConnectField(ConnectField::Username)),
+            TAG_CONNECT_FIELD_PASS => Some(Self::FocusConnectField(ConnectField::Password)),
+            TAG_CONNECT_FIELD_INST => Some(Self::FocusConnectField(ConnectField::Instance)),
+            TAG_INSERT_SP_EXEC => Some(Self::InsertSpExecToTab),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }

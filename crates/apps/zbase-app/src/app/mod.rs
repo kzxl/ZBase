@@ -9,8 +9,8 @@ use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use keybindings::map_key_to_command;
 use state::{
-    ActiveOverlay, ExplorerItem, NoticeBanner, QueryTabState, QuickSearchState, RightDrawer,
-    SessionState,
+    ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner, QueryTabState, QuickSearchState,
+    RightDrawer, SessionState,
 };
 use zbase_core::CatalogNode;
 use zero_ui::{AppEvent, Element, KeyCode, UiContext, ZApplication};
@@ -30,6 +30,7 @@ pub struct ZBaseApp {
     pub selected_sp_key: String,
     pub sp_dry_run: bool,
     pub quick_search: QuickSearchState,
+    pub connect_form: ConnectFormState,
     pub notice: Option<NoticeBanner>,
     pub engine: WorkbenchEngine,
 }
@@ -61,6 +62,7 @@ impl ZBaseApp {
             selected_sp_key: "dbo.usp_PostInvoice".into(),
             sp_dry_run: true,
             quick_search: QuickSearchState::default(),
+            connect_form: ConnectFormState::default(),
             notice: None,
             engine: WorkbenchEngine::default(),
         }
@@ -73,7 +75,7 @@ impl ZBaseApp {
     pub fn active_row_count(&self) -> usize {
         self.tabs
             .get(self.active_tab)
-            .and_then(|t| t.output.as_ref())
+            .and_then(|t| t.output())
             .and_then(|o| o.result_sets.first())
             .map(|r| r.row_count())
             .unwrap_or(0)
@@ -95,6 +97,7 @@ impl ZBaseApp {
 impl ZApplication for ZBaseApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
         self.bootstrap(ctx);
+        self.engine.start_worker(Some(ctx.waker()));
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
@@ -103,12 +106,28 @@ impl ZApplication for ZBaseApp {
                 self.dispatch(AppCommand::CloseOverlay, ctx);
                 return;
             }
-            if self
-                .quick_search
-                .input
-                .handle_event_for_action(AppCommand::FocusSearchInput.to_id(), &event, ctx.modifiers)
-            {
+            if self.quick_search.input.handle_event_for_action(
+                AppCommand::FocusSearchInput.to_id(),
+                &event,
+                ctx.modifiers,
+            ) {
                 self.refresh_quick_search();
+                return;
+            }
+        }
+
+        if matches!(self.overlay, ActiveOverlay::ConnectModal) {
+            if let AppEvent::KeyPress(KeyCode::Escape) = event {
+                self.dispatch(AppCommand::CloseOverlay, ctx);
+                return;
+            }
+            if let AppEvent::KeyPress(KeyCode::Enter) = event {
+                self.dispatch(AppCommand::SubmitConnect, ctx);
+                return;
+            }
+            let (input, field) = self.connect_form.active_input_mut();
+            let action = AppCommand::FocusConnectField(field).to_id();
+            if input.handle_event_for_action(action, &event, ctx.modifiers) {
                 return;
             }
         }
@@ -144,8 +163,7 @@ impl ZApplication for ZBaseApp {
             AppEvent::MouseWheel { delta_y, .. } => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let max_scroll = tab
-                        .output
-                        .as_ref()
+                        .output()
                         .and_then(|o| o.result_sets.first())
                         .map(|r| r.row_count().saturating_sub(12))
                         .unwrap_or(0);
@@ -155,6 +173,9 @@ impl ZApplication for ZBaseApp {
                         tab.scroll_row = tab.scroll_row.saturating_sub(2);
                     }
                 }
+            }
+            AppEvent::Wake | AppEvent::Tick { .. } | AppEvent::FrameRendered { .. } => {
+                self.poll_worker_events();
             }
             _ => {}
         }

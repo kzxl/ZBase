@@ -18,7 +18,10 @@ pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject,
 };
-pub use driver::{ConnectionProfile, DbDriver, DbSession, EnvGuard, ProgrammableExt};
+pub use driver::{
+    load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,
+    ProgrammableExt, RuntimeSecret,
+};
 pub use error::DbError;
 pub use value::{
     ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,

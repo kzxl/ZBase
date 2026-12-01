@@ -2,7 +2,8 @@ use crate::app::command::AppCommand;
 use crate::app::state::RightDrawer;
 use crate::app::ZBaseApp;
 use zero_ui::{
-    box_el, col, row, text, z_card, z_checkbox, z_status_pill, Element, StatusTone, UiContext,
+    box_el, col, row, text, z_button_secondary, z_card, z_checkbox, z_status_pill, Element,
+    StatusTone, UiContext,
 };
 
 pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -26,11 +27,7 @@ pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
 fn view_sp_inspector(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
-    let sp_idx = if app.selected_sp_key.contains("vw_PostedInvoices") {
-        1
-    } else {
-        0
-    };
+    let sp_idx = app.engine.find_sp_index(&app.selected_sp_key);
     let preview = app.engine.sample_sp_exec_preview(sp_idx, app.sp_dry_run);
     let mut param_col = col().w_full().gap(4.0);
     if let Some(sp) = app.engine.sample_sp(sp_idx) {
@@ -65,7 +62,12 @@ fn view_sp_inspector(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     AppCommand::ToggleDryRun.to_id(),
                     t,
                 ))
-                .child(param_col),
+                .child(param_col)
+                .child(z_button_secondary(
+                    "Open EXEC in Tab",
+                    AppCommand::InsertSpExecToTab.to_id(),
+                    t,
+                )),
         )
         .child(
             z_card(Some("Generated T-SQL Harness"), None, t).child(

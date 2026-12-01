@@ -1,0 +1,215 @@
+use std::sync::{Arc, Mutex};
+use zbase_core::{
+    CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvTier,
+    ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret,
+};
+use zbase_mssql::MssqlDriver;
+use zbase_sqlite::SqliteDriver;
+use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
+use zero_ui::UiWaker;
+
+pub enum WorkerRequest {
+    Connect {
+        gen_token: u64,
+        profile: ConnectionProfile,
+        secret: RuntimeSecret,
+    },
+    ExecuteSql {
+        gen_token: u64,
+        tab_idx: usize,
+        sql: String,
+    },
+}
+
+pub enum WorkerResponse {
+    Connected {
+        gen_token: u64,
+        label: String,
+        env: EnvTier,
+        nodes: Vec<CatalogNode>,
+        objects: Vec<ProgrammableObject>,
+        deps: Vec<ObjectDependency>,
+    },
+    ConnectFailed {
+        gen_token: u64,
+        error: String,
+    },
+    QueryDone {
+        gen_token: u64,
+        tab_idx: usize,
+        output: QueryOutput,
+    },
+    QueryFailed {
+        gen_token: u64,
+        tab_idx: usize,
+        error: String,
+    },
+}
+
+/// Non-blocking DB background worker (`A4`): owns the active session off the UI thread.
+pub struct DbWorkerHandle {
+    worker: DedicatedWorker<WorkerRequest>,
+    rx: ZeroReceiver<WorkerResponse>,
+    pub gate: GenerationGate,
+    waker: Arc<Mutex<Option<UiWaker>>>,
+}
+
+impl DbWorkerHandle {
+    pub fn spawn(initial_session: Option<Box<dyn DbSession>>) -> Self {
+        let (tx, rx) = channel::<WorkerResponse>(64);
+        let waker: Arc<Mutex<Option<UiWaker>>> = Arc::new(Mutex::new(None));
+        let waker_bg = Arc::clone(&waker);
+        let mut session = initial_session;
+
+        let worker = DedicatedWorker::spawn("zbase-db-worker", 32, WorkerMode::Fifo, move |req| {
+            let resp = match req {
+                WorkerRequest::Connect {
+                    gen_token,
+                    profile,
+                    secret,
+                } => handle_connect(gen_token, &profile, &secret, &mut session),
+                WorkerRequest::ExecuteSql {
+                    gen_token,
+                    tab_idx,
+                    sql,
+                } => handle_execute(gen_token, tab_idx, &sql, session.as_deref()),
+            };
+            let _ = tx.send(resp);
+            let guard = waker_bg.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(ref w) = *guard {
+                w.wake();
+            }
+        });
+
+        Self {
+            worker,
+            rx,
+            gate: GenerationGate::new(),
+            waker,
+        }
+    }
+
+    pub fn attach_waker(&self, waker: UiWaker) {
+        let mut guard = self.waker.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(waker);
+    }
+
+    pub fn send_connect(&self, profile: ConnectionProfile, secret: RuntimeSecret) -> u64 {
+        let gen_token = self.gate.advance();
+        let _ = self.worker.send(WorkerRequest::Connect {
+            gen_token,
+            profile,
+            secret,
+        });
+        gen_token
+    }
+
+    pub fn send_execute(&self, tab_idx: usize, sql: String) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::ExecuteSql {
+            gen_token,
+            tab_idx,
+            sql,
+        });
+        gen_token
+    }
+
+    pub fn drain_responses(&self) -> Vec<WorkerResponse> {
+        let mut out = Vec::new();
+        while let Ok(resp) = self.rx.try_recv() {
+            out.push(resp);
+        }
+        out
+    }
+}
+
+fn handle_connect(
+    gen_token: u64,
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+    session_slot: &mut Option<Box<dyn DbSession>>,
+) -> WorkerResponse {
+    let connect_res: Result<Box<dyn DbSession>, DbError> = match profile.kind {
+        DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
+        DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
+        other => Err(DbError::Unsupported(format!(
+            "driver '{}' scheduled for Phase 2",
+            other.as_str()
+        ))),
+    };
+
+    let sess = match connect_res {
+        Ok(s) => s,
+        Err(err) => {
+            return WorkerResponse::ConnectFailed {
+                gen_token,
+                error: err.to_string(),
+            };
+        }
+    };
+
+    let nodes = collect_catalog_nodes(sess.as_ref());
+    let (objects, deps) = if let Some(prog) = sess.programmable() {
+        let objs = prog.list_programmables().unwrap_or_default();
+        let deps = prog.get_dependencies().unwrap_or_default();
+        (objs, deps)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
+    let env = profile.env;
+    *session_slot = Some(sess);
+
+    WorkerResponse::Connected {
+        gen_token,
+        label,
+        env,
+        nodes,
+        objects,
+        deps,
+    }
+}
+
+fn handle_execute(
+    gen_token: u64,
+    tab_idx: usize,
+    sql: &str,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let Some(sess) = session else {
+        return WorkerResponse::QueryFailed {
+            gen_token,
+            tab_idx,
+            error: "no active database session".into(),
+        };
+    };
+
+    match sess.execute(sql) {
+        Ok(output) => WorkerResponse::QueryDone {
+            gen_token,
+            tab_idx,
+            output,
+        },
+        Err(err) => WorkerResponse::QueryFailed {
+            gen_token,
+            tab_idx,
+            error: err.to_string(),
+        },
+    }
+}
+
+pub(crate) fn collect_catalog_nodes(sess: &dyn DbSession) -> Vec<CatalogNode> {
+    let Ok(roots) = sess.list_nodes(None) else {
+        return Vec::new();
+    };
+    let mut nodes = Vec::with_capacity(roots.len() * 4);
+    for folder in roots {
+        let folder_id = folder.id.clone();
+        nodes.push(folder);
+        if let Ok(children) = sess.list_nodes(Some(&folder_id)) {
+            nodes.extend(children);
+        }
+    }
+    nodes
+}

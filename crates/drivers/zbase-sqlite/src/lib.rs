@@ -17,6 +17,7 @@ use zbase_core::{
     CatalogNode, CatalogNodeKind, ColumnData, ColumnSchema, ColumnType, ConnectionProfile,
     DbDriver, DbError, DbKind, DbSession, EnvGuard, MessageSeverity, ObjectDependency,
     ProgrammableExt, ProgrammableKind, ProgrammableObject, QueryMessage, QueryOutput, ResultSet,
+    RuntimeSecret,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -27,7 +28,11 @@ impl DbDriver for SqliteDriver {
         DbKind::Sqlite
     }
 
-    fn connect(&self, profile: &ConnectionProfile) -> Result<Box<dyn DbSession>, DbError> {
+    fn connect_with_secret(
+        &self,
+        profile: &ConnectionProfile,
+        _secret: &RuntimeSecret,
+    ) -> Result<Box<dyn DbSession>, DbError> {
         let session = if profile.host == ":memory:" || profile.host.is_empty() {
             SqliteSession::open_in_memory(profile.clone())?
         } else {

@@ -9,11 +9,14 @@
     )
 )]
 
+pub mod decode;
 pub mod metadata;
+pub mod session;
 pub mod sp_runner;
 
+pub use session::{build_tiberius_config, MssqlSession};
 pub use sp_runner::{build_exec_script, to_create_or_alter, ParamValue};
-use zbase_core::{ConnectionProfile, DbDriver, DbError, DbKind, DbSession};
+use zbase_core::{ConnectionProfile, DbDriver, DbError, DbKind, DbSession, RuntimeSecret};
 
 pub struct MssqlDriver;
 
@@ -22,9 +25,12 @@ impl DbDriver for MssqlDriver {
         DbKind::Mssql
     }
 
-    fn connect(&self, _profile: &ConnectionProfile) -> Result<Box<dyn DbSession>, DbError> {
-        Err(DbError::Unsupported(
-            "TDS network transport scheduled for Phase 1b".into(),
-        ))
+    fn connect_with_secret(
+        &self,
+        profile: &ConnectionProfile,
+        secret: &RuntimeSecret,
+    ) -> Result<Box<dyn DbSession>, DbError> {
+        let session = MssqlSession::connect(profile, secret)?;
+        Ok(Box::new(session))
     }
 }

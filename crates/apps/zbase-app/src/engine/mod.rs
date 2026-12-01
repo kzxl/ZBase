@@ -1,17 +1,22 @@
+pub mod worker;
+
 use std::sync::Arc;
+use worker::{collect_catalog_nodes, DbWorkerHandle, WorkerResponse};
 use zbase_catalog::{CatalogIndex, SearchHit};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
-    ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput,
+    ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
 };
 use zbase_git::unified_diff;
 use zbase_mssql::{build_exec_script, ParamValue};
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::GenerationGate;
+use zero_ui::UiWaker;
 
-/// Headless workbench service bridge connecting `zbase-app` to core drivers, FTS5 catalog, and Git diff.
+/// Headless workbench service bridge connecting `zbase-app` to drivers, worker thread, FTS5 catalog, and Git diff.
 pub struct WorkbenchEngine {
-    session: Option<Box<dyn DbSession>>,
+    demo_session: Option<Box<dyn DbSession>>,
+    worker: Option<DbWorkerHandle>,
     catalog: Option<CatalogIndex>,
     demo_sps: Vec<ProgrammableObject>,
     pub search_gate: Arc<GenerationGate>,
@@ -20,7 +25,8 @@ pub struct WorkbenchEngine {
 impl Default for WorkbenchEngine {
     fn default() -> Self {
         Self {
-            session: None,
+            demo_session: None,
+            worker: None,
             catalog: None,
             demo_sps: sample_mssql_sps(),
             search_gate: Arc::new(GenerationGate::new()),
@@ -30,21 +36,8 @@ impl Default for WorkbenchEngine {
 
 impl WorkbenchEngine {
     pub fn bootstrap_demo(&mut self) -> Result<Vec<CatalogNode>, DbError> {
-        let profile = ConnectionProfile::sqlite_memory("ERP_DEV (Sample)");
-        let session = SqliteDriver.connect(&profile)?;
-        session.execute(
-            "CREATE TABLE Invoices (Id INTEGER PRIMARY KEY, Code TEXT, Branch TEXT, Amount REAL, Status TEXT);
-             INSERT INTO Invoices VALUES
-               (1, 'INV-2026-001', 'HCM-01', 1450.00, 'POSTED'),
-               (2, 'INV-2026-002', 'HN-02', 820.50, 'PENDING'),
-               (3, 'INV-2026-003', 'HCM-01', 3190.25, 'POSTED'),
-               (4, 'INV-2026-004', 'DN-01', 540.00, 'DRAFT');
-             CREATE TABLE StockLedger (Id INTEGER PRIMARY KEY, InvoiceId INTEGER, Sku TEXT, Qty INTEGER);
-             INSERT INTO StockLedger VALUES
-               (10, 1, 'SKU-SERVO-A1', -4),
-               (11, 3, 'SKU-PLC-M4', -2);
-             CREATE VIEW vw_PostedInvoices AS SELECT Id, Code, Branch, Amount FROM Invoices WHERE Status = 'POSTED';",
-        )?;
+        let session = create_demo_sqlite_session()?;
+        let nodes = collect_catalog_nodes(session.as_ref());
 
         let catalog = CatalogIndex::open_in_memory()?;
         for sp in &self.demo_sps {
@@ -52,18 +45,82 @@ impl WorkbenchEngine {
         }
         catalog.replace_dependencies(&sample_dependencies())?;
 
-        let mut nodes = session.list_nodes(None)?;
-        for folder in ["folder:tables", "folder:views"] {
-            nodes.extend(session.list_nodes(Some(folder))?);
-        }
-
-        self.session = Some(session);
+        self.demo_session = Some(session);
         self.catalog = Some(catalog);
         Ok(nodes)
     }
 
-    pub fn execute_sql(&self, sql: &str) -> Result<QueryOutput, DbError> {
-        let Some(ref session) = self.session else {
+    pub fn start_worker(&mut self, waker: Option<UiWaker>) {
+        if self.worker.is_none() {
+            let initial = create_demo_sqlite_session().ok();
+            let handle = DbWorkerHandle::spawn(initial);
+            if let Some(w) = waker {
+                handle.attach_waker(w);
+            }
+            self.worker = Some(handle);
+        } else if let (Some(ref handle), Some(w)) = (&self.worker, waker) {
+            handle.attach_waker(w);
+        }
+    }
+
+    pub fn has_worker(&self) -> bool {
+        self.worker.is_some()
+    }
+
+    pub fn dispatch_connect(&self, profile: ConnectionProfile, secret: RuntimeSecret) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_connect(profile, secret);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn dispatch_execute(&self, tab_idx: usize, sql: String) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_execute(tab_idx, sql);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn poll_worker(&self) -> Vec<WorkerResponse> {
+        let Some(ref worker) = self.worker else {
+            return Vec::new();
+        };
+        let active_gen = worker.gate.current();
+        worker
+            .drain_responses()
+            .into_iter()
+            .filter(|resp| match resp {
+                WorkerResponse::Connected { gen_token, .. }
+                | WorkerResponse::ConnectFailed { gen_token, .. }
+                | WorkerResponse::QueryDone { gen_token, .. }
+                | WorkerResponse::QueryFailed { gen_token, .. } => *gen_token == active_gen,
+            })
+            .collect()
+    }
+
+    pub fn replace_catalog_objects(
+        &mut self,
+        objects: Vec<ProgrammableObject>,
+        deps: &[ObjectDependency],
+    ) {
+        if let Ok(idx) = CatalogIndex::open_in_memory() {
+            for obj in &objects {
+                let _ = idx.upsert_object(obj);
+            }
+            let _ = idx.replace_dependencies(deps);
+            self.catalog = Some(idx);
+        }
+        if !objects.is_empty() {
+            self.demo_sps = objects;
+        }
+    }
+
+    pub fn execute_sql_sync(&self, sql: &str) -> Result<QueryOutput, DbError> {
+        let Some(ref session) = self.demo_session else {
             return Err(DbError::Connection("no active database session".into()));
         };
         session.execute(sql)
@@ -87,6 +144,13 @@ impl WorkbenchEngine {
 
     pub fn sample_sp(&self, index: usize) -> Option<&ProgrammableObject> {
         self.demo_sps.get(index)
+    }
+
+    pub fn find_sp_index(&self, key: &str) -> usize {
+        self.demo_sps
+            .iter()
+            .position(|sp| sp.key().eq_ignore_ascii_case(key))
+            .unwrap_or(0)
     }
 
     pub fn sample_sp_exec_preview(&self, index: usize, dry_run: bool) -> String {
@@ -113,12 +177,31 @@ impl WorkbenchEngine {
             sp.definition.trim_end()
         );
         unified_diff(
-            "git/dbo.usp_PostInvoice.sql",
+            &format!("git/{}", sp.key()),
             &sp.definition,
-            "db/dbo.usp_PostInvoice.sql",
+            &format!("db/{}", sp.key()),
             &modified,
         )
     }
+}
+
+pub(crate) fn create_demo_sqlite_session() -> Result<Box<dyn DbSession>, DbError> {
+    let profile = ConnectionProfile::sqlite_memory("ERP_DEV (Sample)");
+    let session = SqliteDriver.connect(&profile)?;
+    session.execute(
+        "CREATE TABLE Invoices (Id INTEGER PRIMARY KEY, Code TEXT, Branch TEXT, Amount REAL, Status TEXT);
+         INSERT INTO Invoices VALUES
+           (1, 'INV-2026-001', 'HCM-01', 1450.00, 'POSTED'),
+           (2, 'INV-2026-002', 'HN-02', 820.50, 'PENDING'),
+           (3, 'INV-2026-003', 'HCM-01', 3190.25, 'POSTED'),
+           (4, 'INV-2026-004', 'DN-01', 540.00, 'DRAFT');
+         CREATE TABLE StockLedger (Id INTEGER PRIMARY KEY, InvoiceId INTEGER, Sku TEXT, Qty INTEGER);
+         INSERT INTO StockLedger VALUES
+           (10, 1, 'SKU-SERVO-A1', -4),
+           (11, 3, 'SKU-PLC-M4', -2);
+         CREATE VIEW vw_PostedInvoices AS SELECT Id, Code, Branch, Amount FROM Invoices WHERE Status = 'POSTED';",
+    )?;
+    Ok(session)
 }
 
 fn sample_mssql_sps() -> Vec<ProgrammableObject> {
