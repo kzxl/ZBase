@@ -1,6 +1,7 @@
 use super::command::{AppCommand, ConnectField};
 use super::state::{
-    ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState,
+    compute_result_visible_rows, ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState,
+    ResultTabView, SessionState,
 };
 use super::ZBaseApp;
 use crate::platform::config::profiles_path;
@@ -62,11 +63,34 @@ impl ZBaseApp {
             }
             AppCommand::FocusEditor => {
                 self.quick_search.input.set_focused(false);
+                self.explorer_filter.set_focused(false);
                 self.connect_form.clear_all_focus();
+                self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     tab.editor.set_focused(true);
                 }
                 ctx.set_focus(Some(AppCommand::FocusEditor.to_id()));
+            }
+            AppCommand::FocusExplorerFilter => {
+                self.quick_search.input.set_focused(false);
+                self.connect_form.clear_all_focus();
+                self.db_picker_open = false;
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.editor.set_focused(false);
+                }
+                self.explorer_filter.set_focused(true);
+                ctx.set_focus(Some(AppCommand::FocusExplorerFilter.to_id()));
+            }
+            AppCommand::ClearExplorerFilter => {
+                self.explorer_filter.clear();
+                self.explorer_scroll = 0;
+            }
+            AppCommand::ToggleDbPicker => {
+                self.db_picker_open = !self.db_picker_open;
+            }
+            AppCommand::SelectDatabase(idx) => {
+                self.db_picker_open = false;
+                self.switch_database(idx);
             }
             AppCommand::SelectTreeNode(idx) => self.on_select_tree_node(idx),
             AppCommand::ToggleTreeFolder(idx) => {
@@ -82,7 +106,9 @@ impl ZBaseApp {
                     self.overlay = ActiveOverlay::None;
                     self.quick_search.input.set_focused(false);
                 } else {
+                    self.explorer_filter.set_focused(false);
                     self.connect_form.clear_all_focus();
+                    self.db_picker_open = false;
                     self.overlay = ActiveOverlay::QuickSearch;
                     self.quick_search.input.set_focused(true);
                     self.refresh_quick_search();
@@ -92,6 +118,19 @@ impl ZBaseApp {
             AppCommand::FocusSearchInput => {
                 self.quick_search.input.set_focused(true);
                 ctx.set_focus(Some(AppCommand::FocusSearchInput.to_id()));
+            }
+            AppCommand::QuickSearchPrev => {
+                self.quick_search.selected = self.quick_search.selected.saturating_sub(1);
+            }
+            AppCommand::QuickSearchNext => {
+                let cap = self.quick_search.hits.len().min(8);
+                if cap > 0 && self.quick_search.selected + 1 < cap {
+                    self.quick_search.selected += 1;
+                }
+            }
+            AppCommand::QuickSearchConfirm => {
+                let idx = self.quick_search.selected;
+                self.dispatch(AppCommand::SelectSearchHit(idx), ctx);
             }
             AppCommand::SelectSearchHit(idx) => {
                 if let Some(hit) = self.quick_search.hits.get(idx).cloned() {
@@ -103,9 +142,24 @@ impl ZBaseApp {
             }
             AppCommand::OpenConnectModal => {
                 self.quick_search.input.set_focused(false);
+                self.explorer_filter.set_focused(false);
+                self.db_picker_open = false;
                 self.overlay = ActiveOverlay::ConnectModal;
                 self.connect_form.focus_field(ConnectField::Host);
                 ctx.set_focus(Some(AppCommand::FocusConnectField(ConnectField::Host).to_id()));
+            }
+            AppCommand::ToggleConnectPasswordMask => {
+                self.connect_form.password.password = !self.connect_form.password.password;
+            }
+            AppCommand::ConnectNextField => {
+                self.connect_form.step_field(true);
+                let field = self.connect_form.focused_field;
+                ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
+            }
+            AppCommand::ConnectPrevField => {
+                self.connect_form.step_field(false);
+                let field = self.connect_form.focused_field;
+                ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
             }
             AppCommand::SelectConnectKind(kind) => {
                 self.connect_form.db_kind = kind;
@@ -194,7 +248,10 @@ impl ZBaseApp {
             AppCommand::WindowMinimize => ctx.set_minimized(),
             AppCommand::WindowMaximize => ctx.toggle_maximized(),
             AppCommand::WindowClose => ctx.request_exit(),
-            AppCommand::SidebarSplit | AppCommand::DrawerSplit | AppCommand::ResultScrollTrack => {}
+            AppCommand::SidebarSplit
+            | AppCommand::DrawerSplit
+            | AppCommand::EditorSplit
+            | AppCommand::ResultScrollTrack => {}
         }
     }
 
@@ -207,6 +264,9 @@ impl ZBaseApp {
                 let w = ctx.window_size.0;
                 self.drawer_width = (w - x).clamp(240.0, 560.0);
             }
+            AppCommand::EditorSplit => {
+                self.editor_rows = ((y - 118.0) / 18.0).round().clamp(4.0, 24.0) as usize;
+            }
             AppCommand::ResultScrollTrack => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let total = tab
@@ -214,7 +274,7 @@ impl ZBaseApp {
                         .map(|rs| rs.row_count())
                         .unwrap_or(0);
                     let row_h = 26.0;
-                    let vis_rows = 12usize;
+                    let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                     let offset = scroll_offset_from_pointer(
                         y,
                         rect,
@@ -242,9 +302,16 @@ impl ZBaseApp {
             } else {
                 format!("SELECT TOP 100 * FROM [{schema}].[{label}];")
             };
-            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                tab.editor.value = preview_sql;
-                tab.editor.cursor = tab.editor.value.len();
+            let preview_title = format!("{label} (Preview)");
+            if let Some(existing_idx) = self.tabs.iter().position(|t| t.title == preview_title) {
+                self.active_tab = existing_idx;
+                if let Some(tab) = self.tabs.get_mut(existing_idx) {
+                    tab.editor.value = preview_sql;
+                    tab.editor.cursor = tab.editor.value.len();
+                }
+            } else {
+                self.tabs.push(QueryTabState::new(preview_title, preview_sql));
+                self.active_tab = self.tabs.len().saturating_sub(1);
             }
             self.trigger_run_query();
         } else if matches!(
@@ -259,6 +326,7 @@ impl ZBaseApp {
     pub(crate) fn refresh_quick_search(&mut self) {
         let _gen = self.engine.search_gate.advance();
         let query = self.quick_search.input.value.trim().to_string();
+        self.quick_search.selected = 0;
         if let Ok(hits) = self.engine.search_catalog(&query, 12) {
             self.quick_search.hits = hits;
         }

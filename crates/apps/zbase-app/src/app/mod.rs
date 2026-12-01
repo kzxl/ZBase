@@ -10,28 +10,37 @@ use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use keybindings::map_key_to_command;
 use state::{
-    ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner, QueryTabState, QuickSearchState,
-    RightDrawer, SessionState,
+    compute_result_visible_rows, ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner,
+    QueryTabState, QuickSearchState, RightDrawer, SessionState,
 };
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use zbase_core::{CatalogNode, ConnectionProfile};
+use zbase_core::{CatalogNode, ConnectionProfile, DbKind};
 use zbase_git::DriftEntry;
-use zero_ui::{AppEvent, Element, KeyCode, UiContext, ZApplication};
+use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplication};
 
 pub struct ZBaseApp {
     pub dark_theme: bool,
     pub language: Language,
     pub sidebar_width: f32,
     pub drawer_width: f32,
+    pub editor_rows: usize,
     pub session_state: SessionState,
     pub right_drawer: RightDrawer,
     pub overlay: ActiveOverlay,
     pub tabs: Vec<QueryTabState>,
     pub active_tab: usize,
     pub explorer: Vec<ExplorerItem>,
+    pub explorer_filter: TextInputState,
+    pub explorer_scroll: usize,
     pub selected_node: Option<usize>,
     pub selected_sp_key: String,
     pub sp_dry_run: bool,
+    pub active_db: String,
+    pub active_db_kind: DbKind,
+    pub active_read_only: bool,
+    pub available_databases: Vec<String>,
+    pub db_picker_open: bool,
     pub quick_search: QuickSearchState,
     pub connect_form: ConnectFormState,
     pub saved_profiles: Vec<ConnectionProfile>,
@@ -56,6 +65,7 @@ impl ZBaseApp {
             language: cfg.language,
             sidebar_width: cfg.sidebar_width,
             drawer_width: cfg.drawer_width,
+            editor_rows: cfg.editor_rows,
             session_state: SessionState::Disconnected,
             right_drawer: RightDrawer::SpInspector,
             overlay: ActiveOverlay::None,
@@ -65,9 +75,16 @@ impl ZBaseApp {
             )],
             active_tab: 0,
             explorer: Vec::new(),
+            explorer_filter: TextInputState::default(),
+            explorer_scroll: 0,
             selected_node: None,
             selected_sp_key: "dbo.usp_PostInvoice".into(),
             sp_dry_run: true,
+            active_db: "ERP_DEV".into(),
+            active_db_kind: DbKind::Sqlite,
+            active_read_only: false,
+            available_databases: vec!["ERP_DEV".into()],
+            db_picker_open: false,
             quick_search: QuickSearchState::default(),
             connect_form: ConnectFormState::default(),
             saved_profiles: Vec::new(),
@@ -93,6 +110,7 @@ impl ZBaseApp {
 
     pub(crate) fn rebuild_explorer_nodes(&mut self, raw: &[CatalogNode]) {
         self.explorer.clear();
+        self.explorer_scroll = 0;
         for node in raw {
             let depth = if node.parent_id.is_some() { 1 } else { 0 };
             self.explorer.push(ExplorerItem {
@@ -102,6 +120,58 @@ impl ZBaseApp {
             });
         }
     }
+
+    pub fn visible_explorer_indices(&self) -> Vec<usize> {
+        let needle = self.explorer_filter.value.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            let mut folder_expanded: HashMap<&str, bool> = HashMap::new();
+            for item in &self.explorer {
+                if item.node.parent_id.is_none() {
+                    folder_expanded.insert(item.node.id.as_str(), item.expanded);
+                }
+            }
+            return self
+                .explorer
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| match item.node.parent_id.as_deref() {
+                    Some(pid) => folder_expanded.get(pid).copied().unwrap_or(true),
+                    None => true,
+                })
+                .map(|(i, _)| i)
+                .collect();
+        }
+
+        let mut folders_with_hits: HashSet<&str> = HashSet::new();
+        for item in &self.explorer {
+            if let Some(pid) = item.node.parent_id.as_deref() {
+                if item_matches(&item.node, &needle) {
+                    folders_with_hits.insert(pid);
+                }
+            }
+        }
+        self.explorer
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                if item.node.parent_id.is_none() {
+                    folders_with_hits.contains(item.node.id.as_str())
+                        || item_matches(&item.node, &needle)
+                } else {
+                    item_matches(&item.node, &needle)
+                }
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+}
+
+fn item_matches(node: &CatalogNode, needle: &str) -> bool {
+    node.label.to_ascii_lowercase().contains(needle)
+        || node
+            .badge
+            .as_deref()
+            .is_some_and(|b| b.to_ascii_lowercase().contains(needle))
 }
 
 impl ZApplication for ZBaseApp {
@@ -111,29 +181,58 @@ impl ZApplication for ZBaseApp {
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
-        if matches!(self.overlay, ActiveOverlay::QuickSearch) && self.quick_search.input.focused {
-            if let AppEvent::KeyPress(KeyCode::Escape) = event {
-                self.dispatch(AppCommand::CloseOverlay, ctx);
-                return;
+        if matches!(self.overlay, ActiveOverlay::QuickSearch) {
+            match event {
+                AppEvent::KeyPress(KeyCode::Escape) => {
+                    self.dispatch(AppCommand::CloseOverlay, ctx);
+                    return;
+                }
+                AppEvent::KeyPress(KeyCode::ArrowDown) => {
+                    self.dispatch(AppCommand::QuickSearchNext, ctx);
+                    return;
+                }
+                AppEvent::KeyPress(KeyCode::ArrowUp) => {
+                    self.dispatch(AppCommand::QuickSearchPrev, ctx);
+                    return;
+                }
+                AppEvent::KeyPress(KeyCode::Enter) => {
+                    self.dispatch(AppCommand::QuickSearchConfirm, ctx);
+                    return;
+                }
+                _ => {}
             }
-            if self.quick_search.input.handle_event_for_action(
-                AppCommand::FocusSearchInput.to_id(),
-                &event,
-                ctx.modifiers,
-            ) {
+            if self.quick_search.input.focused
+                && self.quick_search.input.handle_event_for_action(
+                    AppCommand::FocusSearchInput.to_id(),
+                    &event,
+                    ctx.modifiers,
+                )
+            {
                 self.refresh_quick_search();
                 return;
             }
         }
 
         if matches!(self.overlay, ActiveOverlay::ConnectModal) {
-            if let AppEvent::KeyPress(KeyCode::Escape) = event {
-                self.dispatch(AppCommand::CloseOverlay, ctx);
-                return;
-            }
-            if let AppEvent::KeyPress(KeyCode::Enter) = event {
-                self.dispatch(AppCommand::SubmitConnect, ctx);
-                return;
+            match event {
+                AppEvent::KeyPress(KeyCode::Escape) => {
+                    self.dispatch(AppCommand::CloseOverlay, ctx);
+                    return;
+                }
+                AppEvent::KeyPress(KeyCode::Enter) => {
+                    self.dispatch(AppCommand::SubmitConnect, ctx);
+                    return;
+                }
+                AppEvent::KeyPress(KeyCode::Tab) => {
+                    let cmd = if ctx.modifiers.shift {
+                        AppCommand::ConnectPrevField
+                    } else {
+                        AppCommand::ConnectNextField
+                    };
+                    self.dispatch(cmd, ctx);
+                    return;
+                }
+                _ => {}
             }
             let (input, field) = self.connect_form.active_input_mut();
             let action = AppCommand::FocusConnectField(field).to_id();
@@ -142,9 +241,50 @@ impl ZApplication for ZBaseApp {
             }
         }
 
+        if self.explorer_filter.focused {
+            if let AppEvent::KeyPress(KeyCode::Escape) = event {
+                if !self.explorer_filter.value.is_empty() {
+                    self.explorer_filter.clear();
+                    self.explorer_scroll = 0;
+                } else {
+                    self.explorer_filter.set_focused(false);
+                    ctx.set_focus(None);
+                }
+                return;
+            }
+            if self.explorer_filter.handle_event_for_action(
+                AppCommand::FocusExplorerFilter.to_id(),
+                &event,
+                ctx.modifiers,
+            ) {
+                self.explorer_scroll = 0;
+                return;
+            }
+        }
+
+        let in_editor_band = if let AppEvent::MouseWheel { x, y, .. } = event {
+            let right_edge = if self.right_drawer.is_open() {
+                ctx.window_size.0 - self.drawer_width
+            } else {
+                ctx.window_size.0
+            };
+            x > self.sidebar_width
+                && x < right_edge
+                && y >= 106.0
+                && y <= 130.0 + (self.editor_rows as f32) * 18.0
+        } else {
+            false
+        };
+
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-            if tab.editor.focused && !matches!(event, AppEvent::KeyPress(KeyCode::F5)) {
-                let _ = tab.editor.handle_event(&event, ctx.modifiers);
+            let route_to_editor = tab.editor.focused
+                && !matches!(event, AppEvent::KeyPress(KeyCode::F5))
+                && (!matches!(event, AppEvent::MouseWheel { .. }) || in_editor_band);
+            if route_to_editor
+                && tab.editor.handle_event(&event, ctx.modifiers)
+                && matches!(event, AppEvent::MouseWheel { .. })
+            {
+                return;
             }
         }
 
@@ -170,16 +310,27 @@ impl ZApplication for ZBaseApp {
                     self.dispatch(cmd, ctx);
                 }
             }
-            AppEvent::MouseWheel { delta_y, .. } => {
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    let max_scroll = tab
-                        .active_result_set()
-                        .map(|r| r.row_count().saturating_sub(12))
-                        .unwrap_or(0);
+            AppEvent::MouseWheel { delta_y, x, .. } => {
+                if x <= self.sidebar_width {
+                    let vis_tree = ((ctx.window_size.1 - 160.0) / 26.0).floor().max(6.0) as usize;
+                    let max_scroll = self.visible_explorer_indices().len().saturating_sub(vis_tree);
                     if delta_y < 0.0 {
-                        tab.scroll_row = (tab.scroll_row + 2).min(max_scroll);
+                        self.explorer_scroll = (self.explorer_scroll + 2).min(max_scroll);
                     } else if delta_y > 0.0 {
-                        tab.scroll_row = tab.scroll_row.saturating_sub(2);
+                        self.explorer_scroll = self.explorer_scroll.saturating_sub(2);
+                    }
+                } else {
+                    let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        let max_scroll = tab
+                            .active_result_set()
+                            .map(|r| r.row_count().saturating_sub(vis_rows))
+                            .unwrap_or(0);
+                        if delta_y < 0.0 {
+                            tab.scroll_row = (tab.scroll_row + 2).min(max_scroll);
+                        } else if delta_y > 0.0 {
+                            tab.scroll_row = tab.scroll_row.saturating_sub(2);
+                        }
                     }
                 }
             }

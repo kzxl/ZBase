@@ -2,6 +2,10 @@
 pub const SYS_SERVER_VERSION_SQL: &str = "\
 SELECT CAST(SERVERPROPERTY('ProductVersion') AS NVARCHAR(64)) AS product_version;";
 
+/// Lists online databases accessible on the SQL Server instance.
+pub const SYS_DATABASES_SQL: &str = "\
+SELECT name FROM sys.databases WHERE state = 0 ORDER BY name;";
+
 /// Lists user tables ordered by schema and table name.
 pub const SYS_TABLES_SQL: &str = "\
 SELECT s.name AS schema_name, t.name AS table_name

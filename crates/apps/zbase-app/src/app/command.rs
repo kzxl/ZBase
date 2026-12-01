@@ -58,6 +58,17 @@ pub enum AppCommand {
     WindowMaximize,
     WindowClose,
     ResultScrollTrack,
+    EditorSplit,
+    FocusExplorerFilter,
+    ClearExplorerFilter,
+    ToggleDbPicker,
+    ToggleConnectPasswordMask,
+    QuickSearchPrev,
+    QuickSearchNext,
+    QuickSearchConfirm,
+    ConnectNextField,
+    ConnectPrevField,
+    SelectDatabase(usize),
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -100,6 +111,16 @@ const TAG_INSERT_SP_EXEC: u64 = 37;
 const TAG_SHOW_MESSAGES_TAB: u64 = 38;
 const TAG_EXPORT_ACTIVE_CSV: u64 = 39;
 const TAG_GIT_PULL_WORKSPACE: u64 = 40;
+const TAG_EDITOR_SPLIT: u64 = 41;
+const TAG_FOCUS_EXPLORER_FILTER: u64 = 42;
+const TAG_CLEAR_EXPLORER_FILTER: u64 = 43;
+const TAG_TOGGLE_DB_PICKER: u64 = 44;
+const TAG_CONNECT_PASS_MASK: u64 = 45;
+const TAG_QS_PREV: u64 = 46;
+const TAG_QS_NEXT: u64 = 47;
+const TAG_QS_CONFIRM: u64 = 48;
+const TAG_CONNECT_NEXT_FIELD: u64 = 49;
+const TAG_CONNECT_PREV_FIELD: u64 = 50;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -108,6 +129,7 @@ const BASE_TOGGLE_FOLDER: u64 = 4_000;
 const BASE_SELECT_SEARCH_HIT: u64 = 5_000;
 const BASE_SELECT_RESULT_SET: u64 = 6_000;
 const BASE_SELECT_SAVED_PROFILE: u64 = 7_000;
+const BASE_SELECT_DATABASE: u64 = 8_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -153,6 +175,16 @@ impl AppCommand {
             Self::ShowMessagesTab => TAG_SHOW_MESSAGES_TAB,
             Self::ExportActiveCsv => TAG_EXPORT_ACTIVE_CSV,
             Self::GitPullToWorkspace => TAG_GIT_PULL_WORKSPACE,
+            Self::EditorSplit => TAG_EDITOR_SPLIT,
+            Self::FocusExplorerFilter => TAG_FOCUS_EXPLORER_FILTER,
+            Self::ClearExplorerFilter => TAG_CLEAR_EXPLORER_FILTER,
+            Self::ToggleDbPicker => TAG_TOGGLE_DB_PICKER,
+            Self::ToggleConnectPasswordMask => TAG_CONNECT_PASS_MASK,
+            Self::QuickSearchPrev => TAG_QS_PREV,
+            Self::QuickSearchNext => TAG_QS_NEXT,
+            Self::QuickSearchConfirm => TAG_QS_CONFIRM,
+            Self::ConnectNextField => TAG_CONNECT_NEXT_FIELD,
+            Self::ConnectPrevField => TAG_CONNECT_PREV_FIELD,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -160,6 +192,7 @@ impl AppCommand {
             Self::SelectSearchHit(idx) => BASE_SELECT_SEARCH_HIT + (idx as u64),
             Self::SelectResultSet(idx) => BASE_SELECT_RESULT_SET + (idx as u64),
             Self::SelectSavedProfile(idx) => BASE_SELECT_SAVED_PROFILE + (idx as u64),
+            Self::SelectDatabase(idx) => BASE_SELECT_DATABASE + (idx as u64),
         }
     }
 
@@ -205,6 +238,16 @@ impl AppCommand {
             TAG_SHOW_MESSAGES_TAB => Some(Self::ShowMessagesTab),
             TAG_EXPORT_ACTIVE_CSV => Some(Self::ExportActiveCsv),
             TAG_GIT_PULL_WORKSPACE => Some(Self::GitPullToWorkspace),
+            TAG_EDITOR_SPLIT => Some(Self::EditorSplit),
+            TAG_FOCUS_EXPLORER_FILTER => Some(Self::FocusExplorerFilter),
+            TAG_CLEAR_EXPLORER_FILTER => Some(Self::ClearExplorerFilter),
+            TAG_TOGGLE_DB_PICKER => Some(Self::ToggleDbPicker),
+            TAG_CONNECT_PASS_MASK => Some(Self::ToggleConnectPasswordMask),
+            TAG_QS_PREV => Some(Self::QuickSearchPrev),
+            TAG_QS_NEXT => Some(Self::QuickSearchNext),
+            TAG_QS_CONFIRM => Some(Self::QuickSearchConfirm),
+            TAG_CONNECT_NEXT_FIELD => Some(Self::ConnectNextField),
+            TAG_CONNECT_PREV_FIELD => Some(Self::ConnectPrevField),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -225,6 +268,9 @@ impl AppCommand {
             }
             x if x >= BASE_SELECT_SAVED_PROFILE && x < BASE_SELECT_SAVED_PROFILE + RANGE_LEN => {
                 Some(Self::SelectSavedProfile((x - BASE_SELECT_SAVED_PROFILE) as usize))
+            }
+            x if x >= BASE_SELECT_DATABASE && x < BASE_SELECT_DATABASE + RANGE_LEN => {
+                Some(Self::SelectDatabase((x - BASE_SELECT_DATABASE) as usize))
             }
             _ => None,
         }

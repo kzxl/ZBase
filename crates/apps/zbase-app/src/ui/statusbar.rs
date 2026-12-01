@@ -1,5 +1,5 @@
 use crate::app::ZBaseApp;
-use zero_ui::{row, spacer, text, Element, UiContext};
+use zero_ui::{row, spacer, text, z_status_pill, Element, StatusTone, UiContext};
 
 pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
@@ -14,8 +14,9 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .and_then(|tab| tab.output())
         .map(|o| o.elapsed_ms)
         .unwrap_or(0);
+    let rows = app.active_row_count();
 
-    row()
+    let mut bar = row()
         .w_full()
         .h(26.0)
         .px(12.0)
@@ -24,25 +25,39 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .bg(t.bg_card)
         .border_top(1.0, t.border_subtle)
         .child(
-            text(format!("Tab: {active_title}"))
+            text(format!("DB: {}", app.active_db))
                 .font_size(11.0)
                 .mono()
-                .color(t.text_secondary),
-        )
-        .child(
-            text(format!("Elapsed: {elapsed} ms"))
-                .font_size(11.0)
-                .mono()
-                .color(t.text_muted),
-        )
-        .child(spacer())
-        .child(
-            text(format!(
-                "ZeroUI {} nodes | {:.0}x{:.0}",
-                ctx.node_count, ctx.window_size.0, ctx.window_size.1
-            ))
+                .color(t.text_primary),
+        );
+
+    if app.active_read_only {
+        bar = bar.child(z_status_pill("RO", StatusTone::Warning, t));
+    }
+
+    bar.child(
+        text(format!("Tab: {active_title}"))
+            .font_size(11.0)
+            .mono()
+            .color(t.text_secondary),
+    )
+    .child(
+        text(format!("Elapsed: {elapsed} ms"))
             .font_size(11.0)
             .mono()
             .color(t.text_muted),
-        )
+    )
+    .child(
+        text(format!("Rows: {rows}"))
+            .font_size(11.0)
+            .mono()
+            .color(t.text_muted),
+    )
+    .child(spacer())
+    .child(
+        text(format!("{:.0}x{:.0}", ctx.window_size.0, ctx.window_size.1))
+            .font_size(11.0)
+            .mono()
+            .color(t.text_muted),
+    )
 }

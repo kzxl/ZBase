@@ -22,6 +22,9 @@ pub fn map_key_to_command(
     if modifiers.ctrl && key == KeyCode::KeyT {
         return Some(AppCommand::NewTab);
     }
+    if modifiers.ctrl && key == KeyCode::KeyW {
+        return Some(AppCommand::CloseTab(app.active_tab));
+    }
     if key == KeyCode::F5 {
         return Some(AppCommand::RunQuery);
     }

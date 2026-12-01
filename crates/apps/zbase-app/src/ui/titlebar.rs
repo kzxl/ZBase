@@ -3,8 +3,8 @@ use crate::app::state::SessionState;
 use crate::app::ZBaseApp;
 use zbase_core::EnvTier;
 use zero_ui::{
-    col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_status_pill,
-    z_toggle_button, z_window_titlebar, Element, StatusTone, UiContext,
+    box_el, col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_select,
+    z_status_pill, z_toggle_button, z_window_titlebar, ActionId, Element, StatusTone, UiContext,
 };
 
 pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -25,7 +25,14 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         SessionState::Error(_) => ("Error", StatusTone::Danger),
     };
 
-    let toolbar = row()
+    let db_opts: Vec<(&str, ActionId)> = app
+        .available_databases
+        .iter()
+        .enumerate()
+        .map(|(i, db)| (db.as_str(), AppCommand::SelectDatabase(i).to_id()))
+        .collect();
+
+    let mut toolbar = row()
         .w_full()
         .h(38.0)
         .px(12.0)
@@ -33,9 +40,22 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .items_center()
         .bg(t.bg_card)
         .border_bottom(1.0, t.border_subtle)
-        .child(z_status_pill(env_label, env_tone, t))
+        .child(z_status_pill(env_label, env_tone, t));
+
+    if !db_opts.is_empty() {
+        toolbar = toolbar.child(box_el().w(150.0).child(z_select(
+            "",
+            &app.active_db,
+            app.db_picker_open,
+            AppCommand::ToggleDbPicker.to_id(),
+            &db_opts,
+            t,
+        )));
+    }
+
+    let toolbar = toolbar
         .child(z_button_secondary(
-            "Connect",
+            s.connect,
             AppCommand::OpenConnectModal.to_id(),
             t,
         ))

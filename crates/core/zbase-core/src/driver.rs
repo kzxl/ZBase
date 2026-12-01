@@ -142,6 +142,14 @@ pub trait DbSession: Send {
     fn profile(&self) -> &ConnectionProfile;
     fn execute(&self, sql: &str) -> Result<QueryOutput, DbError>;
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError>;
+    fn list_databases(&self) -> Result<Vec<String>, DbError> {
+        let db = self.profile().database.trim();
+        if db.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Ok(vec![db.to_string()])
+        }
+    }
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         None
     }

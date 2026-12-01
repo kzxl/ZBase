@@ -121,6 +121,15 @@ pub struct ExplorerItem {
 pub struct QuickSearchState {
     pub input: TextInputState,
     pub hits: Vec<SearchHit>,
+    pub selected: usize,
+}
+
+pub fn compute_result_visible_rows(window_h: f32, editor_rows: usize) -> usize {
+    let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 28.0 + 34.0 + 48.0;
+    let editor_h = (editor_rows as f32) * 18.0 + 18.0;
+    ((window_h - chrome - editor_h) / 26.0)
+        .floor()
+        .clamp(5.0, 32.0) as usize
 }
 
 pub struct ConnectFormState {
@@ -191,6 +200,38 @@ impl ConnectFormState {
             ConnectField::Instance => &mut self.instance_name,
         };
         (state, f)
+    }
+
+    pub fn step_field(&mut self, forward: bool) {
+        let fields: &[ConnectField] = if self.db_kind == DbKind::Sqlite {
+            &[ConnectField::Host]
+        } else if self.windows_auth {
+            &[
+                ConnectField::Host,
+                ConnectField::Port,
+                ConnectField::Database,
+                ConnectField::Instance,
+            ]
+        } else {
+            &[
+                ConnectField::Host,
+                ConnectField::Port,
+                ConnectField::Database,
+                ConnectField::Instance,
+                ConnectField::Username,
+                ConnectField::Password,
+            ]
+        };
+        let pos = fields
+            .iter()
+            .position(|&f| f == self.focused_field)
+            .unwrap_or(0);
+        let next = if forward {
+            (pos + 1) % fields.len()
+        } else {
+            (pos + fields.len() - 1) % fields.len()
+        };
+        self.focus_field(fields[next]);
     }
 
     pub fn apply_profile(&mut self, profile: &ConnectionProfile) {

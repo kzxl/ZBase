@@ -13,6 +13,7 @@ pub struct AppConfig {
     pub dark_theme: bool,
     pub sidebar_width: f32,
     pub drawer_width: f32,
+    pub editor_rows: usize,
     pub language: Language,
 }
 
@@ -22,6 +23,7 @@ impl Default for AppConfig {
             dark_theme: true,
             sidebar_width: 245.0,
             drawer_width: 340.0,
+            editor_rows: 9,
             language: Language::En,
         }
     }

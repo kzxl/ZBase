@@ -84,13 +84,34 @@ pub fn view_connect_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                         ConnectField::Username,
                         ctx,
                     )))
-                    .child(col().flex_1().child(labeled_input(
-                        "Password (in-memory only)",
-                        &form.password,
-                        "••••••••",
-                        ConnectField::Password,
-                        ctx,
-                    ))),
+                    .child(col().flex_1().child(
+                        col()
+                            .w_full()
+                            .gap(4.0)
+                            .child(
+                                row()
+                                    .w_full()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(
+                                        text("Password (in-memory only)")
+                                            .font_size(11.0)
+                                            .bold()
+                                            .color(t.text_secondary),
+                                    )
+                                    .child(z_button_ghost(
+                                        if form.password.password { "Show" } else { "Hide" },
+                                        AppCommand::ToggleConnectPasswordMask.to_id(),
+                                        t,
+                                    )),
+                            )
+                            .child(z_text_input_state(
+                                &form.password,
+                                "••••••••",
+                                AppCommand::FocusConnectField(ConnectField::Password).to_id(),
+                                t,
+                            )),
+                    )),
             );
         }
 

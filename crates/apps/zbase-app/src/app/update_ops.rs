@@ -43,7 +43,12 @@ impl ZBaseApp {
             let Some(tab) = self.tabs.get_mut(tab_idx) else {
                 return;
             };
-            let sql = tab.editor.value.clone();
+            let sql = tab
+                .editor
+                .selected_text()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&tab.editor.value)
+                .to_string();
             tab.exec_state = QueryExecState::Executing;
             self.engine.dispatch_execute(tab_idx, sql);
         } else {
@@ -55,7 +60,12 @@ impl ZBaseApp {
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
-        let sql = tab.editor.value.clone();
+        let sql = tab
+            .editor
+            .selected_text()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&tab.editor.value)
+            .to_string();
         match self.engine.execute_sql_sync(&sql) {
             Ok(out) => {
                 let rows = out.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
@@ -83,12 +93,36 @@ impl ZBaseApp {
         }
     }
 
+    pub(crate) fn switch_database(&mut self, idx: usize) {
+        let Some(db) = self.available_databases.get(idx).cloned() else {
+            return;
+        };
+        if db == self.active_db {
+            return;
+        }
+        if !self.engine.has_worker() {
+            return;
+        }
+        self.session_state = SessionState::Connecting {
+            label: format!("Switching to {db}..."),
+        };
+        self.engine.dispatch_switch_database(db.clone());
+        self.notice = Some(NoticeBanner {
+            message: format!("Switching database to {db}..."),
+            tone: StatusTone::Info,
+        });
+    }
+
     pub fn poll_worker_events(&mut self) {
         for resp in self.engine.poll_worker() {
             match resp {
                 WorkerResponse::Connected {
                     label,
                     env,
+                    kind,
+                    database,
+                    read_only,
+                    databases,
                     nodes,
                     objects,
                     deps,
@@ -98,6 +132,11 @@ impl ZBaseApp {
                         label: label.clone(),
                         env,
                     };
+                    self.active_db = database;
+                    self.active_db_kind = kind;
+                    self.active_read_only = read_only;
+                    self.available_databases = databases;
+                    self.db_picker_open = false;
                     self.rebuild_explorer_nodes(&nodes);
                     self.engine.replace_catalog_objects(objects, &deps);
                     self.refresh_quick_search();

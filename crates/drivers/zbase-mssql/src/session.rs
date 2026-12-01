@@ -1,7 +1,7 @@
 use crate::decode::{map_ms_err, rows_to_result_set};
 use crate::metadata::{
-    SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL, SYS_SERVER_VERSION_SQL,
-    SYS_TABLES_SQL,
+    SYS_DATABASES_SQL, SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL,
+    SYS_SERVER_VERSION_SQL, SYS_TABLES_SQL,
 };
 use crate::sp_runner::{build_deploy_script, supports_create_or_alter};
 use futures_util::stream::TryStreamExt;
@@ -217,6 +217,18 @@ impl DbSession for MssqlSession {
             });
         }
         Ok(nodes)
+    }
+
+    fn list_databases(&self) -> Result<Vec<String>, DbError> {
+        let sets = self.run_raw_query(SYS_DATABASES_SQL)?;
+        let Some(rs) = sets.first() else {
+            return Ok(Vec::new());
+        };
+        let mut dbs = Vec::with_capacity(rs.row_count());
+        for row_idx in 0..rs.row_count() {
+            dbs.push(rs.format_cell(row_idx, 0).into_owned());
+        }
+        Ok(dbs)
     }
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {

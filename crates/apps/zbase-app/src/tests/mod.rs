@@ -5,7 +5,7 @@ use std::fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zbase_core::{ConnectionProfile, DbKind};
 use zbase_git::DriftKind;
-use zero_ui::{run_headless_smoke_test, UiContext, ZTheme};
+use zero_ui::{run_headless_smoke_test, Rect, UiContext, ZTheme};
 
 #[test]
 fn app_command_action_id_roundtrip_is_bijective() {
@@ -62,6 +62,18 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::WindowMaximize,
         AppCommand::WindowClose,
         AppCommand::ResultScrollTrack,
+        AppCommand::EditorSplit,
+        AppCommand::FocusExplorerFilter,
+        AppCommand::ClearExplorerFilter,
+        AppCommand::ToggleDbPicker,
+        AppCommand::ToggleConnectPasswordMask,
+        AppCommand::QuickSearchPrev,
+        AppCommand::QuickSearchNext,
+        AppCommand::QuickSearchConfirm,
+        AppCommand::ConnectNextField,
+        AppCommand::ConnectPrevField,
+        AppCommand::SelectDatabase(0),
+        AppCommand::SelectDatabase(9),
     ];
 
     for cmd in all {
@@ -189,4 +201,142 @@ fn headless_smoke_test_renders_sql_workbench() {
     assert!(nodes > 20);
     assert!(quads > 5);
     assert!(texts > 5);
+}
+
+#[test]
+fn table_preview_preserves_existing_tab_and_closing_tab_restores_focus() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let original_sql = "SELECT 999 AS CustomWork;".to_string();
+    app.tabs[0].editor.value = original_sql.clone();
+    let table_idx = app
+        .explorer
+        .iter()
+        .position(|e| e.node.label == "StockLedger")
+        .expect("StockLedger in explorer");
+
+    app.dispatch(AppCommand::SelectTreeNode(table_idx), &mut ctx);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.active_tab, 1);
+    assert_eq!(app.tabs[1].title, "StockLedger (Preview)");
+    assert_eq!(app.tabs[0].editor.value, original_sql);
+    assert_eq!(app.active_row_count(), 2);
+
+    // Selecting the same table reuses its preview tab instead of duplicating.
+    app.dispatch(AppCommand::SelectTreeNode(table_idx), &mut ctx);
+    assert_eq!(app.tabs.len(), 2);
+
+    app.dispatch(AppCommand::CloseTab(1), &mut ctx);
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.active_tab, 0);
+    assert_eq!(app.tabs[0].editor.value, original_sql);
+}
+
+#[test]
+fn run_query_executes_only_selected_sql_when_selection_is_present() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let sql = "SELECT 1 AS a;\nSELECT 10 AS b, 20 AS c;".to_string();
+    let second_start = sql.find("SELECT 10").expect("second stmt");
+    app.tabs[0].editor.value = sql.clone();
+    app.tabs[0].editor.anchor = Some(second_start);
+    app.tabs[0].editor.cursor = sql.len();
+
+    app.dispatch(AppCommand::RunQuery, &mut ctx);
+    let out = app.tabs[0].output().expect("query output");
+    assert_eq!(out.result_sets.len(), 1);
+    assert_eq!(out.result_sets[0].columns[0].name, "b");
+}
+
+#[test]
+fn explorer_filter_modal_tab_cycle_password_mask_quick_search_and_editor_split() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    // Explorer filter narrows nodes and ClearExplorerFilter restores them.
+    let all_count = app.visible_explorer_indices().len();
+    app.explorer_filter.value = "Stock".into();
+    let filtered = app.visible_explorer_indices();
+    assert!(filtered.len() < all_count);
+    assert!(filtered.iter().any(|&i| app.explorer[i].node.label == "StockLedger"));
+    app.dispatch(AppCommand::ClearExplorerFilter, &mut ctx);
+    assert_eq!(app.visible_explorer_indices().len(), all_count);
+
+    // Connect modal Tab cycling & password mask toggle.
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    assert!(app.connect_form.password.password);
+    app.dispatch(AppCommand::ToggleConnectPasswordMask, &mut ctx);
+    assert!(!app.connect_form.password.password);
+    assert_eq!(app.connect_form.focused_field, ConnectField::Host);
+    app.dispatch(AppCommand::ConnectNextField, &mut ctx);
+    assert_eq!(app.connect_form.focused_field, ConnectField::Port);
+    app.dispatch(AppCommand::ConnectPrevField, &mut ctx);
+    assert_eq!(app.connect_form.focused_field, ConnectField::Host);
+    app.dispatch(AppCommand::CloseOverlay, &mut ctx);
+
+    // QuickSearch arrow navigation and Enter confirmation.
+    app.dispatch(AppCommand::ToggleQuickSearch, &mut ctx);
+    assert_eq!(app.quick_search.selected, 0);
+    app.dispatch(AppCommand::QuickSearchNext, &mut ctx);
+    assert_eq!(app.quick_search.selected, 1);
+    app.dispatch(AppCommand::QuickSearchPrev, &mut ctx);
+    assert_eq!(app.quick_search.selected, 0);
+    app.dispatch(AppCommand::QuickSearchConfirm, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::None);
+
+    // Horizontal editor splitter updates editor_rows within clamp bounds.
+    app.dispatch_drag(
+        AppCommand::EditorSplit,
+        300.0,
+        406.0,
+        Rect::new(0.0, 0.0, 800.0, 6.0),
+        &ctx,
+    );
+    assert_eq!(app.editor_rows, 16);
+}
+
+#[test]
+fn worker_connect_populates_database_switcher_and_switches_database() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    app.engine.start_worker(None);
+
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    app.dispatch(AppCommand::SelectConnectKind(DbKind::Sqlite), &mut ctx);
+    app.dispatch(AppCommand::SubmitConnect, &mut ctx);
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        app.poll_worker_events();
+        if app.active_db_kind == DbKind::Sqlite
+            && matches!(app.session_state, SessionState::Ready { .. })
+            && !app.available_databases.is_empty()
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!app.available_databases.is_empty());
+
+    // Simulate multi-database list and switch database via worker.
+    app.available_databases = vec!["main".into(), "temp_db".into()];
+    app.active_db = "main".into();
+    app.dispatch(AppCommand::SelectDatabase(1), &mut ctx);
+    assert!(matches!(app.session_state, SessionState::Connecting { .. }));
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        app.poll_worker_events();
+        if matches!(app.session_state, SessionState::Ready { .. }) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(app.active_db, "temp_db");
 }

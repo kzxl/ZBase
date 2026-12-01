@@ -25,7 +25,7 @@ pub fn view_quick_search(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 &title,
                 &hit.snippet.replace('\n', " "),
                 hit.kind.as_str(),
-                false,
+                idx == app.quick_search.selected,
                 AppCommand::SelectSearchHit(idx).to_id(),
                 t,
             ));
@@ -61,7 +61,12 @@ pub fn view_quick_search(app: &ZBaseApp, ctx: &UiContext) -> Element {
             AppCommand::FocusSearchInput.to_id(),
             t,
         ))
-        .child(list);
+        .child(list)
+        .child(
+            text("Up/Down navigate · Enter select · Esc close")
+                .font_size(10.5)
+                .color(t.text_muted),
+        );
 
     box_el()
         .absolute()

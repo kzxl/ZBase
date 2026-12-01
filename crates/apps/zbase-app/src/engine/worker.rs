@@ -14,6 +14,10 @@ pub enum WorkerRequest {
         profile: ConnectionProfile,
         secret: RuntimeSecret,
     },
+    SwitchDatabase {
+        gen_token: u64,
+        database: String,
+    },
     ExecuteSql {
         gen_token: u64,
         tab_idx: usize,
@@ -26,6 +30,10 @@ pub enum WorkerResponse {
         gen_token: u64,
         label: String,
         env: EnvTier,
+        kind: DbKind,
+        database: String,
+        read_only: bool,
+        databases: Vec<String>,
         nodes: Vec<CatalogNode>,
         objects: Vec<ProgrammableObject>,
         deps: Vec<ObjectDependency>,
@@ -60,6 +68,7 @@ impl DbWorkerHandle {
         let waker: Arc<Mutex<Option<UiWaker>>> = Arc::new(Mutex::new(None));
         let waker_bg = Arc::clone(&waker);
         let mut session = initial_session;
+        let mut last_auth: Option<(ConnectionProfile, RuntimeSecret)> = None;
 
         let worker = DedicatedWorker::spawn("zbase-db-worker", 32, WorkerMode::Fifo, move |req| {
             let resp = match req {
@@ -67,7 +76,32 @@ impl DbWorkerHandle {
                     gen_token,
                     profile,
                     secret,
-                } => handle_connect(gen_token, &profile, &secret, &mut session),
+                } => {
+                    let r = handle_connect(gen_token, &profile, &secret, &mut session);
+                    if matches!(r, WorkerResponse::Connected { .. }) {
+                        last_auth = Some((profile, secret));
+                    }
+                    r
+                }
+                WorkerRequest::SwitchDatabase {
+                    gen_token,
+                    database,
+                } => match last_auth.as_ref() {
+                    Some((prof, sec)) => {
+                        let mut next_prof = prof.clone();
+                        next_prof.database = database.clone();
+                        next_prof.name = format!("{}/{}", next_prof.host, database);
+                        let r = handle_connect(gen_token, &next_prof, sec, &mut session);
+                        if matches!(r, WorkerResponse::Connected { .. }) {
+                            last_auth = Some((next_prof, sec.clone()));
+                        }
+                        r
+                    }
+                    None => WorkerResponse::ConnectFailed {
+                        gen_token,
+                        error: "no active remote session to switch database".into(),
+                    },
+                },
                 WorkerRequest::ExecuteSql {
                     gen_token,
                     tab_idx,
@@ -100,6 +134,15 @@ impl DbWorkerHandle {
             gen_token,
             profile,
             secret,
+        });
+        gen_token
+    }
+
+    pub fn send_switch_database(&self, database: String) -> u64 {
+        let gen_token = self.gate.advance();
+        let _ = self.worker.send(WorkerRequest::SwitchDatabase {
+            gen_token,
+            database,
         });
         gen_token
     }
@@ -149,6 +192,9 @@ fn handle_connect(
     };
 
     let nodes = collect_catalog_nodes(sess.as_ref());
+    let databases = sess
+        .list_databases()
+        .unwrap_or_else(|_| vec![profile.database.clone()]);
     let (objects, deps) = if let Some(prog) = sess.programmable() {
         let objs = prog.list_programmables().unwrap_or_default();
         let deps = prog.get_dependencies().unwrap_or_default();
@@ -165,6 +211,10 @@ fn handle_connect(
         gen_token,
         label,
         env,
+        kind: profile.kind,
+        database: profile.database.clone(),
+        read_only: profile.read_only,
+        databases,
         nodes,
         objects,
         deps,

@@ -74,6 +74,15 @@ impl WorkbenchEngine {
         }
     }
 
+    pub fn dispatch_switch_database(&self, database: String) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_switch_database(database);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn dispatch_execute(&self, tab_idx: usize, sql: String) -> bool {
         if let Some(ref worker) = self.worker {
             worker.send_execute(tab_idx, sql);
