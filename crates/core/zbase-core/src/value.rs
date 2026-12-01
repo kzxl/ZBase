@@ -145,7 +145,10 @@ fn compare_column_cells(col: &ColumnData, a: usize, b: usize) -> std::cmp::Order
                 (None, None) => std::cmp::Ordering::Equal,
                 (None, Some(_)) => std::cmp::Ordering::Less,
                 (Some(_), None) => std::cmp::Ordering::Greater,
-                (Some(x), Some(y)) => x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase()),
+                (Some(x), Some(y)) => x
+                    .bytes()
+                    .map(|b| b.to_ascii_lowercase())
+                    .cmp(y.bytes().map(|b| b.to_ascii_lowercase())),
             }
         }
         ColumnData::Bytes(v) => match (
@@ -244,5 +247,20 @@ mod tests {
         assert_eq!(rs.sorted_row_indices(0, false), vec![0, 2, 1]);
         assert_eq!(rs.sorted_row_indices(1, true), vec![1, 0, 2]);
         assert_eq!(rs.sorted_row_indices(1, false), vec![2, 0, 1]);
+
+        let text_rs = ResultSet {
+            columns: vec![ColumnSchema {
+                name: "s".into(),
+                col_type: ColumnType::Text,
+            }],
+            data: vec![ColumnData::Text(vec![
+                Some("beta".into()),
+                None,
+                Some("Alpha".into()),
+                Some("CHARLIE".into()),
+                Some("alpha".into()),
+            ])],
+        };
+        assert_eq!(text_rs.sorted_row_indices(0, true), vec![1, 2, 4, 0, 3]);
     }
 }

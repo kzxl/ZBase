@@ -37,6 +37,7 @@ pub struct ZBaseApp {
     pub tabs: Vec<QueryTabState>,
     pub active_tab: usize,
     pub explorer: Vec<ExplorerItem>,
+    pub visible_explorer: Vec<usize>,
     pub explorer_filter: TextInputState,
     pub explorer_scroll: usize,
     pub selected_node: Option<usize>,
@@ -86,6 +87,7 @@ impl ZBaseApp {
             )],
             active_tab: 0,
             explorer: Vec::new(),
+            visible_explorer: Vec::new(),
             explorer_filter: TextInputState::default(),
             explorer_scroll: 0,
             selected_node: None,
@@ -160,9 +162,14 @@ impl ZBaseApp {
                 expanded: true,
             });
         }
+        self.rebuild_visible_explorer();
     }
 
-    pub fn visible_explorer_indices(&self) -> Vec<usize> {
+    pub fn visible_explorer_indices(&self) -> &[usize] {
+        &self.visible_explorer
+    }
+
+    pub fn rebuild_visible_explorer(&mut self) {
         let needle = self.explorer_filter.value.trim().to_ascii_lowercase();
         if needle.is_empty() {
             let mut folder_expanded: HashMap<&str, bool> = HashMap::new();
@@ -171,7 +178,7 @@ impl ZBaseApp {
                     folder_expanded.insert(item.node.id.as_str(), item.expanded);
                 }
             }
-            return self
+            self.visible_explorer = self
                 .explorer
                 .iter()
                 .enumerate()
@@ -181,6 +188,7 @@ impl ZBaseApp {
                 })
                 .map(|(i, _)| i)
                 .collect();
+            return;
         }
 
         let mut folders_with_hits: HashSet<&str> = HashSet::new();
@@ -191,7 +199,8 @@ impl ZBaseApp {
                 }
             }
         }
-        self.explorer
+        self.visible_explorer = self
+            .explorer
             .iter()
             .enumerate()
             .filter(|(_, item)| {
@@ -203,7 +212,7 @@ impl ZBaseApp {
                 }
             })
             .map(|(i, _)| i)
-            .collect()
+            .collect();
     }
 }
 
@@ -294,6 +303,7 @@ impl ZApplication for ZBaseApp {
                 if !self.explorer_filter.value.is_empty() {
                     self.explorer_filter.clear();
                     self.explorer_scroll = 0;
+                    self.rebuild_visible_explorer();
                 } else {
                     self.explorer_filter.set_focused(false);
                     ctx.set_focus(None);
@@ -306,6 +316,7 @@ impl ZApplication for ZBaseApp {
                 ctx.modifiers,
             ) {
                 self.explorer_scroll = 0;
+                self.rebuild_visible_explorer();
                 return;
             }
         }

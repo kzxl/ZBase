@@ -9,19 +9,22 @@
     )
 )]
 
+mod decode;
 mod schema;
 
-use rusqlite::{types::ValueRef, Connection};
+use rusqlite::Connection;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 use zbase_core::{
-    CatalogNode, CatalogNodeKind, ColumnData, ColumnSchema, ColumnType, ConnectionProfile,
-    DbDriver, DbError, DbKind, DbSession, EnvGuard, MessageSeverity, ObjectDependency,
-    ProgrammableExt, ProgrammableKind, ProgrammableObject, QueryMessage, QueryOutput, ResultSet,
-    RuntimeSecret, TableSchemaInfo,
+    CatalogNode, CatalogNodeKind, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvGuard,
+    MessageSeverity, ObjectDependency, ProgrammableExt, ProgrammableKind, ProgrammableObject,
+    QueryMessage, QueryOutput, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
+
+/// Default row cap per result set to guard workbench memory on unbounded SELECT queries.
+pub const DEFAULT_MAX_ROWS: usize = 50_000;
 
 pub struct SqliteDriver;
 
@@ -47,6 +50,7 @@ impl DbDriver for SqliteDriver {
 pub struct SqliteSession {
     profile: ConnectionProfile,
     conn: Mutex<Connection>,
+    max_rows: usize,
 }
 
 impl SqliteSession {
@@ -55,6 +59,7 @@ impl SqliteSession {
         Ok(Self {
             profile,
             conn: Mutex::new(conn),
+            max_rows: DEFAULT_MAX_ROWS,
         })
     }
 
@@ -63,7 +68,18 @@ impl SqliteSession {
         Ok(Self {
             profile,
             conn: Mutex::new(conn),
+            max_rows: DEFAULT_MAX_ROWS,
         })
+    }
+
+    /// Sets the maximum rows collected per result set (`0` = unlimited).
+    pub fn with_max_rows(mut self, max_rows: usize) -> Self {
+        self.max_rows = max_rows;
+        self
+    }
+
+    pub fn max_rows(&self) -> usize {
+        self.max_rows
     }
 }
 
@@ -97,7 +113,7 @@ impl DbSession for SqliteSession {
                     text: format!("{changed} row(s) affected."),
                 });
             } else {
-                let rs = collect_result_set(&mut stmt, col_count)?;
+                let (rs, truncated) = decode::collect_result_set(&mut stmt, col_count, self.max_rows)?;
                 let rows = rs.row_count();
                 output.result_sets.push(rs);
                 output.messages.push(QueryMessage {
@@ -105,6 +121,16 @@ impl DbSession for SqliteSession {
                     line: None,
                     text: format!("{rows} row(s) returned."),
                 });
+                if truncated {
+                    output.messages.push(QueryMessage {
+                        severity: MessageSeverity::Warning,
+                        line: None,
+                        text: format!(
+                            "Result set truncated at {} row(s) to protect memory.",
+                            self.max_rows
+                        ),
+                    });
+                }
             }
         }
 
@@ -239,121 +265,6 @@ impl ProgrammableExt for SqliteSession {
     }
 }
 
-fn collect_result_set(stmt: &mut rusqlite::Statement<'_>, col_count: usize) -> Result<ResultSet, DbError> {
-    let mut col_names = Vec::with_capacity(col_count);
-    for idx in 0..col_count {
-        let name = stmt
-            .column_name(idx)
-            .map_err(|e| DbError::Query(e.to_string()))?
-            .to_string();
-        col_names.push(name);
-    }
-
-    let mut raw_rows: Vec<Vec<OwnedCell>> = Vec::new();
-    let mut rows = stmt.query([]).map_err(|e| DbError::Query(e.to_string()))?;
-    while let Some(row) = rows.next().map_err(|e| DbError::Query(e.to_string()))? {
-        let mut cells = Vec::with_capacity(col_count);
-        for idx in 0..col_count {
-            let val = row.get_ref(idx).map_err(|e| DbError::Query(e.to_string()))?;
-            cells.push(OwnedCell::from_ref(val));
-        }
-        raw_rows.push(cells);
-    }
-
-    let mut columns = Vec::with_capacity(col_count);
-    let mut data = Vec::with_capacity(col_count);
-    for (col_idx, name) in col_names.into_iter().enumerate() {
-        let inferred = infer_col_type(&raw_rows, col_idx);
-        columns.push(ColumnSchema {
-            name,
-            col_type: inferred,
-        });
-        data.push(pack_column(&raw_rows, col_idx, inferred));
-    }
-
-    Ok(ResultSet { columns, data })
-}
-
-#[derive(Clone)]
-enum OwnedCell {
-    Null,
-    Int(i64),
-    Float(f64),
-    Text(String),
-    Bytes(Vec<u8>),
-}
-
-impl OwnedCell {
-    fn from_ref(v: ValueRef<'_>) -> Self {
-        match v {
-            ValueRef::Null => Self::Null,
-            ValueRef::Integer(n) => Self::Int(n),
-            ValueRef::Real(f) => Self::Float(f),
-            ValueRef::Text(s) => Self::Text(String::from_utf8_lossy(s).into_owned()),
-            ValueRef::Blob(b) => Self::Bytes(b.to_vec()),
-        }
-    }
-}
-
-fn infer_col_type(rows: &[Vec<OwnedCell>], col_idx: usize) -> ColumnType {
-    let mut seen: Option<ColumnType> = None;
-    for r in rows {
-        let t = match &r[col_idx] {
-            OwnedCell::Null => continue,
-            OwnedCell::Int(_) => ColumnType::Int64,
-            OwnedCell::Float(_) => ColumnType::Float64,
-            OwnedCell::Text(_) => ColumnType::Text,
-            OwnedCell::Bytes(_) => ColumnType::Bytes,
-        };
-        match seen {
-            None => seen = Some(t),
-            Some(prev) if prev == t => {}
-            Some(_) => return ColumnType::Text,
-        }
-    }
-    seen.unwrap_or(ColumnType::Text)
-}
-
-fn pack_column(rows: &[Vec<OwnedCell>], col_idx: usize, col_type: ColumnType) -> ColumnData {
-    match col_type {
-        ColumnType::Int64 => ColumnData::Int64(
-            rows.iter()
-                .map(|r| match r[col_idx] {
-                    OwnedCell::Int(n) => Some(n),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Float64 => ColumnData::Float64(
-            rows.iter()
-                .map(|r| match r[col_idx] {
-                    OwnedCell::Float(f) => Some(f),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Bytes => ColumnData::Bytes(
-            rows.iter()
-                .map(|r| match &r[col_idx] {
-                    OwnedCell::Bytes(b) => Some(b.clone()),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Bool | ColumnType::Text | ColumnType::Null => ColumnData::Text(
-            rows.iter()
-                .map(|r| match &r[col_idx] {
-                    OwnedCell::Null => None,
-                    OwnedCell::Int(n) => Some(n.to_string()),
-                    OwnedCell::Float(f) => Some(f.to_string()),
-                    OwnedCell::Text(s) => Some(s.clone()),
-                    OwnedCell::Bytes(b) => Some(format!("<{} bytes>", b.len())),
-                })
-                .collect(),
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,5 +305,39 @@ mod tests {
         assert!(info.columns[0].is_primary_key);
         assert_eq!(info.columns[0].name, "Id");
         assert_eq!(info.columns[1].sql_type, "TEXT");
+    }
+
+    #[test]
+    fn truncates_large_result_set_at_max_rows_with_warning() {
+        let session = SqliteSession::open_in_memory(ConnectionProfile::sqlite_memory("cap"))
+            .expect("open")
+            .with_max_rows(5);
+        assert_eq!(session.max_rows(), 5);
+
+        let over_cap = session
+            .execute(
+                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 10)
+                 SELECT x, 'row-' || x AS label, CAST('ab' AS BLOB) AS raw FROM cnt;",
+            )
+            .expect("over_cap");
+        assert_eq!(over_cap.result_sets[0].row_count(), 5);
+        assert_eq!(over_cap.result_sets[0].format_cell(4, 1), "row-5");
+        assert_eq!(over_cap.result_sets[0].format_cell(4, 2), "<2 bytes>");
+        assert!(over_cap
+            .messages
+            .iter()
+            .any(|m| m.severity == MessageSeverity::Warning && m.text.contains("truncated at 5")));
+
+        let exact_cap = session
+            .execute(
+                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 5)
+                 SELECT x FROM cnt;",
+            )
+            .expect("exact_cap");
+        assert_eq!(exact_cap.result_sets[0].row_count(), 5);
+        assert!(!exact_cap
+            .messages
+            .iter()
+            .any(|m| m.severity == MessageSeverity::Warning));
     }
 }

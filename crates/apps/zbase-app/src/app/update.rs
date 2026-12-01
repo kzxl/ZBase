@@ -94,6 +94,7 @@ impl ZBaseApp {
             AppCommand::ClearExplorerFilter => {
                 self.explorer_filter.clear();
                 self.explorer_scroll = 0;
+                self.rebuild_visible_explorer();
             }
             AppCommand::ToggleDbPicker => {
                 self.db_picker_open = !self.db_picker_open;
@@ -107,6 +108,7 @@ impl ZBaseApp {
                 if let Some(item) = self.explorer.get_mut(idx) {
                     item.expanded = !item.expanded;
                 }
+                self.rebuild_visible_explorer();
             }
             AppCommand::ToggleRightDrawer(kind) => {
                 self.right_drawer = self.right_drawer.toggled(kind);

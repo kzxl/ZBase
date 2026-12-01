@@ -1,6 +1,5 @@
 use crate::error::DbError;
 use crate::value::{ColumnData, ResultSet};
-use serde_json::{Map, Value};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -40,23 +39,44 @@ pub fn export_csv_file(rs: &ResultSet, path: &Path) -> Result<usize, DbError> {
     export_csv(rs, &mut writer)
 }
 
-/// Serializes a `ResultSet` into a JSON array of typed objects.
+/// Streams a `ResultSet` into a pretty-printed JSON array of typed objects without
+/// buffering intermediate `serde_json::Value` trees in memory.
 pub fn export_json(rs: &ResultSet, out: &mut impl Write) -> Result<usize, DbError> {
     let rows = rs.row_count();
-    let cols = rs.column_count();
-    let mut arr = Vec::with_capacity(rows);
-
-    for r in 0..rows {
-        let mut obj = Map::with_capacity(cols);
-        for (c, schema) in rs.columns.iter().enumerate() {
-            let val = cell_to_json(rs.data.get(c), r);
-            obj.insert(schema.name.clone(), val);
-        }
-        arr.push(Value::Object(obj));
+    if rows == 0 {
+        out.write_all(b"[]\n")?;
+        out.flush()?;
+        return Ok(0);
     }
 
-    serde_json::to_writer_pretty(&mut *out, &arr)
-        .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
+    let encoded_keys: Vec<String> = rs
+        .columns
+        .iter()
+        .map(|col| serde_json::to_string(&col.name).map_err(|e| DbError::InvalidArgument(e.to_string())))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    out.write_all(b"[\n")?;
+    for r in 0..rows {
+        if r > 0 {
+            out.write_all(b",\n")?;
+        }
+        if encoded_keys.is_empty() {
+            out.write_all(b"  {}")?;
+            continue;
+        }
+        out.write_all(b"  {\n")?;
+        for (c, key) in encoded_keys.iter().enumerate() {
+            if c > 0 {
+                out.write_all(b",\n")?;
+            }
+            out.write_all(b"    ")?;
+            out.write_all(key.as_bytes())?;
+            out.write_all(b": ")?;
+            write_json_cell(rs.data.get(c), r, out)?;
+        }
+        out.write_all(b"\n  }")?;
+    }
+    out.write_all(b"\n]\n")?;
     out.flush()?;
     Ok(rows)
 }
@@ -70,30 +90,41 @@ pub fn export_json_file(rs: &ResultSet, path: &Path) -> Result<usize, DbError> {
     export_json(rs, &mut writer)
 }
 
-fn cell_to_json(col: Option<&ColumnData>, row: usize) -> Value {
+fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -> Result<(), DbError> {
     let Some(col) = col else {
-        return Value::Null;
+        out.write_all(b"null")?;
+        return Ok(());
     };
     match col {
-        ColumnData::Int64(v) => v.get(row).and_then(|x| *x).map(Value::from).unwrap_or(Value::Null),
-        ColumnData::Float64(v) => v
-            .get(row)
-            .and_then(|x| *x)
-            .and_then(serde_json::Number::from_f64)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-        ColumnData::Bool(v) => v.get(row).and_then(|x| *x).map(Value::Bool).unwrap_or(Value::Null),
-        ColumnData::Text(v) => v
-            .get(row)
-            .and_then(|x| x.as_deref())
-            .map(|s| Value::String(s.to_string()))
-            .unwrap_or(Value::Null),
-        ColumnData::Bytes(v) => v
-            .get(row)
-            .and_then(|x| x.as_ref())
-            .map(|b| Value::String(format!("<{} bytes>", b.len())))
-            .unwrap_or(Value::Null),
+        ColumnData::Int64(v) => match v.get(row).and_then(|x| *x) {
+            Some(n) => write!(out, "{n}")?,
+            None => out.write_all(b"null")?,
+        },
+        ColumnData::Float64(v) => match v.get(row).and_then(|x| *x) {
+            Some(f) if f.is_finite() => {
+                serde_json::to_writer(&mut *out, &f)
+                    .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
+            }
+            _ => out.write_all(b"null")?,
+        },
+        ColumnData::Bool(v) => match v.get(row).and_then(|x| *x) {
+            Some(true) => out.write_all(b"true")?,
+            Some(false) => out.write_all(b"false")?,
+            None => out.write_all(b"null")?,
+        },
+        ColumnData::Text(v) => match v.get(row).and_then(|x| x.as_deref()) {
+            Some(s) => {
+                serde_json::to_writer(&mut *out, s)
+                    .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
+            }
+            None => out.write_all(b"null")?,
+        },
+        ColumnData::Bytes(v) => match v.get(row).and_then(|x| x.as_ref()) {
+            Some(b) => write!(out, "\"<{} bytes>\"", b.len())?,
+            None => out.write_all(b"null")?,
+        },
     }
+    Ok(())
 }
 
 fn write_csv_field(out: &mut impl Write, field: &str) -> Result<(), DbError> {
@@ -118,6 +149,7 @@ fn write_csv_field(out: &mut impl Write, field: &str) -> Result<(), DbError> {
 mod tests {
     use super::*;
     use crate::value::{ColumnSchema, ColumnType};
+    use serde_json::Value;
 
     #[test]
     fn exports_rfc4180_csv_and_valid_json() {
@@ -131,10 +163,20 @@ mod tests {
                     name: "note".into(),
                     col_type: ColumnType::Text,
                 },
+                ColumnSchema {
+                    name: "ratio".into(),
+                    col_type: ColumnType::Float64,
+                },
+                ColumnSchema {
+                    name: "raw".into(),
+                    col_type: ColumnType::Bytes,
+                },
             ],
             data: vec![
                 ColumnData::Int64(vec![Some(1), None]),
-                ColumnData::Text(vec![Some("a, \"quoted\"\nb".into()), None]),
+                ColumnData::Text(vec![Some("a, \"quoted\"\nb\\c".into()), None]),
+                ColumnData::Float64(vec![Some(1.5), Some(f64::NAN)]),
+                ColumnData::Bytes(vec![Some(vec![1, 2, 3]), None]),
             ],
         };
 
@@ -142,12 +184,35 @@ mod tests {
         let count = export_csv(&rs, &mut csv_buf).expect("csv");
         assert_eq!(count, 2);
         let csv_str = String::from_utf8(csv_buf).expect("utf8");
-        assert_eq!(csv_str, "id,note\r\n1,\"a, \"\"quoted\"\"\nb\"\r\nNULL,NULL\r\n");
+        assert_eq!(
+            csv_str,
+            "id,note,ratio,raw\r\n1,\"a, \"\"quoted\"\"\nb\\c\",1.5000,<3 bytes>\r\nNULL,NULL,NaN,NULL\r\n"
+        );
 
         let mut json_buf = Vec::new();
         assert_eq!(export_json(&rs, &mut json_buf).expect("json"), 2);
         let parsed: Value = serde_json::from_slice(&json_buf).expect("parse json");
         assert_eq!(parsed[0]["id"], 1);
+        assert_eq!(parsed[0]["note"], "a, \"quoted\"\nb\\c");
+        assert_eq!(parsed[0]["ratio"], 1.5);
+        assert_eq!(parsed[0]["raw"], "<3 bytes>");
         assert_eq!(parsed[1]["note"], Value::Null);
+        assert_eq!(parsed[1]["ratio"], Value::Null);
+        assert_eq!(parsed[1]["raw"], Value::Null);
+    }
+
+    #[test]
+    fn exports_empty_result_set_as_empty_json_array() {
+        let rs = ResultSet {
+            columns: vec![ColumnSchema {
+                name: "id".into(),
+                col_type: ColumnType::Int64,
+            }],
+            data: vec![ColumnData::Int64(Vec::new())],
+        };
+        let mut json_buf = Vec::new();
+        assert_eq!(export_json(&rs, &mut json_buf).expect("json"), 0);
+        let parsed: Value = serde_json::from_slice(&json_buf).expect("parse json");
+        assert_eq!(parsed, Value::Array(Vec::new()));
     }
 }

@@ -287,13 +287,18 @@ fn explorer_filter_modal_tab_cycle_password_mask_quick_search_and_editor_split()
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     app.bootstrap(&mut ctx);
 
-    // Explorer filter narrows nodes and ClearExplorerFilter restores them.
+    // Explorer filter narrows nodes, ClearExplorerFilter restores them, and folder toggle updates cache.
     let all_count = app.visible_explorer_indices().len();
     app.explorer_filter.value = "Stock".into();
+    app.rebuild_visible_explorer();
     let filtered = app.visible_explorer_indices();
     assert!(filtered.len() < all_count);
     assert!(filtered.iter().any(|&i| app.explorer[i].node.label == "StockLedger"));
     app.dispatch(AppCommand::ClearExplorerFilter, &mut ctx);
+    assert_eq!(app.visible_explorer_indices().len(), all_count);
+    app.dispatch(AppCommand::ToggleTreeFolder(0), &mut ctx);
+    assert!(app.visible_explorer_indices().len() < all_count);
+    app.dispatch(AppCommand::ToggleTreeFolder(0), &mut ctx);
     assert_eq!(app.visible_explorer_indices().len(), all_count);
 
     // Connect modal Tab cycling & password mask toggle.
