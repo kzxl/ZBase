@@ -1,0 +1,19 @@
+[package]
+name = "zbase-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Headless CLI for testing ZBase SQLite/MSSQL drivers, FTS5 SP search, and Git drift"
+
+[[bin]]
+name = "zbase-cli"
+path = "src/main.rs"
+
+[dependencies]
+zbase-catalog = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }
+zbase-git = { workspace = true }
+zbase-sqlite = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "zbase-catalog"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Local SQLite FTS5 programmable object index and dependency graph store for ZBase"
+
+[dependencies]
+rusqlite = { workspace = true }
+zbase-core = { workspace = true }

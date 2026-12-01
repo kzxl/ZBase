@@ -1,0 +1,12 @@
+[package]
+name = "zbase-mssql"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Microsoft SQL Server driver contracts, catalog DMV queries, and visual SP runner for ZBase"
+
+[dependencies]
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }

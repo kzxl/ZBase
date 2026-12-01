@@ -1,0 +1,12 @@
+[package]
+name = "zbase-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core database traits, columnar result buffer, catalog models, and safety guard for ZBase"
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }

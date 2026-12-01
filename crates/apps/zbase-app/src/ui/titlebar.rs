@@ -1,0 +1,91 @@
+use crate::app::command::{AppCommand, DrawerKind};
+use crate::app::state::SessionState;
+use crate::app::ZBaseApp;
+use zbase_core::EnvTier;
+use zero_ui::{
+    row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_status_pill,
+    z_toggle_button, z_window_titlebar, col, Element, StatusTone, UiContext,
+};
+
+pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
+    let t = &ctx.theme;
+    let s = app.tr();
+
+    let (env_label, env_tone) = match &app.session_state {
+        SessionState::Ready { label, env } => {
+            let tone = match env {
+                EnvTier::Dev => StatusTone::Success,
+                EnvTier::Staging => StatusTone::Warning,
+                EnvTier::Prod => StatusTone::Danger,
+            };
+            (label.as_str(), tone)
+        }
+        SessionState::Disconnected => ("Disconnected", StatusTone::Neutral),
+        SessionState::Error(_) => ("Error", StatusTone::Danger),
+    };
+
+    let toolbar = row()
+        .w_full()
+        .h(38.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .bg(t.bg_card)
+        .border_bottom(1.0, t.border_subtle)
+        .child(z_status_pill(env_label, env_tone, t))
+        .child(z_button_primary(
+            s.run_query,
+            AppCommand::RunQuery.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            s.quick_search,
+            AppCommand::ToggleQuickSearch.to_id(),
+            t,
+        ))
+        .child(spacer())
+        .child(z_toggle_button(
+            s.sp_inspector,
+            app.right_drawer.matches_kind(DrawerKind::SpInspector),
+            AppCommand::ToggleRightDrawer(DrawerKind::SpInspector).to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
+            s.dep_graph,
+            app.right_drawer.matches_kind(DrawerKind::DependencyGraph),
+            AppCommand::ToggleRightDrawer(DrawerKind::DependencyGraph).to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
+            s.git_diff,
+            app.right_drawer.matches_kind(DrawerKind::GitDiff),
+            AppCommand::ToggleRightDrawer(DrawerKind::GitDiff).to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
+            match app.language {
+                crate::platform::config::Language::En => "EN",
+                crate::platform::config::Language::Vi => "VI",
+            },
+            AppCommand::ToggleLanguage.to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
+            if t.is_dark { "Light" } else { "Dark" },
+            AppCommand::ToggleTheme.to_id(),
+            t,
+        ));
+
+    col()
+        .w_full()
+        .child(z_window_titlebar(
+            s.app_title,
+            AppCommand::WindowDrag.to_id(),
+            AppCommand::WindowMinimize.to_id(),
+            AppCommand::WindowMaximize.to_id(),
+            AppCommand::WindowClose.to_id(),
+            ctx.maximized,
+            t,
+        ))
+        .child(toolbar)
+}

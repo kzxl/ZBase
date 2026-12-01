@@ -1,0 +1,55 @@
+mod drawer;
+mod quick_search;
+mod sidebar;
+mod statusbar;
+mod titlebar;
+mod workspace;
+
+use crate::app::command::AppCommand;
+use crate::app::state::ActiveOverlay;
+use crate::app::ZBaseApp;
+use zero_ui::{col, row, z_splitter_v, z_toast, Element, UiContext};
+
+pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
+    let t = &ctx.theme;
+    let mut root = col()
+        .fill()
+        .bg(t.bg_primary)
+        .child(titlebar::view_titlebar(app, ctx))
+        .child(
+            row()
+                .flex_1()
+                .w_full()
+                .min_h(0.0)
+                .child(sidebar::view_sidebar(app, ctx))
+                .child(z_splitter_v(AppCommand::SidebarSplit.to_id(), t))
+                .child(workspace::view_workspace(app, ctx))
+                .when(app.right_drawer.is_open(), |r| {
+                    r.child(z_splitter_v(AppCommand::DrawerSplit.to_id(), t))
+                        .child(drawer::view_drawer(app, ctx))
+                }),
+        )
+        .child(statusbar::view_statusbar(app, ctx));
+
+    if matches!(app.overlay, ActiveOverlay::QuickSearch) {
+        root = root.child(quick_search::view_quick_search(app, ctx));
+    }
+
+    if let Some(ref notice) = app.notice {
+        root = root.child(
+            z_toast(
+                "ZBase",
+                &notice.message,
+                notice.tone,
+                Some(AppCommand::DismissNotice.to_id()),
+                t,
+            )
+            .absolute()
+            .right(14.0)
+            .bottom(36.0)
+            .portal(),
+        );
+    }
+
+    root
+}

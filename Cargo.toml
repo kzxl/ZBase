@@ -1,0 +1,72 @@
+[workspace]
+resolver = "2"
+
+members = [
+    "crates/core/zbase-core",
+    "crates/core/zbase-dialect",
+    "crates/core/zbase-catalog",
+    "crates/core/zbase-git",
+    "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-sqlite",
+    "crates/apps/zbase-cli",
+    "crates/apps/zbase-app",
+]
+
+# Default headless CI/dev target: omits wgpu/winit GUI app (test UI explicitly with `-p zbase-app`).
+default-members = [
+    "crates/core/zbase-core",
+    "crates/core/zbase-dialect",
+    "crates/core/zbase-catalog",
+    "crates/core/zbase-git",
+    "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-sqlite",
+    "crates/apps/zbase-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Phong Vo <phong.vo@zerouniverse.io>", "ZeroUniverse Team"]
+license = "MIT"
+repository = "https://github.com/kzxl/ZBase"
+
+[workspace.dependencies]
+zero-ui = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e" }
+zero-concurrency = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e" }
+
+zbase-core = { path = "crates/core/zbase-core" }
+zbase-dialect = { path = "crates/core/zbase-dialect" }
+zbase-catalog = { path = "crates/core/zbase-catalog" }
+zbase-git = { path = "crates/core/zbase-git" }
+zbase-mssql = { path = "crates/drivers/zbase-mssql" }
+zbase-sqlite = { path = "crates/drivers/zbase-sqlite" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+similar = "2"
+sha2 = "0.10"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = 0
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.zbase-core]
+opt-level = 3
+
+[profile.release.package.zbase-dialect]
+opt-level = 3
+
+[profile.release.package.similar]
+opt-level = 3

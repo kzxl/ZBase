@@ -1,0 +1,8 @@
+[net]
+git-fetch-with-cli = true
+
+[patch."https://github.com/kzxl/ZeroRust.git"]
+zero-ui = { path = "../../ZeroRust/crates/ui/zero-ui" }
+zero-concurrency = { path = "../../ZeroRust/crates/industrial/zero-concurrency" }
+# Uncomment in Phase 2 when ZEXT v1 DB driver plugins are enabled:
+# zero-ext-abi = { path = "../../ZeroRust/crates/industrial/zero-ext-abi" }

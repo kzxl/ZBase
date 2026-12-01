@@ -1,0 +1,26 @@
+use super::command::AppCommand;
+use super::state::ActiveOverlay;
+use super::ZBaseApp;
+use zero_ui::{KeyCode, KeyModifiers, UiContext};
+
+/// Pure keybinding mapper (`A2` / `A1` invariant: never mutates state).
+pub fn map_key_to_command(
+    key: KeyCode,
+    modifiers: KeyModifiers,
+    app: &ZBaseApp,
+    _ctx: &UiContext,
+) -> Option<AppCommand> {
+    if matches!(app.overlay, ActiveOverlay::QuickSearch) && key == KeyCode::Escape {
+        return Some(AppCommand::CloseOverlay);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyP {
+        return Some(AppCommand::ToggleQuickSearch);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyT {
+        return Some(AppCommand::NewTab);
+    }
+    if key == KeyCode::F5 {
+        return Some(AppCommand::RunQuery);
+    }
+    None
+}

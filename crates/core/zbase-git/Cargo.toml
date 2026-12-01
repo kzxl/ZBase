@@ -1,0 +1,14 @@
+[package]
+name = "zbase-git"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "DB-to-Git canonicalization, SHA-256 drift detection, and unified diff engine for ZBase"
+
+[dependencies]
+sha2 = { workspace = true }
+similar = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }

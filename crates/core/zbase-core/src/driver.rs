@@ -1,0 +1,139 @@
+use crate::catalog::{
+    CatalogNode, DbKind, EnvTier, ObjectDependency, ProgrammableKind, ProgrammableObject,
+};
+use crate::error::DbError;
+use crate::value::QueryOutput;
+use serde::{Deserialize, Serialize};
+
+/// Non-secret connection descriptor; credentials live in OS Keychain or local encrypted vault.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionProfile {
+    pub id: String,
+    pub name: String,
+    pub kind: DbKind,
+    pub host: String,
+    pub port: u16,
+    pub database: String,
+    pub env: EnvTier,
+    pub read_only: bool,
+}
+
+impl ConnectionProfile {
+    pub fn sqlite_memory(name: &str) -> Self {
+        Self {
+            id: format!("sqlite:{name}"),
+            name: name.to_string(),
+            kind: DbKind::Sqlite,
+            host: ":memory:".to_string(),
+            port: 0,
+            database: "main".to_string(),
+            env: EnvTier::Dev,
+            read_only: false,
+        }
+    }
+}
+
+/// Core factory trait implemented by each database engine adapter.
+pub trait DbDriver: Send + Sync {
+    fn kind(&self) -> DbKind;
+    fn connect(&self, profile: &ConnectionProfile) -> Result<Box<dyn DbSession>, DbError>;
+}
+
+/// Dedicated session bound to a single workspace tab so transactions and cancellation stay isolated.
+pub trait DbSession: Send {
+    fn profile(&self) -> &ConnectionProfile;
+    fn execute(&self, sql: &str) -> Result<QueryOutput, DbError>;
+    fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError>;
+    fn programmable(&self) -> Option<&dyn ProgrammableExt> {
+        None
+    }
+}
+
+/// Optional capability trait for engines supporting Stored Procedures, Views, Functions, and dependency metadata.
+pub trait ProgrammableExt {
+    fn list_programmables(&self) -> Result<Vec<ProgrammableObject>, DbError>;
+    fn get_definition(&self, schema: &str, name: &str) -> Result<ProgrammableObject, DbError>;
+    fn get_dependencies(&self) -> Result<Vec<ObjectDependency>, DbError>;
+    fn build_deploy_sql(&self, kind: ProgrammableKind, definition: &str) -> String;
+}
+
+/// Production and read-only SQL safety guard preventing accidental destructive statements.
+pub struct EnvGuard;
+
+impl EnvGuard {
+    pub fn check_sql(env: EnvTier, read_only: bool, sql: &str) -> Result<(), DbError> {
+        let upper = sql.to_ascii_uppercase();
+        let trimmed = upper.trim_start();
+        if trimmed.is_empty() {
+            return Err(DbError::InvalidArgument("SQL batch is empty".into()));
+        }
+
+        if read_only && is_mutating_keyword(trimmed) {
+            return Err(DbError::GuardBlocked(
+                "read-only connection blocks DDL/DML statements".into(),
+            ));
+        }
+
+        if env == EnvTier::Prod {
+            if contains_word(trimmed, "TRUNCATE") || contains_word(trimmed, "DROP") {
+                return Err(DbError::GuardBlocked(
+                    "PROD guard blocks DROP/TRUNCATE statements without explicit override".into(),
+                ));
+            }
+            if (contains_word(trimmed, "DELETE") || contains_word(trimmed, "UPDATE"))
+                && !contains_word(trimmed, "WHERE")
+            {
+                return Err(DbError::GuardBlocked(
+                    "PROD guard blocks DELETE/UPDATE without a WHERE clause".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn is_mutating_keyword(upper: &str) -> bool {
+    const MUTATING: &[&str] = &[
+        "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE", "TRUNCATE", "MERGE", "EXEC",
+    ];
+    MUTATING.iter().any(|kw| contains_word(upper, kw))
+}
+
+fn contains_word(haystack: &str, word: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let wlen = word.len();
+    let mut idx = 0usize;
+    while let Some(rel) = haystack[idx..].find(word) {
+        let pos = idx + rel;
+        let left_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let right_pos = pos + wlen;
+        let right_ok = right_pos >= bytes.len() || !is_ident_byte(bytes[right_pos]);
+        if left_ok && right_ok {
+            return true;
+        }
+        idx = pos + wlen;
+    }
+    false
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_guard_blocks_dangerous_prod_and_readonly_queries() {
+        assert!(EnvGuard::check_sql(EnvTier::Dev, false, "DROP TABLE dbo.Orders").is_ok());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, false, "DROP TABLE dbo.Orders").is_err());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, false, "DELETE FROM dbo.Orders").is_err());
+        assert!(
+            EnvGuard::check_sql(EnvTier::Prod, false, "DELETE FROM dbo.Orders WHERE Id = 1")
+                .is_ok()
+        );
+        assert!(EnvGuard::check_sql(EnvTier::Dev, true, "SELECT * FROM dbo.Orders").is_ok());
+        assert!(EnvGuard::check_sql(EnvTier::Dev, true, "UPDATE dbo.Orders SET X = 1").is_err());
+    }
+}

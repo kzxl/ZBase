@@ -1,0 +1,24 @@
+[package]
+name = "zbase-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust GPU multi-database workbench desktop app built on ZeroUI"
+
+[[bin]]
+name = "zbase"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+zbase-catalog = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }
+zbase-git = { workspace = true }
+zbase-mssql = { workspace = true }
+zbase-sqlite = { workspace = true }
+zero-concurrency = { workspace = true }
+zero-ui = { workspace = true }
