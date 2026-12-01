@@ -221,14 +221,14 @@ fn view_ready_output(
                 };
 
                 z_data_grid(&cols, &cfg, t, |row_idx, striped| {
-                    let formatted: Vec<String> = (0..rs.column_count())
-                        .map(|col_idx| rs.format_cell(row_idx, col_idx).into_owned())
+                    let formatted: Vec<std::borrow::Cow<'_, str>> = (0..rs.column_count())
+                        .map(|col_idx| rs.format_cell(row_idx, col_idx))
                         .collect();
                     let cells: Vec<(&str, Option<f32>, bool, TextAlign)> = formatted
                         .iter()
                         .zip(cols.iter())
                         .map(|(val, col_def)| {
-                            (val.as_str(), col_def.width, col_def.mono, col_def.align)
+                            (val.as_ref(), col_def.width, col_def.mono, col_def.align)
                         })
                         .collect();
                     z_data_grid_row(&cells, false, striped, 26.0, None, t)

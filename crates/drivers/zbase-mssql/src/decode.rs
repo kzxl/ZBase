@@ -1,21 +1,80 @@
 use mssql_rs::{Column, ColumnType as MsColType, ColumnValues, Row};
 use zbase_core::{ColumnData as CoreColData, ColumnSchema, ColumnType, DbError, ResultSet};
 
-/// Converts `mssql-rs` metadata + buffered rows into columnar `zbase_core::ResultSet`.
-pub fn rows_to_result_set(ms_cols: &[Column], rows: &[Row]) -> Result<ResultSet, DbError> {
-    let mut columns = Vec::with_capacity(ms_cols.len());
-    let mut data = Vec::with_capacity(ms_cols.len());
+/// Streaming columnar result builder avoiding intermediate `Vec<Row>` buffering.
+pub struct ColumnarResultBuilder {
+    columns: Vec<ColumnSchema>,
+    data: Vec<CoreColData>,
+}
 
-    for (col_idx, col) in ms_cols.iter().enumerate() {
-        let core_type = map_column_type(col.column_type());
-        columns.push(ColumnSchema {
-            name: col.name().to_string(),
-            col_type: core_type,
-        });
-        data.push(pack_column(rows, col_idx, core_type));
+impl ColumnarResultBuilder {
+    pub fn new(ms_cols: &[Column]) -> Self {
+        let mut columns = Vec::with_capacity(ms_cols.len());
+        let mut data = Vec::with_capacity(ms_cols.len());
+        for col in ms_cols {
+            let core_type = map_column_type(col.column_type());
+            columns.push(ColumnSchema {
+                name: col.name().to_string(),
+                col_type: core_type,
+            });
+            data.push(empty_col_data(core_type));
+        }
+        Self { columns, data }
     }
 
-    Ok(ResultSet { columns, data })
+    pub fn push_row(&mut self, row: &Row) {
+        for (col_idx, col_data) in self.data.iter_mut().enumerate() {
+            match col_data {
+                CoreColData::Bool(vec) => vec.push(match row.raw_value(col_idx) {
+                    Some(ColumnValues::Bit(b)) => Some(*b),
+                    _ => None,
+                }),
+                CoreColData::Int64(vec) => vec.push(match row.raw_value(col_idx) {
+                    Some(ColumnValues::TinyInt(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::SmallInt(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::Int(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::BigInt(v)) => Some(*v),
+                    _ => None,
+                }),
+                CoreColData::Float64(vec) => vec.push(match row.raw_value(col_idx) {
+                    Some(ColumnValues::Real(v)) => Some(f64::from(*v)),
+                    Some(ColumnValues::Float(v)) => Some(*v),
+                    _ => None,
+                }),
+                CoreColData::Bytes(vec) => vec.push(match row.raw_value(col_idx) {
+                    Some(ColumnValues::Bytes(b)) => Some(b.clone()),
+                    _ => None,
+                }),
+                CoreColData::Text(vec) => vec.push(format_row_cell(row, col_idx)),
+            }
+        }
+    }
+
+    pub fn finish(self) -> ResultSet {
+        ResultSet {
+            columns: self.columns,
+            data: self.data,
+        }
+    }
+}
+
+/// Converts `mssql-rs` metadata + buffered rows into columnar `zbase_core::ResultSet`.
+pub fn rows_to_result_set(ms_cols: &[Column], rows: &[Row]) -> Result<ResultSet, DbError> {
+    let mut builder = ColumnarResultBuilder::new(ms_cols);
+    for row in rows {
+        builder.push_row(row);
+    }
+    Ok(builder.finish())
+}
+
+fn empty_col_data(core_type: ColumnType) -> CoreColData {
+    match core_type {
+        ColumnType::Bool => CoreColData::Bool(Vec::new()),
+        ColumnType::Int64 => CoreColData::Int64(Vec::new()),
+        ColumnType::Float64 => CoreColData::Float64(Vec::new()),
+        ColumnType::Bytes => CoreColData::Bytes(Vec::new()),
+        ColumnType::Text | ColumnType::Null => CoreColData::Text(Vec::new()),
+    }
 }
 
 fn map_column_type(ct: MsColType) -> ColumnType {
@@ -32,52 +91,6 @@ fn map_column_type(ct: MsColType) -> ColumnType {
         | MsColType::Udt => ColumnType::Bytes,
         MsColType::Null => ColumnType::Null,
         _ => ColumnType::Text,
-    }
-}
-
-fn pack_column(rows: &[Row], col_idx: usize, core_type: ColumnType) -> CoreColData {
-    match core_type {
-        ColumnType::Bool => CoreColData::Bool(
-            rows.iter()
-                .map(|r| match r.raw_value(col_idx) {
-                    Some(ColumnValues::Bit(b)) => Some(*b),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Int64 => CoreColData::Int64(
-            rows.iter()
-                .map(|r| match r.raw_value(col_idx) {
-                    Some(ColumnValues::TinyInt(v)) => Some(i64::from(*v)),
-                    Some(ColumnValues::SmallInt(v)) => Some(i64::from(*v)),
-                    Some(ColumnValues::Int(v)) => Some(i64::from(*v)),
-                    Some(ColumnValues::BigInt(v)) => Some(*v),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Float64 => CoreColData::Float64(
-            rows.iter()
-                .map(|r| match r.raw_value(col_idx) {
-                    Some(ColumnValues::Real(v)) => Some(f64::from(*v)),
-                    Some(ColumnValues::Float(v)) => Some(*v),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Bytes => CoreColData::Bytes(
-            rows.iter()
-                .map(|r| match r.raw_value(col_idx) {
-                    Some(ColumnValues::Bytes(b)) => Some(b.clone()),
-                    _ => None,
-                })
-                .collect(),
-        ),
-        ColumnType::Text | ColumnType::Null => CoreColData::Text(
-            rows.iter()
-                .map(|r| format_row_cell(r, col_idx))
-                .collect(),
-        ),
     }
 }
 
@@ -178,5 +191,12 @@ mod tests {
             format_column_value(&ColumnValues::Bytes(vec![1, 2, 3])),
             Some("<3 bytes>".into())
         );
+    }
+
+    #[test]
+    fn empty_columnar_builder_finishes_empty_result_set() {
+        let rs = ColumnarResultBuilder::new(&[]).finish();
+        assert_eq!(rs.column_count(), 0);
+        assert_eq!(rs.row_count(), 0);
     }
 }

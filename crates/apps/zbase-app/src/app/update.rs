@@ -22,6 +22,8 @@ impl ZBaseApp {
                 self.rebuild_explorer_nodes(&nodes);
                 self.refresh_quick_search();
                 self.refresh_git_drifts();
+                self.refresh_drawer_sp();
+                self.refresh_drawer_deps();
                 self.execute_active_tab_sync();
             }
             Err(err) => {
@@ -64,6 +66,7 @@ impl ZBaseApp {
             AppCommand::FocusEditor => {
                 self.quick_search.input.set_focused(false);
                 self.explorer_filter.set_focused(false);
+                self.drawer.clear_param_focus();
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -73,6 +76,7 @@ impl ZBaseApp {
             }
             AppCommand::FocusExplorerFilter => {
                 self.quick_search.input.set_focused(false);
+                self.drawer.clear_param_focus();
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -107,6 +111,7 @@ impl ZBaseApp {
                     self.quick_search.input.set_focused(false);
                 } else {
                     self.explorer_filter.set_focused(false);
+                    self.drawer.clear_param_focus();
                     self.connect_form.clear_all_focus();
                     self.db_picker_open = false;
                     self.overlay = ActiveOverlay::QuickSearch;
@@ -136,6 +141,8 @@ impl ZBaseApp {
                 if let Some(hit) = self.quick_search.hits.get(idx).cloned() {
                     self.right_drawer = super::state::RightDrawer::SpInspector;
                     self.selected_sp_key = format!("{}.{}", hit.schema, hit.name);
+                    self.refresh_drawer_sp();
+                    self.refresh_drawer_deps();
                     self.overlay = ActiveOverlay::None;
                     self.quick_search.input.set_focused(false);
                 }
@@ -143,6 +150,7 @@ impl ZBaseApp {
             AppCommand::OpenConnectModal => {
                 self.quick_search.input.set_focused(false);
                 self.explorer_filter.set_focused(false);
+                self.drawer.clear_param_focus();
                 self.db_picker_open = false;
                 self.overlay = ActiveOverlay::ConnectModal;
                 self.connect_form.focus_field(ConnectField::Host);
@@ -199,13 +207,33 @@ impl ZBaseApp {
             }
             AppCommand::SubmitConnect => self.submit_connect(ctx),
             AppCommand::InsertSpExecToTab => {
-                let idx = self.engine.find_sp_index(&self.selected_sp_key);
-                let harness = self.engine.sample_sp_exec_preview(idx, self.sp_dry_run);
+                let harness = self.drawer.sp_exec_preview.clone();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     tab.editor.value = harness;
                     tab.editor.cursor = tab.editor.value.len();
                     tab.exec_state = QueryExecState::Idle;
                 }
+            }
+            AppCommand::OpenSpSourceToTab => self.open_sp_source_to_tab(),
+            AppCommand::FocusSpParam(idx) => {
+                self.quick_search.input.set_focused(false);
+                self.explorer_filter.set_focused(false);
+                self.connect_form.clear_all_focus();
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.editor.set_focused(false);
+                }
+                self.drawer.focus_param(Some(idx));
+                ctx.set_focus(Some(AppCommand::FocusSpParam(idx).to_id()));
+            }
+            AppCommand::ToggleSpParamNull(idx) => {
+                if let Some(p) = self.drawer.sp_params.get_mut(idx) {
+                    p.is_null = !p.is_null;
+                }
+                self.rebuild_sp_exec_preview();
+            }
+            AppCommand::SelectDriftEntry(idx) => {
+                self.drawer.selected_drift = idx;
+                self.refresh_drawer_git_diff();
             }
             AppCommand::SelectResultSet(idx) => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -242,6 +270,7 @@ impl ZBaseApp {
             }
             AppCommand::ToggleDryRun => {
                 self.sp_dry_run = !self.sp_dry_run;
+                self.rebuild_sp_exec_preview();
             }
             AppCommand::DismissNotice => self.notice = None,
             AppCommand::WindowDrag => ctx.start_window_drag(),
@@ -320,6 +349,8 @@ impl ZBaseApp {
         ) {
             self.selected_sp_key = format!("{schema}.{label}");
             self.right_drawer = super::state::RightDrawer::SpInspector;
+            self.refresh_drawer_sp();
+            self.refresh_drawer_deps();
         }
     }
 

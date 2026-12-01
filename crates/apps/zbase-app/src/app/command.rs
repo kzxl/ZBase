@@ -69,6 +69,10 @@ pub enum AppCommand {
     ConnectNextField,
     ConnectPrevField,
     SelectDatabase(usize),
+    OpenSpSourceToTab,
+    FocusSpParam(usize),
+    ToggleSpParamNull(usize),
+    SelectDriftEntry(usize),
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -121,6 +125,7 @@ const TAG_QS_NEXT: u64 = 47;
 const TAG_QS_CONFIRM: u64 = 48;
 const TAG_CONNECT_NEXT_FIELD: u64 = 49;
 const TAG_CONNECT_PREV_FIELD: u64 = 50;
+const TAG_OPEN_SP_SOURCE: u64 = 51;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -130,6 +135,9 @@ const BASE_SELECT_SEARCH_HIT: u64 = 5_000;
 const BASE_SELECT_RESULT_SET: u64 = 6_000;
 const BASE_SELECT_SAVED_PROFILE: u64 = 7_000;
 const BASE_SELECT_DATABASE: u64 = 8_000;
+const BASE_FOCUS_SP_PARAM: u64 = 9_000;
+const BASE_TOGGLE_SP_PARAM_NULL: u64 = 10_000;
+const BASE_SELECT_DRIFT: u64 = 11_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -185,6 +193,7 @@ impl AppCommand {
             Self::QuickSearchConfirm => TAG_QS_CONFIRM,
             Self::ConnectNextField => TAG_CONNECT_NEXT_FIELD,
             Self::ConnectPrevField => TAG_CONNECT_PREV_FIELD,
+            Self::OpenSpSourceToTab => TAG_OPEN_SP_SOURCE,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -193,6 +202,9 @@ impl AppCommand {
             Self::SelectResultSet(idx) => BASE_SELECT_RESULT_SET + (idx as u64),
             Self::SelectSavedProfile(idx) => BASE_SELECT_SAVED_PROFILE + (idx as u64),
             Self::SelectDatabase(idx) => BASE_SELECT_DATABASE + (idx as u64),
+            Self::FocusSpParam(idx) => BASE_FOCUS_SP_PARAM + (idx as u64),
+            Self::ToggleSpParamNull(idx) => BASE_TOGGLE_SP_PARAM_NULL + (idx as u64),
+            Self::SelectDriftEntry(idx) => BASE_SELECT_DRIFT + (idx as u64),
         }
     }
 
@@ -248,6 +260,7 @@ impl AppCommand {
             TAG_QS_CONFIRM => Some(Self::QuickSearchConfirm),
             TAG_CONNECT_NEXT_FIELD => Some(Self::ConnectNextField),
             TAG_CONNECT_PREV_FIELD => Some(Self::ConnectPrevField),
+            TAG_OPEN_SP_SOURCE => Some(Self::OpenSpSourceToTab),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -271,6 +284,15 @@ impl AppCommand {
             }
             x if x >= BASE_SELECT_DATABASE && x < BASE_SELECT_DATABASE + RANGE_LEN => {
                 Some(Self::SelectDatabase((x - BASE_SELECT_DATABASE) as usize))
+            }
+            x if x >= BASE_FOCUS_SP_PARAM && x < BASE_FOCUS_SP_PARAM + RANGE_LEN => {
+                Some(Self::FocusSpParam((x - BASE_FOCUS_SP_PARAM) as usize))
+            }
+            x if x >= BASE_TOGGLE_SP_PARAM_NULL && x < BASE_TOGGLE_SP_PARAM_NULL + RANGE_LEN => {
+                Some(Self::ToggleSpParamNull((x - BASE_TOGGLE_SP_PARAM_NULL) as usize))
+            }
+            x if x >= BASE_SELECT_DRIFT && x < BASE_SELECT_DRIFT + RANGE_LEN => {
+                Some(Self::SelectDriftEntry((x - BASE_SELECT_DRIFT) as usize))
             }
             _ => None,
         }

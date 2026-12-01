@@ -7,8 +7,6 @@ use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
 };
-use zbase_git::unified_diff;
-use zbase_mssql::{build_exec_script, ParamValue};
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::GenerationGate;
 use zero_ui::UiWaker;
@@ -102,6 +100,7 @@ impl WorkbenchEngine {
             .into_iter()
             .filter(|resp| match resp {
                 WorkerResponse::Connected { gen_token, .. }
+                | WorkerResponse::CatalogSynced { gen_token, .. }
                 | WorkerResponse::ConnectFailed { gen_token, .. }
                 | WorkerResponse::QueryDone { gen_token, .. }
                 | WorkerResponse::QueryFailed { gen_token, .. } => *gen_token == active_gen,
@@ -160,37 +159,6 @@ impl WorkbenchEngine {
             .iter()
             .position(|sp| sp.key().eq_ignore_ascii_case(key))
             .unwrap_or(0)
-    }
-
-    pub fn sample_sp_exec_preview(&self, index: usize, dry_run: bool) -> String {
-        let Some(sp) = self.demo_sps.get(index) else {
-            return String::new();
-        };
-        let params: Vec<ParamValue> = sp
-            .parameters
-            .iter()
-            .map(|p| ParamValue {
-                def: p.clone(),
-                value_sql: p.default_expr.clone().or_else(|| Some("1".into())),
-            })
-            .collect();
-        build_exec_script(&sp.schema, &sp.name, &params, dry_run)
-    }
-
-    pub fn sample_git_diff(&self) -> String {
-        let Some(sp) = self.demo_sps.first() else {
-            return String::new();
-        };
-        let modified = format!(
-            "{}\n    -- Hotfix: enforce warehouse lock\n",
-            sp.definition.trim_end()
-        );
-        unified_diff(
-            &format!("git/{}", sp.key()),
-            &sp.definition,
-            &format!("db/{}", sp.key()),
-            &modified,
-        )
     }
 }
 

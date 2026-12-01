@@ -1,4 +1,5 @@
 pub mod command;
+pub mod drawer_state;
 pub mod keybindings;
 pub mod state;
 mod update;
@@ -8,6 +9,7 @@ use crate::engine::WorkbenchEngine;
 use crate::platform::config::{default_export_dir, default_git_workspace_dir, AppConfig, Language};
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
+use drawer_state::DrawerCache;
 use keybindings::map_key_to_command;
 use state::{
     compute_result_visible_rows, ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner,
@@ -47,6 +49,7 @@ pub struct ZBaseApp {
     pub git_repo_dir: PathBuf,
     pub export_dir: PathBuf,
     pub git_drifts: Vec<DriftEntry>,
+    pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
     pub engine: WorkbenchEngine,
 }
@@ -91,6 +94,7 @@ impl ZBaseApp {
             git_repo_dir: default_git_workspace_dir(),
             export_dir: default_export_dir(),
             git_drifts: Vec::new(),
+            drawer: DrawerCache::default(),
             notice: None,
             engine: WorkbenchEngine::default(),
         }
@@ -258,6 +262,31 @@ impl ZApplication for ZBaseApp {
                 ctx.modifiers,
             ) {
                 self.explorer_scroll = 0;
+                return;
+            }
+        }
+
+        if matches!(self.overlay, ActiveOverlay::None) && self.drawer.focused_param.is_some() {
+            if let AppEvent::KeyPress(KeyCode::Escape) = event {
+                self.drawer.clear_param_focus();
+                ctx.set_focus(None);
+                return;
+            }
+            let handled = if let Some((idx, param)) = self.drawer.active_param_input_mut() {
+                let action = AppCommand::FocusSpParam(idx).to_id();
+                if param.input.handle_event_for_action(action, &event, ctx.modifiers) {
+                    if !param.input.value.trim().is_empty() {
+                        param.is_null = false;
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if handled {
+                self.rebuild_sp_exec_preview();
                 return;
             }
         }

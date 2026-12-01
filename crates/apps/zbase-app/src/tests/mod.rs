@@ -74,6 +74,12 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::ConnectPrevField,
         AppCommand::SelectDatabase(0),
         AppCommand::SelectDatabase(9),
+        AppCommand::OpenSpSourceToTab,
+        AppCommand::FocusSpParam(0),
+        AppCommand::FocusSpParam(3),
+        AppCommand::ToggleSpParamNull(1),
+        AppCommand::SelectDriftEntry(0),
+        AppCommand::SelectDriftEntry(4),
     ];
 
     for cmd in all {
@@ -339,4 +345,48 @@ fn worker_connect_populates_database_switcher_and_switches_database() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(app.active_db, "temp_db");
+}
+
+#[test]
+fn interactive_sp_params_open_source_and_real_git_diff_drawer() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_step3_{nanos}"));
+
+    let mut app = ZBaseApp::new();
+    app.git_repo_dir = temp_root.join("git");
+    app.export_dir = temp_root.join("exports");
+
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    // 1. SP params cache is populated and interactive edits update sp_exec_preview.
+    assert!(!app.drawer.sp_params.is_empty());
+    app.dispatch(AppCommand::FocusSpParam(0), &mut ctx);
+    app.drawer.sp_params[0].input.value = "777".into();
+    app.rebuild_sp_exec_preview();
+    assert!(app.drawer.sp_exec_preview.contains("@InvoiceId = 777"));
+
+    app.dispatch(AppCommand::ToggleSpParamNull(0), &mut ctx);
+    assert!(app.drawer.sp_exec_preview.contains("@InvoiceId = NULL"));
+
+    // 2. OpenSpSourceToTab opens SP definition in a dedicated tab without overwriting Tab 0.
+    let tab0_sql = app.tabs[0].editor.value.clone();
+    app.dispatch(AppCommand::OpenSpSourceToTab, &mut ctx);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.tabs[1].title, "usp_PostInvoice.sql");
+    assert!(app.tabs[1].editor.value.contains("CREATE PROCEDURE dbo.usp_PostInvoice"));
+    assert_eq!(app.tabs[0].editor.value, tab0_sql);
+
+    // 3. Git Diff drawer shows real NEW_ON_DB diff pre-pull (no fake hotfix) and IN_SYNC post-pull.
+    assert!(app.drawer.git_diff_title.contains("[NEW_ON_DB]"));
+    assert!(!app.drawer.git_diff_text.contains("enforce warehouse lock"));
+    app.dispatch(AppCommand::SelectDriftEntry(1), &mut ctx);
+    assert_eq!(app.drawer.selected_drift, 1);
+    app.dispatch(AppCommand::GitPullToWorkspace, &mut ctx);
+    assert!(app.drawer.git_diff_title.contains("[IN_SYNC]"));
+
+    let _ = fs::remove_dir_all(&temp_root);
 }

@@ -35,6 +35,9 @@ pub enum WorkerResponse {
         read_only: bool,
         databases: Vec<String>,
         nodes: Vec<CatalogNode>,
+    },
+    CatalogSynced {
+        gen_token: u64,
         objects: Vec<ProgrammableObject>,
         deps: Vec<ObjectDependency>,
     },
@@ -71,6 +74,7 @@ impl DbWorkerHandle {
         let mut last_auth: Option<(ConnectionProfile, RuntimeSecret)> = None;
 
         let worker = DedicatedWorker::spawn("zbase-db-worker", 32, WorkerMode::Fifo, move |req| {
+            let mut sync_gen: Option<u64> = None;
             let resp = match req {
                 WorkerRequest::Connect {
                     gen_token,
@@ -80,6 +84,7 @@ impl DbWorkerHandle {
                     let r = handle_connect(gen_token, &profile, &secret, &mut session);
                     if matches!(r, WorkerResponse::Connected { .. }) {
                         last_auth = Some((profile, secret));
+                        sync_gen = Some(gen_token);
                     }
                     r
                 }
@@ -94,6 +99,7 @@ impl DbWorkerHandle {
                         let r = handle_connect(gen_token, &next_prof, sec, &mut session);
                         if matches!(r, WorkerResponse::Connected { .. }) {
                             last_auth = Some((next_prof, sec.clone()));
+                            sync_gen = Some(gen_token);
                         }
                         r
                     }
@@ -109,9 +115,19 @@ impl DbWorkerHandle {
                 } => handle_execute(gen_token, tab_idx, &sql, session.as_deref()),
             };
             let _ = tx.send(resp);
-            let guard = waker_bg.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(ref w) = *guard {
-                w.wake();
+            wake_ui(&waker_bg);
+
+            if let Some(gen_token) = sync_gen {
+                if let Some(prog) = session.as_deref().and_then(|s| s.programmable()) {
+                    let objects = prog.list_programmables().unwrap_or_default();
+                    let deps = prog.get_dependencies().unwrap_or_default();
+                    let _ = tx.send(WorkerResponse::CatalogSynced {
+                        gen_token,
+                        objects,
+                        deps,
+                    });
+                    wake_ui(&waker_bg);
+                }
             }
         });
 
@@ -195,13 +211,6 @@ fn handle_connect(
     let databases = sess
         .list_databases()
         .unwrap_or_else(|_| vec![profile.database.clone()]);
-    let (objects, deps) = if let Some(prog) = sess.programmable() {
-        let objs = prog.list_programmables().unwrap_or_default();
-        let deps = prog.get_dependencies().unwrap_or_default();
-        (objs, deps)
-    } else {
-        (Vec::new(), Vec::new())
-    };
 
     let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
     let env = profile.env;
@@ -216,8 +225,13 @@ fn handle_connect(
         read_only: profile.read_only,
         databases,
         nodes,
-        objects,
-        deps,
+    }
+}
+
+fn wake_ui(waker: &Arc<Mutex<Option<UiWaker>>>) {
+    let guard = waker.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ref w) = *guard {
+        w.wake();
     }
 }
 

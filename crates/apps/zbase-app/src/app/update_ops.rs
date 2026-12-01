@@ -1,4 +1,7 @@
-use super::state::{ActiveOverlay, NoticeBanner, QueryExecState, ResultTabView, SessionState};
+use super::drawer_state::sanitize_db_alias;
+use super::state::{
+    ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState,
+};
 use super::ZBaseApp;
 use crate::engine::worker::WorkerResponse;
 use crate::platform::config::profiles_path;
@@ -124,8 +127,6 @@ impl ZBaseApp {
                     read_only,
                     databases,
                     nodes,
-                    objects,
-                    deps,
                     ..
                 } => {
                     self.session_state = SessionState::Ready {
@@ -138,13 +139,33 @@ impl ZBaseApp {
                     self.available_databases = databases;
                     self.db_picker_open = false;
                     self.rebuild_explorer_nodes(&nodes);
-                    self.engine.replace_catalog_objects(objects, &deps);
-                    self.refresh_quick_search();
-                    self.refresh_git_drifts();
                     self.notice = Some(NoticeBanner {
                         message: format!("Connected: {label}"),
                         tone: StatusTone::Success,
                     });
+                }
+                WorkerResponse::CatalogSynced { objects, deps, .. } => {
+                    let count = objects.len();
+                    if let Some(first) = objects.first() {
+                        let first_key = first.key();
+                        if !objects
+                            .iter()
+                            .any(|o| o.key().eq_ignore_ascii_case(&self.selected_sp_key))
+                        {
+                            self.selected_sp_key = first_key;
+                        }
+                    }
+                    self.engine.replace_catalog_objects(objects, &deps);
+                    self.refresh_quick_search();
+                    self.refresh_git_drifts();
+                    self.refresh_drawer_sp();
+                    self.refresh_drawer_deps();
+                    if count > 0 {
+                        self.notice = Some(NoticeBanner {
+                            message: format!("Indexed {count} programmable object(s) into FTS5."),
+                            tone: StatusTone::Info,
+                        });
+                    }
                 }
                 WorkerResponse::ConnectFailed { error, .. } => {
                     self.session_state = SessionState::Error(error.clone());
@@ -221,7 +242,8 @@ impl ZBaseApp {
     pub(crate) fn git_pull_to_workspace(&mut self) {
         let objs = self.engine.programmable_objects().to_vec();
         let repo_dir = self.git_repo_dir.clone();
-        match pull_objects_to_dir(&objs, &repo_dir, "active_db", SqlDialectKind::TSql) {
+        let alias = sanitize_db_alias(&self.active_db);
+        match pull_objects_to_dir(&objs, &repo_dir, &alias, SqlDialectKind::TSql) {
             Ok(count) => {
                 self.refresh_git_drifts();
                 self.notice = Some(NoticeBanner {
@@ -240,10 +262,53 @@ impl ZBaseApp {
 
     pub(crate) fn refresh_git_drifts(&mut self) {
         let objs = self.engine.programmable_objects();
-        if let Ok(drifts) =
-            compute_drift(objs, &self.git_repo_dir, "active_db", SqlDialectKind::TSql)
-        {
+        let alias = sanitize_db_alias(&self.active_db);
+        if let Ok(drifts) = compute_drift(objs, &self.git_repo_dir, &alias, SqlDialectKind::TSql) {
             self.git_drifts = drifts;
+        }
+        self.refresh_drawer_git_diff();
+    }
+
+    pub(crate) fn refresh_drawer_sp(&mut self) {
+        let idx = self.engine.find_sp_index(&self.selected_sp_key);
+        let sp = self.engine.sample_sp(idx).cloned();
+        self.drawer.sync_sp(sp.as_ref(), self.sp_dry_run);
+    }
+
+    pub(crate) fn rebuild_sp_exec_preview(&mut self) {
+        let idx = self.engine.find_sp_index(&self.selected_sp_key);
+        let sp = self.engine.sample_sp(idx).cloned();
+        self.drawer
+            .rebuild_exec_preview(sp.as_ref(), self.sp_dry_run);
+    }
+
+    pub(crate) fn refresh_drawer_deps(&mut self) {
+        let (uses, used_by) = self.engine.dependencies_for(&self.selected_sp_key);
+        self.drawer.sync_dependencies(uses, used_by);
+    }
+
+    pub(crate) fn refresh_drawer_git_diff(&mut self) {
+        let alias = sanitize_db_alias(&self.active_db);
+        let objs = self.engine.programmable_objects();
+        self.drawer
+            .sync_git_diff(&self.git_drifts, objs, &self.git_repo_dir, &alias);
+    }
+
+    pub(crate) fn open_sp_source_to_tab(&mut self) {
+        let idx = self.engine.find_sp_index(&self.selected_sp_key);
+        let Some(sp) = self.engine.sample_sp(idx).cloned() else {
+            return;
+        };
+        let title = format!("{}.sql", sp.name);
+        if let Some(existing_idx) = self.tabs.iter().position(|t| t.title == title) {
+            self.active_tab = existing_idx;
+            if let Some(tab) = self.tabs.get_mut(existing_idx) {
+                tab.editor.value = sp.definition;
+                tab.editor.cursor = tab.editor.value.len();
+            }
+        } else {
+            self.tabs.push(QueryTabState::new(title, sp.definition));
+            self.active_tab = self.tabs.len().saturating_sub(1);
         }
     }
 }

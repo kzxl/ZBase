@@ -1,11 +1,11 @@
-use crate::decode::{map_ms_err, rows_to_result_set};
+use crate::decode::{map_ms_err, ColumnarResultBuilder};
 use crate::metadata::{
     SYS_DATABASES_SQL, SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL,
     SYS_SERVER_VERSION_SQL, SYS_TABLES_SQL,
 };
 use crate::sp_runner::{build_deploy_script, supports_create_or_alter};
 use futures_util::stream::TryStreamExt;
-use mssql_rs::{AuthMethod, Client, Column, Config, QueryItem, Row};
+use mssql_rs::{AuthMethod, Client, Config, QueryItem};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -109,29 +109,28 @@ impl MssqlSession {
         let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
         self.rt.block_on(async move {
             let mut stream = client.simple_query_compat(sql);
-            let mut sets: Vec<(Vec<Column>, Vec<Row>)> = Vec::new();
+            let mut builders: Vec<ColumnarResultBuilder> = Vec::new();
 
             while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
                 match item {
                     QueryItem::Metadata(meta) => {
-                        sets.push((meta.columns().to_vec(), Vec::new()));
+                        builders.push(ColumnarResultBuilder::new(meta.columns()));
                     }
                     QueryItem::Row(row) => {
-                        if sets.is_empty() {
-                            sets.push((row.columns().to_vec(), Vec::new()));
+                        if builders.is_empty() {
+                            builders.push(ColumnarResultBuilder::new(row.columns()));
                         }
-                        if let Some((_, rows)) = sets.last_mut() {
-                            rows.push(row);
+                        if let Some(builder) = builders.last_mut() {
+                            builder.push_row(&row);
                         }
                     }
                 }
             }
 
-            let mut out = Vec::with_capacity(sets.len());
-            for (cols, rows) in sets {
-                out.push(rows_to_result_set(&cols, &rows)?);
-            }
-            Ok(out)
+            Ok(builders
+                .into_iter()
+                .map(ColumnarResultBuilder::finish)
+                .collect())
         })
     }
 }
