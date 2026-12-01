@@ -1,8 +1,9 @@
 pub mod worker;
 
+use std::path::Path;
 use std::sync::Arc;
-use worker::{collect_catalog_nodes, DbWorkerHandle, WorkerResponse};
-use zbase_catalog::{CatalogIndex, SearchHit};
+use worker::{collect_catalog_nodes, test_connection_probe, DbWorkerHandle, WorkerResponse};
+use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
@@ -17,6 +18,7 @@ pub struct WorkbenchEngine {
     demo_session: Option<Box<dyn DbSession>>,
     worker: Option<DbWorkerHandle>,
     catalog: Option<CatalogIndex>,
+    history: Option<HistoryStore>,
     demo_sps: Vec<ProgrammableObject>,
     pub search_gate: Arc<GenerationGate>,
 }
@@ -27,6 +29,7 @@ impl Default for WorkbenchEngine {
             demo_session: None,
             worker: None,
             catalog: None,
+            history: None,
             demo_sps: sample_mssql_sps(),
             search_gate: Arc::new(GenerationGate::new()),
         }
@@ -44,7 +47,42 @@ impl WorkbenchEngine {
 
         self.demo_session = Some(session);
         self.catalog = Some(catalog);
+        if self.history.is_none() {
+            self.history = HistoryStore::open_in_memory().ok();
+        }
         Ok(nodes)
+    }
+
+    pub fn open_history_file(&mut self, path: &Path) {
+        if let Ok(store) = HistoryStore::open(path) {
+            self.history = Some(store);
+        }
+    }
+
+    pub fn record_history(
+        &self,
+        database: &str,
+        sql: &str,
+        elapsed_ms: u64,
+        row_count: usize,
+        error: Option<&str>,
+    ) {
+        if let Some(ref store) = self.history {
+            let _ = store.record(database, sql, elapsed_ms, row_count, error);
+        }
+    }
+
+    pub fn recent_history(&self, filter: &str, limit: usize) -> Vec<HistoryEntry> {
+        self.history
+            .as_ref()
+            .and_then(|s| s.recent(filter, limit).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn clear_history(&self) {
+        if let Some(ref store) = self.history {
+            let _ = store.clear();
+        }
     }
 
     pub fn start_worker(&mut self, waker: Option<UiWaker>) {
@@ -71,6 +109,27 @@ impl WorkbenchEngine {
         } else {
             false
         }
+    }
+
+    pub fn dispatch_test_connection(
+        &self,
+        profile: ConnectionProfile,
+        secret: RuntimeSecret,
+    ) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_test_connection(profile, secret);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn test_connection_sync(
+        &self,
+        profile: &ConnectionProfile,
+        secret: &RuntimeSecret,
+    ) -> (bool, String) {
+        test_connection_probe(profile, secret)
     }
 
     pub fn dispatch_switch_database(&self, database: String) -> bool {
@@ -115,7 +174,8 @@ impl WorkbenchEngine {
                 | WorkerResponse::QueryDone { gen_token, .. }
                 | WorkerResponse::QueryFailed { gen_token, .. }
                 | WorkerResponse::TableSchemaLoaded { gen_token, .. }
-                | WorkerResponse::TableSchemaFailed { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::TableSchemaFailed { gen_token, .. }
+                | WorkerResponse::TestConnectionResult { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }

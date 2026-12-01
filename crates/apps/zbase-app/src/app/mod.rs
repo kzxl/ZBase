@@ -1,5 +1,6 @@
 pub mod command;
 pub mod drawer_state;
+mod history_ops;
 pub mod keybindings;
 pub mod state;
 mod update;
@@ -7,16 +8,16 @@ mod update_ops;
 
 use crate::engine::WorkbenchEngine;
 use crate::platform::config::{
-    config_path, default_export_dir, default_git_workspace_dir, load_config, save_config,
-    AppConfig, Language,
+    config_path, default_export_dir, default_git_workspace_dir, history_path, load_config,
+    profiles_path, save_config, AppConfig, Language,
 };
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use drawer_state::DrawerCache;
 use keybindings::map_key_to_command;
 use state::{
-    compute_result_visible_rows, ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner,
-    QueryTabState, QuickSearchState, RightDrawer, SessionState,
+    compute_result_visible_rows, ActiveOverlay, ConnectFormState, ExplorerItem, HistoryModalState,
+    NoticeBanner, QueryTabState, QuickSearchState, RightDrawer, SessionState,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -47,11 +48,14 @@ pub struct ZBaseApp {
     pub available_databases: Vec<String>,
     pub db_picker_open: bool,
     pub quick_search: QuickSearchState,
+    pub history: HistoryModalState,
     pub connect_form: ConnectFormState,
     pub saved_profiles: Vec<ConnectionProfile>,
     pub git_repo_dir: PathBuf,
     pub export_dir: PathBuf,
     pub config_path: PathBuf,
+    pub profiles_path: PathBuf,
+    pub history_path: PathBuf,
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
@@ -93,11 +97,14 @@ impl ZBaseApp {
             available_databases: vec!["ERP_DEV".into()],
             db_picker_open: false,
             quick_search: QuickSearchState::default(),
+            history: HistoryModalState::default(),
             connect_form: ConnectFormState::default(),
             saved_profiles: Vec::new(),
             git_repo_dir: default_git_workspace_dir(),
             export_dir: default_export_dir(),
             config_path: config_path(),
+            profiles_path: profiles_path(),
+            history_path: history_path(),
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
             notice: None,
@@ -210,12 +217,18 @@ fn item_matches(node: &CatalogNode, needle: &str) -> bool {
 
 impl ZApplication for ZBaseApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
+        self.engine.open_history_file(&self.history_path);
         self.bootstrap(ctx);
         self.load_persisted_config(ctx);
         self.engine.start_worker(Some(ctx.waker()));
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
+        if matches!(self.overlay, ActiveOverlay::HistoryModal)
+            && self.handle_history_overlay_event(&event, ctx)
+        {
+            return;
+        }
         if matches!(self.overlay, ActiveOverlay::QuickSearch) {
             match event {
                 AppEvent::KeyPress(KeyCode::Escape) => {

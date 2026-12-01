@@ -80,6 +80,16 @@ pub enum AppCommand {
     SelectResultRow(usize),
     CopySchemaColumns,
     GenerateSelectFromSchema,
+    ToggleHistoryModal,
+    FocusHistoryInput,
+    HistoryPrev,
+    HistoryNext,
+    HistoryConfirm,
+    ClearHistory,
+    TestConnect,
+    SaveConnectProfile,
+    SelectHistoryEntry(usize),
+    DeleteSavedProfile(usize),
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -138,6 +148,14 @@ const TAG_COPY_SELECTED_ROW: u64 = 53;
 const TAG_DRAWER_SCHEMA: u64 = 54;
 const TAG_COPY_SCHEMA_COLUMNS: u64 = 55;
 const TAG_GEN_SELECT_SCHEMA: u64 = 56;
+const TAG_TOGGLE_HISTORY: u64 = 57;
+const TAG_FOCUS_HISTORY_INPUT: u64 = 58;
+const TAG_HISTORY_PREV: u64 = 59;
+const TAG_HISTORY_NEXT: u64 = 60;
+const TAG_HISTORY_CONFIRM: u64 = 61;
+const TAG_CLEAR_HISTORY: u64 = 62;
+const TAG_TEST_CONNECT: u64 = 63;
+const TAG_SAVE_CONNECT_PROFILE: u64 = 64;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -152,6 +170,8 @@ const BASE_TOGGLE_SP_PARAM_NULL: u64 = 10_000;
 const BASE_SELECT_DRIFT: u64 = 11_000;
 const BASE_SORT_RESULT_COL: u64 = 12_000;
 const BASE_SELECT_RESULT_ROW: u64 = 13_000;
+const BASE_SELECT_HISTORY: u64 = 14_000;
+const BASE_DELETE_PROFILE: u64 = 15_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -213,6 +233,14 @@ impl AppCommand {
             Self::CopySelectedRow => TAG_COPY_SELECTED_ROW,
             Self::CopySchemaColumns => TAG_COPY_SCHEMA_COLUMNS,
             Self::GenerateSelectFromSchema => TAG_GEN_SELECT_SCHEMA,
+            Self::ToggleHistoryModal => TAG_TOGGLE_HISTORY,
+            Self::FocusHistoryInput => TAG_FOCUS_HISTORY_INPUT,
+            Self::HistoryPrev => TAG_HISTORY_PREV,
+            Self::HistoryNext => TAG_HISTORY_NEXT,
+            Self::HistoryConfirm => TAG_HISTORY_CONFIRM,
+            Self::ClearHistory => TAG_CLEAR_HISTORY,
+            Self::TestConnect => TAG_TEST_CONNECT,
+            Self::SaveConnectProfile => TAG_SAVE_CONNECT_PROFILE,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -226,6 +254,8 @@ impl AppCommand {
             Self::SelectDriftEntry(idx) => BASE_SELECT_DRIFT + (idx as u64),
             Self::SortResultCol(idx) => BASE_SORT_RESULT_COL + (idx as u64),
             Self::SelectResultRow(idx) => BASE_SELECT_RESULT_ROW + (idx as u64),
+            Self::SelectHistoryEntry(idx) => BASE_SELECT_HISTORY + (idx as u64),
+            Self::DeleteSavedProfile(idx) => BASE_DELETE_PROFILE + (idx as u64),
         }
     }
 
@@ -287,6 +317,14 @@ impl AppCommand {
             TAG_COPY_SELECTED_ROW => Some(Self::CopySelectedRow),
             TAG_COPY_SCHEMA_COLUMNS => Some(Self::CopySchemaColumns),
             TAG_GEN_SELECT_SCHEMA => Some(Self::GenerateSelectFromSchema),
+            TAG_TOGGLE_HISTORY => Some(Self::ToggleHistoryModal),
+            TAG_FOCUS_HISTORY_INPUT => Some(Self::FocusHistoryInput),
+            TAG_HISTORY_PREV => Some(Self::HistoryPrev),
+            TAG_HISTORY_NEXT => Some(Self::HistoryNext),
+            TAG_HISTORY_CONFIRM => Some(Self::HistoryConfirm),
+            TAG_CLEAR_HISTORY => Some(Self::ClearHistory),
+            TAG_TEST_CONNECT => Some(Self::TestConnect),
+            TAG_SAVE_CONNECT_PROFILE => Some(Self::SaveConnectProfile),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -325,6 +363,12 @@ impl AppCommand {
             }
             x if x >= BASE_SELECT_RESULT_ROW && x < BASE_SELECT_RESULT_ROW + RANGE_LEN => {
                 Some(Self::SelectResultRow((x - BASE_SELECT_RESULT_ROW) as usize))
+            }
+            x if x >= BASE_SELECT_HISTORY && x < BASE_SELECT_HISTORY + RANGE_LEN => {
+                Some(Self::SelectHistoryEntry((x - BASE_SELECT_HISTORY) as usize))
+            }
+            x if x >= BASE_DELETE_PROFILE && x < BASE_DELETE_PROFILE + RANGE_LEN => {
+                Some(Self::DeleteSavedProfile((x - BASE_DELETE_PROFILE) as usize))
             }
             _ => None,
         }

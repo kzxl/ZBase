@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvTier,
     ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret, TableSchemaInfo,
@@ -10,6 +11,11 @@ use zero_ui::UiWaker;
 
 pub enum WorkerRequest {
     Connect {
+        gen_token: u64,
+        profile: ConnectionProfile,
+        secret: RuntimeSecret,
+    },
+    TestConnection {
         gen_token: u64,
         profile: ConnectionProfile,
         secret: RuntimeSecret,
@@ -68,6 +74,11 @@ pub enum WorkerResponse {
         gen_token: u64,
         error: String,
     },
+    TestConnectionResult {
+        gen_token: u64,
+        ok: bool,
+        message: String,
+    },
 }
 
 /// Non-blocking DB background worker (`A4`): owns the active session off the UI thread.
@@ -101,6 +112,11 @@ impl DbWorkerHandle {
                     }
                     r
                 }
+                WorkerRequest::TestConnection {
+                    gen_token,
+                    profile,
+                    secret,
+                } => handle_test_connection(gen_token, &profile, &secret),
                 WorkerRequest::SwitchDatabase {
                     gen_token,
                     database,
@@ -172,6 +188,16 @@ impl DbWorkerHandle {
         gen_token
     }
 
+    pub fn send_test_connection(&self, profile: ConnectionProfile, secret: RuntimeSecret) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::TestConnection {
+            gen_token,
+            profile,
+            secret,
+        });
+        gen_token
+    }
+
     pub fn send_switch_database(&self, database: String) -> u64 {
         let gen_token = self.gate.advance();
         let _ = self.worker.send(WorkerRequest::SwitchDatabase {
@@ -210,22 +236,58 @@ impl DbWorkerHandle {
     }
 }
 
-fn handle_connect(
-    gen_token: u64,
+fn open_session(
     profile: &ConnectionProfile,
     secret: &RuntimeSecret,
-    session_slot: &mut Option<Box<dyn DbSession>>,
-) -> WorkerResponse {
-    let connect_res: Result<Box<dyn DbSession>, DbError> = match profile.kind {
+) -> Result<Box<dyn DbSession>, DbError> {
+    match profile.kind {
         DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
         DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
         other => Err(DbError::Unsupported(format!(
             "driver '{}' scheduled for Phase 2",
             other.as_str()
         ))),
-    };
+    }
+}
 
-    let sess = match connect_res {
+pub(crate) fn test_connection_probe(
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+) -> (bool, String) {
+    let started = Instant::now();
+    match open_session(profile, secret) {
+        Ok(sess) => {
+            let db_count = sess.list_databases().map(|d| d.len()).unwrap_or(0);
+            let elapsed = started.elapsed().as_millis();
+            (
+                true,
+                format!("Connection OK ({db_count} db) in {elapsed} ms"),
+            )
+        }
+        Err(err) => (false, err.to_string()),
+    }
+}
+
+fn handle_test_connection(
+    gen_token: u64,
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+) -> WorkerResponse {
+    let (ok, message) = test_connection_probe(profile, secret);
+    WorkerResponse::TestConnectionResult {
+        gen_token,
+        ok,
+        message,
+    }
+}
+
+fn handle_connect(
+    gen_token: u64,
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+    session_slot: &mut Option<Box<dyn DbSession>>,
+) -> WorkerResponse {
+    let sess = match open_session(profile, secret) {
         Ok(s) => s,
         Err(err) => {
             return WorkerResponse::ConnectFailed {

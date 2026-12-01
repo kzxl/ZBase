@@ -4,13 +4,12 @@ use super::state::{
     ResultTabView, SessionState,
 };
 use super::ZBaseApp;
-use crate::platform::config::profiles_path;
 use zbase_core::{load_profiles, CatalogNodeKind, DbKind, EnvTier};
 use zero_ui::{scroll_offset_from_pointer, splitter_size_from_pointer, StatusTone, UiContext, ZTheme};
 
 impl ZBaseApp {
     pub fn bootstrap(&mut self, ctx: &mut UiContext) {
-        if let Ok(profiles) = load_profiles(&profiles_path()) {
+        if let Ok(profiles) = load_profiles(&self.profiles_path) {
             self.saved_profiles = profiles;
         }
         match self.engine.bootstrap_demo() {
@@ -156,13 +155,36 @@ impl ZBaseApp {
             }
             AppCommand::OpenConnectModal => {
                 self.quick_search.input.set_focused(false);
+                self.history.input.set_focused(false);
                 self.explorer_filter.set_focused(false);
                 self.drawer.clear_param_focus();
                 self.db_picker_open = false;
+                self.connect_form.testing = false;
+                self.connect_form.test_status = None;
                 self.overlay = ActiveOverlay::ConnectModal;
                 self.connect_form.focus_field(ConnectField::Host);
                 ctx.set_focus(Some(AppCommand::FocusConnectField(ConnectField::Host).to_id()));
             }
+            AppCommand::ToggleHistoryModal => self.toggle_history_modal(ctx),
+            AppCommand::FocusHistoryInput => {
+                self.history.input.set_focused(true);
+                ctx.set_focus(Some(AppCommand::FocusHistoryInput.to_id()));
+            }
+            AppCommand::HistoryPrev => {
+                self.history.selected = self.history.selected.saturating_sub(1);
+            }
+            AppCommand::HistoryNext => {
+                let cap = self.history.entries.len().min(8);
+                if cap > 0 && self.history.selected + 1 < cap {
+                    self.history.selected += 1;
+                }
+            }
+            AppCommand::HistoryConfirm => self.select_history_entry(self.history.selected),
+            AppCommand::SelectHistoryEntry(idx) => self.select_history_entry(idx),
+            AppCommand::ClearHistory => self.clear_history(),
+            AppCommand::TestConnect => self.test_connect(),
+            AppCommand::SaveConnectProfile => self.save_connect_profile(),
+            AppCommand::DeleteSavedProfile(idx) => self.delete_saved_profile(idx),
             AppCommand::ToggleConnectPasswordMask => {
                 self.connect_form.password.password = !self.connect_form.password.password;
             }
@@ -273,6 +295,7 @@ impl ZBaseApp {
             AppCommand::CloseOverlay => {
                 self.overlay = ActiveOverlay::None;
                 self.quick_search.input.set_focused(false);
+                self.history.input.set_focused(false);
                 self.connect_form.clear_all_focus();
             }
             AppCommand::ToggleTheme => {

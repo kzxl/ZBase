@@ -41,6 +41,10 @@ pub fn profiles_path() -> PathBuf {
     zbase_data_dir().join("connections.json")
 }
 
+pub fn history_path() -> PathBuf {
+    zbase_data_dir().join("history.db")
+}
+
 pub fn default_git_workspace_dir() -> PathBuf {
     zbase_data_dir().join("git-workspace")
 }

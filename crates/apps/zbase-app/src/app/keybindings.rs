@@ -16,6 +16,9 @@ pub fn map_key_to_command(
     if modifiers.ctrl && key == KeyCode::KeyP {
         return Some(AppCommand::ToggleQuickSearch);
     }
+    if modifiers.ctrl && key == KeyCode::KeyH {
+        return Some(AppCommand::ToggleHistoryModal);
+    }
     if modifiers.ctrl && key == KeyCode::KeyK {
         return Some(AppCommand::OpenConnectModal);
     }

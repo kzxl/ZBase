@@ -9,6 +9,8 @@
     )
 )]
 
+pub mod history;
 pub mod store;
 
+pub use history::{HistoryEntry, HistoryStore};
 pub use store::{CatalogIndex, SearchHit};

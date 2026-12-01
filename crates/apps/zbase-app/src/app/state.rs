@@ -1,5 +1,5 @@
 use super::command::{ConnectField, DrawerKind};
-use zbase_catalog::SearchHit;
+use zbase_catalog::{HistoryEntry, SearchHit};
 use zbase_core::{
     AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, ResultSet,
     RuntimeSecret,
@@ -56,6 +56,7 @@ impl RightDrawer {
 pub enum ActiveOverlay {
     None,
     QuickSearch,
+    HistoryModal,
     ConnectModal,
 }
 
@@ -83,6 +84,7 @@ pub struct QueryTabState {
     pub sort_col: Option<(usize, SortDirection)>,
     pub sorted_indices: Option<Vec<usize>>,
     pub selected_row: Option<usize>,
+    pub last_executed_sql: String,
 }
 
 impl QueryTabState {
@@ -101,6 +103,7 @@ impl QueryTabState {
             sort_col: None,
             sorted_indices: None,
             selected_row: None,
+            last_executed_sql: String::new(),
         }
     }
 
@@ -154,6 +157,13 @@ pub struct QuickSearchState {
     pub selected: usize,
 }
 
+#[derive(Default)]
+pub struct HistoryModalState {
+    pub input: TextInputState,
+    pub entries: Vec<HistoryEntry>,
+    pub selected: usize,
+}
+
 pub fn compute_result_visible_rows(window_h: f32, editor_rows: usize) -> usize {
     let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 28.0 + 34.0 + 48.0;
     let editor_h = (editor_rows as f32) * 18.0 + 18.0;
@@ -175,6 +185,8 @@ pub struct ConnectFormState {
     pub read_only: bool,
     pub env: EnvTier,
     pub focused_field: ConnectField,
+    pub testing: bool,
+    pub test_status: Option<(bool, String)>,
 }
 
 impl Default for ConnectFormState {
@@ -192,6 +204,8 @@ impl Default for ConnectFormState {
             read_only: false,
             env: EnvTier::Dev,
             focused_field: ConnectField::Host,
+            testing: false,
+            test_status: None,
         };
         form.focus_field(ConnectField::Host);
         form
@@ -291,6 +305,8 @@ impl ConnectFormState {
             }
         }
         self.password = input_with("", true);
+        self.testing = false;
+        self.test_status = None;
         self.focus_field(ConnectField::Host);
     }
 

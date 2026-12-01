@@ -69,6 +69,11 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             AppCommand::ToggleQuickSearch.to_id(),
             t,
         ))
+        .child(z_button_secondary(
+            s.history,
+            AppCommand::ToggleHistoryModal.to_id(),
+            t,
+        ))
         .child(spacer())
         .child(z_toggle_button(
             s.sp_inspector,

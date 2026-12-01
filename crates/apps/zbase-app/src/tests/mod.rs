@@ -91,6 +91,18 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SelectResultRow(12),
         AppCommand::CopySchemaColumns,
         AppCommand::GenerateSelectFromSchema,
+        AppCommand::ToggleHistoryModal,
+        AppCommand::FocusHistoryInput,
+        AppCommand::HistoryPrev,
+        AppCommand::HistoryNext,
+        AppCommand::HistoryConfirm,
+        AppCommand::ClearHistory,
+        AppCommand::TestConnect,
+        AppCommand::SaveConnectProfile,
+        AppCommand::SelectHistoryEntry(0),
+        AppCommand::SelectHistoryEntry(7),
+        AppCommand::DeleteSavedProfile(0),
+        AppCommand::DeleteSavedProfile(5),
     ];
 
     for cmd in all {

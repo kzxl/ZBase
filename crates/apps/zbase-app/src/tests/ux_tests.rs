@@ -1,9 +1,10 @@
 use crate::app::command::{AppCommand, DrawerKind};
-use crate::app::state::RightDrawer;
+use crate::app::state::{ActiveOverlay, RightDrawer};
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
+use zbase_core::DbKind;
 use zero_ui::{SortDirection, StatusTone, UiContext, ZTheme};
 
 #[test]
@@ -142,4 +143,72 @@ fn schema_inspector_loads_columns_copies_list_and_generates_select() {
     assert_eq!(app.tabs.len(), 3);
     assert_eq!(app.tabs[2].title, "StockLedger.sql");
     assert!(app.tabs[2].editor.value.contains("\"Sku\""));
+}
+
+#[test]
+fn query_history_records_queries_filters_opens_tab_and_clears() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.tabs[0].editor.value = "SELECT 42 AS MagicNumber;".into();
+    app.dispatch(AppCommand::RunQuery, &mut ctx);
+
+    app.dispatch(AppCommand::ToggleHistoryModal, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::HistoryModal);
+    assert!(app.history.entries.len() >= 2);
+
+    app.history.input.value = "MagicNumber".into();
+    app.refresh_history();
+    assert_eq!(app.history.entries.len(), 1);
+    assert!(app.history.entries[0].sql.contains("MagicNumber"));
+
+    app.dispatch(AppCommand::HistoryNext, &mut ctx);
+    app.dispatch(AppCommand::HistoryPrev, &mut ctx);
+    app.dispatch(AppCommand::HistoryConfirm, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::None);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.tabs[1].title, "History.sql");
+    assert!(app.tabs[1].editor.value.contains("MagicNumber"));
+
+    app.dispatch(AppCommand::ToggleHistoryModal, &mut ctx);
+    app.dispatch(AppCommand::ClearHistory, &mut ctx);
+    assert!(app.history.entries.is_empty());
+}
+
+#[test]
+fn profile_management_saves_tests_and_deletes_saved_profiles() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_prof_{nanos}"));
+
+    let mut app = ZBaseApp::new();
+    app.profiles_path = temp_root.join("connections.json");
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    app.dispatch(AppCommand::SelectConnectKind(DbKind::Sqlite), &mut ctx);
+    app.connect_form.host.value = ":memory:".into();
+
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+    assert_eq!(app.saved_profiles.len(), 1);
+    assert!(app.profiles_path.exists());
+
+    app.dispatch(AppCommand::TestConnect, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::ConnectModal);
+    let (ok, msg) = app
+        .connect_form
+        .test_status
+        .as_ref()
+        .expect("inline test status");
+    assert!(*ok);
+    assert!(msg.contains("Connection OK"));
+
+    app.dispatch(AppCommand::DeleteSavedProfile(0), &mut ctx);
+    assert!(app.saved_profiles.is_empty());
+
+    let _ = fs::remove_dir_all(&temp_root);
 }

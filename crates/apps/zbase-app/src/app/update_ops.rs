@@ -4,7 +4,6 @@ use super::state::{
 };
 use super::ZBaseApp;
 use crate::engine::worker::WorkerResponse;
-use crate::platform::config::profiles_path;
 use std::path::Path;
 use zbase_core::{
     export_csv_file, export_json_file, save_profiles, ConnectionProfile, DbError, DbKind,
@@ -35,13 +34,13 @@ impl ZBaseApp {
         });
     }
 
-    fn upsert_saved_profile(&mut self, profile: ConnectionProfile) {
+    pub(crate) fn upsert_saved_profile(&mut self, profile: ConnectionProfile) {
         if let Some(existing) = self.saved_profiles.iter_mut().find(|p| p.id == profile.id) {
             *existing = profile;
         } else {
             self.saved_profiles.push(profile);
         }
-        let _ = save_profiles(&profiles_path(), &self.saved_profiles);
+        let _ = save_profiles(&self.profiles_path, &self.saved_profiles);
     }
 
     pub fn trigger_run_query(&mut self) {
@@ -56,6 +55,7 @@ impl ZBaseApp {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(&tab.editor.value)
                 .to_string();
+            tab.last_executed_sql = sql.clone();
             tab.exec_state = QueryExecState::Executing;
             self.engine.dispatch_execute(tab_idx, sql);
         } else {
@@ -73,6 +73,8 @@ impl ZBaseApp {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&tab.editor.value)
             .to_string();
+        tab.last_executed_sql = sql.clone();
+        let db_name = self.active_db.clone();
         match self.engine.execute_sql_sync(&sql) {
             Ok(out) => {
                 let rows = out.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
@@ -84,6 +86,7 @@ impl ZBaseApp {
                 };
                 tab.exec_state = QueryExecState::Ready(out);
                 tab.reset_result_view_state();
+                self.engine.record_history(&db_name, &sql, elapsed, rows, None);
                 self.notice = Some(NoticeBanner {
                     message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
                     tone: StatusTone::Success,
@@ -92,6 +95,7 @@ impl ZBaseApp {
             Err(err) => {
                 let msg = err.to_string();
                 tab.exec_state = QueryExecState::Error(msg.clone());
+                self.engine.record_history(&db_name, &sql, 0, 0, Some(&msg));
                 self.notice = Some(NoticeBanner {
                     message: msg,
                     tone: StatusTone::Danger,
@@ -185,7 +189,9 @@ impl ZBaseApp {
                 } => {
                     let rows = output.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
                     let elapsed = output.elapsed_ms;
+                    let mut ran_sql = String::new();
                     if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        ran_sql = tab.last_executed_sql.clone();
                         tab.result_view = if output.result_sets.is_empty() {
                             ResultTabView::Messages
                         } else {
@@ -194,15 +200,21 @@ impl ZBaseApp {
                         tab.exec_state = QueryExecState::Ready(output);
                         tab.reset_result_view_state();
                     }
+                    self.engine
+                        .record_history(&self.active_db, &ran_sql, elapsed, rows, None);
                     self.notice = Some(NoticeBanner {
                         message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
                         tone: StatusTone::Success,
                     });
                 }
                 WorkerResponse::QueryFailed { tab_idx, error, .. } => {
+                    let mut ran_sql = String::new();
                     if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        ran_sql = tab.last_executed_sql.clone();
                         tab.exec_state = QueryExecState::Error(error.clone());
                     }
+                    self.engine
+                        .record_history(&self.active_db, &ran_sql, 0, 0, Some(&error));
                     self.notice = Some(NoticeBanner {
                         message: error,
                         tone: StatusTone::Danger,
@@ -216,6 +228,10 @@ impl ZBaseApp {
                 WorkerResponse::TableSchemaFailed { error, .. } => {
                     self.drawer.table_schema_loading = false;
                     self.drawer.table_schema_error = Some(error);
+                }
+                WorkerResponse::TestConnectionResult { ok, message, .. } => {
+                    self.connect_form.testing = false;
+                    self.connect_form.test_status = Some((ok, message));
                 }
             }
         }
