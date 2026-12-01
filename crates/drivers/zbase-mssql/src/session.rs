@@ -1,15 +1,13 @@
-use crate::decode::{map_tib_err, rows_to_result_set};
+use crate::decode::{map_ms_err, rows_to_result_set};
 use crate::metadata::{
     SYS_DEPENDENCIES_SQL, SYS_PARAMETERS_SQL, SYS_PROGRAMMABLES_SQL, SYS_TABLES_SQL,
 };
 use crate::sp_runner::to_create_or_alter;
 use futures_util::stream::TryStreamExt;
+use mssql_rs::{AuthMethod, Client, Column, Config, QueryItem, Row};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
-use tiberius::{AuthMethod, Client, Config, QueryItem, Row, SqlBrowser};
-use tokio::net::TcpStream;
-use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 use zbase_core::{
     AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession, EnvGuard,
     MessageSeverity, ObjectDependency, ParameterDef, ParameterDirection, ProgrammableExt,
@@ -17,8 +15,8 @@ use zbase_core::{
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
-/// Builds a `tiberius::Config` from a `ConnectionProfile` and ephemeral `RuntimeSecret`.
-pub fn build_tiberius_config(
+/// Builds a Microsoft `mssql_rs::Config` from `ConnectionProfile` and ephemeral `RuntimeSecret`.
+pub fn build_mssql_config(
     profile: &ConnectionProfile,
     secret: &RuntimeSecret,
 ) -> Result<Config, DbError> {
@@ -55,16 +53,7 @@ pub fn build_tiberius_config(
             config.authentication(AuthMethod::sql_server(username, pass));
         }
         AuthMode::WindowsIntegrated => {
-            #[cfg(windows)]
-            {
-                config.authentication(AuthMethod::Integrated);
-            }
-            #[cfg(not(windows))]
-            {
-                return Err(DbError::Unsupported(
-                    "Windows Integrated Auth is only enabled on Windows targets".into(),
-                ));
-            }
+            config.authentication(AuthMethod::integrated());
         }
         AuthMode::None => {
             return Err(DbError::InvalidArgument(
@@ -79,38 +68,20 @@ pub fn build_tiberius_config(
 pub struct MssqlSession {
     profile: ConnectionProfile,
     rt: tokio::runtime::Runtime,
-    client: Mutex<Client<Compat<TcpStream>>>,
+    client: Mutex<Client>,
 }
 
 impl MssqlSession {
     pub fn connect(profile: &ConnectionProfile, secret: &RuntimeSecret) -> Result<Self, DbError> {
-        let config = build_tiberius_config(profile, secret)?;
+        let config = build_mssql_config(profile, secret)?;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| DbError::Connection(e.to_string()))?;
 
-        let has_instance = profile
-            .instance_name
-            .as_ref()
-            .is_some_and(|s| !s.trim().is_empty());
-
-        let client = rt.block_on(async move {
-            let tcp = if has_instance {
-                TcpStream::connect_named(&config)
-                    .await
-                    .map_err(|e| DbError::Connection(e.to_string()))?
-            } else {
-                TcpStream::connect(config.get_addr())
-                    .await
-                    .map_err(|e| DbError::Connection(e.to_string()))?
-            };
-            tcp.set_nodelay(true)
-                .map_err(|e| DbError::Connection(e.to_string()))?;
-            Client::connect(config, tcp.compat_write())
-                .await
-                .map_err(|e| DbError::Connection(e.to_string()))
-        })?;
+        let client = rt
+            .block_on(async { Client::connect(&config).await })
+            .map_err(|e| DbError::Connection(e.to_string()))?;
 
         Ok(Self {
             profile: profile.clone(),
@@ -122,10 +93,10 @@ impl MssqlSession {
     fn run_raw_query(&self, sql: &str) -> Result<Vec<ResultSet>, DbError> {
         let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
         self.rt.block_on(async move {
-            let mut stream = client.simple_query(sql).await.map_err(map_tib_err)?;
-            let mut sets: Vec<(Vec<tiberius::Column>, Vec<Row>)> = Vec::new();
+            let mut stream = client.simple_query_compat(sql);
+            let mut sets: Vec<(Vec<Column>, Vec<Row>)> = Vec::new();
 
-            while let Some(item) = stream.try_next().await.map_err(map_tib_err)? {
+            while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
                 match item {
                     QueryItem::Metadata(meta) => {
                         sets.push((meta.columns().to_vec(), Vec::new()));
@@ -203,22 +174,13 @@ impl DbSession for MssqlSession {
 
         let (sql, kind) = match parent {
             Some("folder:tables") => (SYS_TABLES_SQL.to_string(), CatalogNodeKind::Table),
-            Some("folder:views") => (
-                sys_objects_by_types("'V'"),
-                CatalogNodeKind::View,
-            ),
-            Some("folder:procedures") => (
-                sys_objects_by_types("'P'"),
-                CatalogNodeKind::Procedure,
-            ),
+            Some("folder:views") => (sys_objects_by_types("'V'"), CatalogNodeKind::View),
+            Some("folder:procedures") => (sys_objects_by_types("'P'"), CatalogNodeKind::Procedure),
             Some("folder:functions") => (
                 sys_objects_by_types("'FN', 'IF', 'TF'"),
                 CatalogNodeKind::Function,
             ),
-            Some("folder:triggers") => (
-                sys_objects_by_types("'TR'"),
-                CatalogNodeKind::Trigger,
-            ),
+            Some("folder:triggers") => (sys_objects_by_types("'TR'"), CatalogNodeKind::Trigger),
             _ => return Ok(Vec::new()),
         };
 
@@ -356,7 +318,7 @@ mod tests {
     use zbase_core::EnvTier;
 
     #[test]
-    fn builds_sql_auth_config_with_trust_cert_and_instance() {
+    fn builds_sql_auth_config_with_port_and_named_instance() {
         let mut profile = ConnectionProfile::mssql(
             "ERP",
             "10.0.0.10",
@@ -368,10 +330,13 @@ mod tests {
             },
             true,
         );
-        profile.instance_name = Some("SQLEXPRESS".into());
         let secret = RuntimeSecret::with_password("P@ssw0rd!");
-        let cfg = build_tiberius_config(&profile, &secret).expect("build config");
-        assert_eq!(cfg.get_addr(), "10.0.0.10:1433");
+        let cfg = build_mssql_config(&profile, &secret).expect("build config");
+        assert_eq!(cfg.datasource_string(), "tcp:10.0.0.10,1433");
+
+        profile.instance_name = Some("SQLEXPRESS".into());
+        let cfg_inst = build_mssql_config(&profile, &secret).expect("build named config");
+        assert_eq!(cfg_inst.datasource_string(), "tcp:10.0.0.10\\SQLEXPRESS");
     }
 
     #[test]
@@ -387,12 +352,11 @@ mod tests {
             },
             false,
         );
-        let err = build_tiberius_config(&profile, &RuntimeSecret::empty())
+        let err = build_mssql_config(&profile, &RuntimeSecret::empty())
             .expect_err("must require password");
         assert!(matches!(err, DbError::InvalidArgument(_)));
     }
 
-    #[cfg(windows)]
     #[test]
     fn builds_windows_integrated_config_without_password() {
         let profile = ConnectionProfile::mssql(
@@ -404,6 +368,6 @@ mod tests {
             AuthMode::WindowsIntegrated,
             true,
         );
-        assert!(build_tiberius_config(&profile, &RuntimeSecret::empty()).is_ok());
+        assert!(build_mssql_config(&profile, &RuntimeSecret::empty()).is_ok());
     }
 }

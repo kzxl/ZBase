@@ -43,33 +43,27 @@ pub fn view_connect_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 row()
                     .w_full()
                     .gap(8.0)
-                    .child(
-                        col().w(120.0).child(labeled_input(
-                            "Port",
-                            &form.port,
-                            "1433",
-                            ConnectField::Port,
-                            ctx,
-                        )),
-                    )
-                    .child(
-                        col().flex_1().child(labeled_input(
-                            "Database",
-                            &form.database,
-                            "master",
-                            ConnectField::Database,
-                            ctx,
-                        )),
-                    )
-                    .child(
-                        col().flex_1().child(labeled_input(
-                            "Instance (optional)",
-                            &form.instance_name,
-                            "SQLEXPRESS",
-                            ConnectField::Instance,
-                            ctx,
-                        )),
-                    ),
+                    .child(col().w(120.0).child(labeled_input(
+                        "Port",
+                        &form.port,
+                        "1433",
+                        ConnectField::Port,
+                        ctx,
+                    )))
+                    .child(col().flex_1().child(labeled_input(
+                        "Database",
+                        &form.database,
+                        "master",
+                        ConnectField::Database,
+                        ctx,
+                    )))
+                    .child(col().flex_1().child(labeled_input(
+                        "Instance (optional)",
+                        &form.instance_name,
+                        "SQLEXPRESS",
+                        ConnectField::Instance,
+                        ctx,
+                    ))),
             )
             .child(z_checkbox(
                 "Windows Integrated Auth (SSPI)",
@@ -83,24 +77,20 @@ pub fn view_connect_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 row()
                     .w_full()
                     .gap(8.0)
-                    .child(
-                        col().flex_1().child(labeled_input(
-                            "Username",
-                            &form.username,
-                            "sa",
-                            ConnectField::Username,
-                            ctx,
-                        )),
-                    )
-                    .child(
-                        col().flex_1().child(labeled_input(
-                            "Password (in-memory only)",
-                            &form.password,
-                            "••••••••",
-                            ConnectField::Password,
-                            ctx,
-                        )),
-                    ),
+                    .child(col().flex_1().child(labeled_input(
+                        "Username",
+                        &form.username,
+                        "sa",
+                        ConnectField::Username,
+                        ctx,
+                    )))
+                    .child(col().flex_1().child(labeled_input(
+                        "Password (in-memory only)",
+                        &form.password,
+                        "••••••••",
+                        ConnectField::Password,
+                        ctx,
+                    ))),
             );
         }
 
@@ -123,7 +113,7 @@ pub fn view_connect_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
         );
     }
 
-    let modal = col()
+    let mut modal = col()
         .w(540.0)
         .p(16.0)
         .gap(12.0)
@@ -145,7 +135,21 @@ pub fn view_connect_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                         .color(t.text_primary),
                 )
                 .child(z_button_ghost("Esc", AppCommand::CloseOverlay.to_id(), t)),
-        )
+        );
+
+    if !app.saved_profiles.is_empty() {
+        let mut saved_row = row().w_full().gap(6.0).items_center();
+        for (idx, profile) in app.saved_profiles.iter().take(4).enumerate() {
+            saved_row = saved_row.child(z_button_secondary(
+                &profile.name,
+                AppCommand::SelectSavedProfile(idx).to_id(),
+                t,
+            ));
+        }
+        modal = modal.child(saved_row);
+    }
+
+    modal = modal
         .child(
             row()
                 .w_full()

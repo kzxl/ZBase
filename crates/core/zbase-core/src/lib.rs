@@ -12,6 +12,7 @@
 pub mod catalog;
 pub mod driver;
 pub mod error;
+pub mod export;
 pub mod value;
 
 pub use catalog::{
@@ -23,6 +24,7 @@ pub use driver::{
     ProgrammableExt, RuntimeSecret,
 };
 pub use error::DbError;
+pub use export::{export_csv, export_csv_file, export_json};
 pub use value::{
     ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,
 };

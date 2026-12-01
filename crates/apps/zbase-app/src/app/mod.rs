@@ -2,9 +2,10 @@ pub mod command;
 pub mod keybindings;
 pub mod state;
 mod update;
+mod update_ops;
 
 use crate::engine::WorkbenchEngine;
-use crate::platform::config::{AppConfig, Language};
+use crate::platform::config::{default_export_dir, default_git_workspace_dir, AppConfig, Language};
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use keybindings::map_key_to_command;
@@ -12,7 +13,9 @@ use state::{
     ActiveOverlay, ConnectFormState, ExplorerItem, NoticeBanner, QueryTabState, QuickSearchState,
     RightDrawer, SessionState,
 };
-use zbase_core::CatalogNode;
+use std::path::PathBuf;
+use zbase_core::{CatalogNode, ConnectionProfile};
+use zbase_git::DriftEntry;
 use zero_ui::{AppEvent, Element, KeyCode, UiContext, ZApplication};
 
 pub struct ZBaseApp {
@@ -31,6 +34,10 @@ pub struct ZBaseApp {
     pub sp_dry_run: bool,
     pub quick_search: QuickSearchState,
     pub connect_form: ConnectFormState,
+    pub saved_profiles: Vec<ConnectionProfile>,
+    pub git_repo_dir: PathBuf,
+    pub export_dir: PathBuf,
+    pub git_drifts: Vec<DriftEntry>,
     pub notice: Option<NoticeBanner>,
     pub engine: WorkbenchEngine,
 }
@@ -54,7 +61,7 @@ impl ZBaseApp {
             overlay: ActiveOverlay::None,
             tabs: vec![QueryTabState::new(
                 "Invoices.sql",
-                "SELECT Id, Code, Branch, Amount, Status\nFROM Invoices\nORDER BY Id;",
+                "SELECT Id, Code, Branch, Amount, Status\nFROM Invoices\nORDER BY Id;\nSELECT COUNT(*) AS TotalInvoices, SUM(Amount) AS TotalAmount FROM Invoices;",
             )],
             active_tab: 0,
             explorer: Vec::new(),
@@ -63,6 +70,10 @@ impl ZBaseApp {
             sp_dry_run: true,
             quick_search: QuickSearchState::default(),
             connect_form: ConnectFormState::default(),
+            saved_profiles: Vec::new(),
+            git_repo_dir: default_git_workspace_dir(),
+            export_dir: default_export_dir(),
+            git_drifts: Vec::new(),
             notice: None,
             engine: WorkbenchEngine::default(),
         }
@@ -75,8 +86,7 @@ impl ZBaseApp {
     pub fn active_row_count(&self) -> usize {
         self.tabs
             .get(self.active_tab)
-            .and_then(|t| t.output())
-            .and_then(|o| o.result_sets.first())
+            .and_then(|t| t.active_result_set())
             .map(|r| r.row_count())
             .unwrap_or(0)
     }
@@ -163,8 +173,7 @@ impl ZApplication for ZBaseApp {
             AppEvent::MouseWheel { delta_y, .. } => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let max_scroll = tab
-                        .output()
-                        .and_then(|o| o.result_sets.first())
+                        .active_result_set()
                         .map(|r| r.row_count().saturating_sub(12))
                         .unwrap_or(0);
                     if delta_y < 0.0 {

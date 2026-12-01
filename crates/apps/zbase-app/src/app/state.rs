@@ -1,7 +1,8 @@
 use super::command::{ConnectField, DrawerKind};
 use zbase_catalog::SearchHit;
 use zbase_core::{
-    AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, RuntimeSecret,
+    AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, ResultSet,
+    RuntimeSecret,
 };
 use zero_ui::{StatusTone, TextAreaState, TextInputState};
 
@@ -55,6 +56,12 @@ pub enum ActiveOverlay {
     ConnectModal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultTabView {
+    ResultSet(usize),
+    Messages,
+}
+
 /// 4-State algebraic query execution lifecycle (`R_UX_MATRIX` / `A3`).
 #[derive(Debug, Clone)]
 pub enum QueryExecState {
@@ -68,6 +75,7 @@ pub struct QueryTabState {
     pub title: String,
     pub editor: TextAreaState,
     pub exec_state: QueryExecState,
+    pub result_view: ResultTabView,
     pub scroll_row: usize,
 }
 
@@ -82,6 +90,7 @@ impl QueryTabState {
             title: title.into(),
             editor,
             exec_state: QueryExecState::Idle,
+            result_view: ResultTabView::ResultSet(0),
             scroll_row: 0,
         }
     }
@@ -90,6 +99,14 @@ impl QueryTabState {
         match &self.exec_state {
             QueryExecState::Ready(out) => Some(out),
             _ => None,
+        }
+    }
+
+    pub fn active_result_set(&self) -> Option<&ResultSet> {
+        let out = self.output()?;
+        match self.result_view {
+            ResultTabView::ResultSet(idx) => out.result_sets.get(idx).or_else(|| out.result_sets.first()),
+            ResultTabView::Messages => None,
         }
     }
 }
@@ -174,6 +191,36 @@ impl ConnectFormState {
             ConnectField::Instance => &mut self.instance_name,
         };
         (state, f)
+    }
+
+    pub fn apply_profile(&mut self, profile: &ConnectionProfile) {
+        self.db_kind = profile.kind;
+        self.host = input_with(&profile.host, false);
+        let port_str = if profile.port == 0 {
+            "1433".to_string()
+        } else {
+            profile.port.to_string()
+        };
+        self.port = input_with(&port_str, false);
+        self.database = input_with(&profile.database, false);
+        self.instance_name = input_with(profile.instance_name.as_deref().unwrap_or(""), false);
+        self.trust_cert = profile.trust_cert;
+        self.read_only = profile.read_only;
+        self.env = profile.env;
+        match &profile.auth {
+            AuthMode::WindowsIntegrated => {
+                self.windows_auth = true;
+            }
+            AuthMode::SqlPassword { username } => {
+                self.windows_auth = false;
+                self.username = input_with(username, false);
+            }
+            AuthMode::None => {
+                self.windows_auth = false;
+            }
+        }
+        self.password = input_with("", true);
+        self.focus_field(ConnectField::Host);
     }
 
     pub fn build_profile_and_secret(&self) -> (ConnectionProfile, RuntimeSecret) {

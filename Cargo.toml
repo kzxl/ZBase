@@ -48,11 +48,10 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 similar = "2"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = "0.3"
 chrono = "0.4"
 rust_decimal = "1"
-tiberius = { version = "0.13", default-features = false, features = ["tds80", "rustls", "chrono", "rust_decimal", "sql-browser-tokio"] }
+mssql-rs = "0.5"
 
 [profile.dev]
 debug = "line-tables-only"

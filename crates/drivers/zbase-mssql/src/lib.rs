@@ -14,7 +14,7 @@ pub mod metadata;
 pub mod session;
 pub mod sp_runner;
 
-pub use session::{build_tiberius_config, MssqlSession};
+pub use session::{build_mssql_config, MssqlSession};
 pub use sp_runner::{build_exec_script, to_create_or_alter, ParamValue};
 use zbase_core::{ConnectionProfile, DbDriver, DbError, DbKind, DbSession, RuntimeSecret};
 

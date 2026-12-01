@@ -46,7 +46,7 @@ Layer 0 (Pure Core)    :            zbase-core  <---  zbase-dialect
 
 Instead of flattening all databases to a lowest-common-denominator interface, `zbase-core` defines:
 
-- **Mandatory Core (`DbDriver`, `DbSession`)**: Connection metadata, batch query execution returning columnar `ResultSet` + ordered `QueryMessage`s, hierarchical `CatalogNode` browsing, and `EnvGuard` safety checks.
+- **Mandatory Core (`DbDriver`, `DbSession`)**: Connection metadata, batch query execution returning columnar `ResultSet` + ordered `QueryMessage`s, hierarchical `CatalogNode` browsing, and `EnvGuard` safety checks. `zbase-mssql` uses Microsoft's official `mssql-rs` / `mssql-tds` transport (supporting SQL Auth, Windows SSPI/GSSAPI, TLS/Schannel, and SQL Browser).
 - **Optional Capability Extensions (`ProgrammableExt`)**: Exposes `ProgrammableObject` definitions (`Procedure`, `View`, `Function`, `Trigger`), `ParameterDef` metadata (`IN`/`OUT`/`INOUT`), `ObjectDependency` edges (`Uses` / `Used By`), and idempotent `CREATE OR ALTER` script synthesis.
 
 ---

@@ -1,132 +1,163 @@
-use tiberius::{Column, ColumnData, ColumnType as TibColType, Row};
+use mssql_rs::{Column, ColumnType as MsColType, ColumnValues, Row};
 use zbase_core::{ColumnData as CoreColData, ColumnSchema, ColumnType, DbError, ResultSet};
 
-/// Converts a TDS metadata column list + buffered rows into columnar `zbase_core::ResultSet`.
-pub fn rows_to_result_set(tib_cols: &[Column], rows: &[Row]) -> Result<ResultSet, DbError> {
-    let mut columns = Vec::with_capacity(tib_cols.len());
-    let mut data = Vec::with_capacity(tib_cols.len());
+/// Converts `mssql-rs` metadata + buffered rows into columnar `zbase_core::ResultSet`.
+pub fn rows_to_result_set(ms_cols: &[Column], rows: &[Row]) -> Result<ResultSet, DbError> {
+    let mut columns = Vec::with_capacity(ms_cols.len());
+    let mut data = Vec::with_capacity(ms_cols.len());
 
-    for (col_idx, col) in tib_cols.iter().enumerate() {
+    for (col_idx, col) in ms_cols.iter().enumerate() {
         let core_type = map_column_type(col.column_type());
         columns.push(ColumnSchema {
             name: col.name().to_string(),
             col_type: core_type,
         });
-        data.push(pack_column(rows, col_idx, core_type)?);
+        data.push(pack_column(rows, col_idx, core_type));
     }
 
     Ok(ResultSet { columns, data })
 }
 
-fn map_column_type(ct: TibColType) -> ColumnType {
+fn map_column_type(ct: MsColType) -> ColumnType {
     match ct {
-        TibColType::Bit | TibColType::Bitn => ColumnType::Bool,
-        TibColType::Int1 | TibColType::Int2 | TibColType::Int4 | TibColType::Int8 | TibColType::Intn => {
-            ColumnType::Int64
-        }
-        TibColType::Float4 | TibColType::Float8 | TibColType::Floatn => ColumnType::Float64,
-        TibColType::BigVarBin | TibColType::BigBinary | TibColType::Image => ColumnType::Bytes,
-        TibColType::Null => ColumnType::Null,
+        MsColType::Bit => ColumnType::Bool,
+        MsColType::Int1 | MsColType::Int2 | MsColType::Int4 | MsColType::Int8 => ColumnType::Int64,
+        MsColType::Float4 | MsColType::Float8 => ColumnType::Float64,
+        MsColType::Binary
+        | MsColType::VarBinary
+        | MsColType::Image
+        | MsColType::BigVarBin
+        | MsColType::Geography
+        | MsColType::Geometry
+        | MsColType::Udt => ColumnType::Bytes,
+        MsColType::Null => ColumnType::Null,
         _ => ColumnType::Text,
     }
 }
 
-fn pack_column(rows: &[Row], col_idx: usize, core_type: ColumnType) -> Result<CoreColData, DbError> {
+fn pack_column(rows: &[Row], col_idx: usize, core_type: ColumnType) -> CoreColData {
     match core_type {
-        ColumnType::Bool => {
-            let mut vec = Vec::with_capacity(rows.len());
-            for row in rows {
-                let val = match row.get_column_data(col_idx).map_err(map_tib_err)? {
-                    ColumnData::Bit(b) => *b,
+        ColumnType::Bool => CoreColData::Bool(
+            rows.iter()
+                .map(|r| match r.raw_value(col_idx) {
+                    Some(ColumnValues::Bit(b)) => Some(*b),
                     _ => None,
-                };
-                vec.push(val);
-            }
-            Ok(CoreColData::Bool(vec))
-        }
-        ColumnType::Int64 => {
-            let mut vec = Vec::with_capacity(rows.len());
-            for row in rows {
-                let val = match row.get_column_data(col_idx).map_err(map_tib_err)? {
-                    ColumnData::U8(v) => v.map(i64::from),
-                    ColumnData::I16(v) => v.map(i64::from),
-                    ColumnData::I32(v) => v.map(i64::from),
-                    ColumnData::I64(v) => *v,
+                })
+                .collect(),
+        ),
+        ColumnType::Int64 => CoreColData::Int64(
+            rows.iter()
+                .map(|r| match r.raw_value(col_idx) {
+                    Some(ColumnValues::TinyInt(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::SmallInt(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::Int(v)) => Some(i64::from(*v)),
+                    Some(ColumnValues::BigInt(v)) => Some(*v),
                     _ => None,
-                };
-                vec.push(val);
-            }
-            Ok(CoreColData::Int64(vec))
-        }
-        ColumnType::Float64 => {
-            let mut vec = Vec::with_capacity(rows.len());
-            for row in rows {
-                let val = match row.get_column_data(col_idx).map_err(map_tib_err)? {
-                    ColumnData::F32(v) => v.map(f64::from),
-                    ColumnData::F64(v) => *v,
+                })
+                .collect(),
+        ),
+        ColumnType::Float64 => CoreColData::Float64(
+            rows.iter()
+                .map(|r| match r.raw_value(col_idx) {
+                    Some(ColumnValues::Real(v)) => Some(f64::from(*v)),
+                    Some(ColumnValues::Float(v)) => Some(*v),
                     _ => None,
-                };
-                vec.push(val);
-            }
-            Ok(CoreColData::Float64(vec))
-        }
-        ColumnType::Bytes => {
-            let mut vec = Vec::with_capacity(rows.len());
-            for row in rows {
-                let val = match row.get_column_data(col_idx).map_err(map_tib_err)? {
-                    ColumnData::Binary(b) => b.as_ref().map(|bytes| bytes.to_vec()),
+                })
+                .collect(),
+        ),
+        ColumnType::Bytes => CoreColData::Bytes(
+            rows.iter()
+                .map(|r| match r.raw_value(col_idx) {
+                    Some(ColumnValues::Bytes(b)) => Some(b.clone()),
                     _ => None,
-                };
-                vec.push(val);
-            }
-            Ok(CoreColData::Bytes(vec))
-        }
-        ColumnType::Text | ColumnType::Null => {
-            let mut vec = Vec::with_capacity(rows.len());
-            for row in rows {
-                vec.push(format_text_cell(row, col_idx)?);
-            }
-            Ok(CoreColData::Text(vec))
-        }
+                })
+                .collect(),
+        ),
+        ColumnType::Text | ColumnType::Null => CoreColData::Text(
+            rows.iter()
+                .map(|r| format_row_cell(r, col_idx))
+                .collect(),
+        ),
     }
 }
 
-fn format_text_cell(row: &Row, col_idx: usize) -> Result<Option<String>, DbError> {
-    let data = row.get_column_data(col_idx).map_err(map_tib_err)?;
-    let text = match data {
-        ColumnData::U8(v) => v.map(|n| n.to_string()),
-        ColumnData::I16(v) => v.map(|n| n.to_string()),
-        ColumnData::I32(v) => v.map(|n| n.to_string()),
-        ColumnData::I64(v) => v.map(|n| n.to_string()),
-        ColumnData::F32(v) => v.map(|f| f.to_string()),
-        ColumnData::F64(v) => v.map(|f| f.to_string()),
-        ColumnData::Bit(v) => v.map(|b| b.to_string()),
-        ColumnData::String(s) => s.as_ref().map(|cow| cow.to_string()),
-        ColumnData::Guid(g) => g.map(|u| u.to_string()),
-        ColumnData::Binary(b) => b.as_ref().map(|bytes| format!("<{} bytes>", bytes.len())),
-        ColumnData::Numeric(n) => n.map(|num| num.to_string()),
-        ColumnData::Xml(x) => x.as_ref().map(|xml| xml.as_ref().to_string()),
-        ColumnData::DateTime(_) | ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => row
-            .try_get::<chrono::NaiveDateTime, _>(col_idx)
-            .map_err(map_tib_err)?
-            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S%.3f").to_string()),
-        ColumnData::Date(_) => row
+fn format_row_cell(row: &Row, col_idx: usize) -> Option<String> {
+    let val = row.raw_value(col_idx)?;
+    match val {
+        ColumnValues::Null => None,
+        ColumnValues::Decimal(_)
+        | ColumnValues::Numeric(_)
+        | ColumnValues::Money(_)
+        | ColumnValues::SmallMoney(_) => row
+            .try_get::<rust_decimal::Decimal, _>(col_idx)
+            .ok()
+            .flatten()
+            .map(|d| d.to_string()),
+        ColumnValues::Date(_) => row
             .try_get::<chrono::NaiveDate, _>(col_idx)
-            .map_err(map_tib_err)?
+            .ok()
+            .flatten()
             .map(|d| d.format("%Y-%m-%d").to_string()),
-        ColumnData::Time(_) => row
+        ColumnValues::Time(_) => row
             .try_get::<chrono::NaiveTime, _>(col_idx)
-            .map_err(map_tib_err)?
+            .ok()
+            .flatten()
             .map(|t| t.format("%H:%M:%S%.3f").to_string()),
-        ColumnData::DateTimeOffset(_) => row
+        ColumnValues::DateTime(_)
+        | ColumnValues::DateTime2(_)
+        | ColumnValues::SmallDateTime(_) => row
+            .try_get::<chrono::NaiveDateTime, _>(col_idx)
+            .ok()
+            .flatten()
+            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S%.3f").to_string()),
+        ColumnValues::DateTimeOffset(_) => row
             .try_get::<chrono::DateTime<chrono::FixedOffset>, _>(col_idx)
-            .map_err(map_tib_err)?
+            .ok()
+            .flatten()
             .map(|dto| dto.to_rfc3339()),
-    };
-    Ok(text)
+        other => format_column_value(other),
+    }
 }
 
-pub(crate) fn map_tib_err(err: tiberius::error::Error) -> DbError {
+/// Formats standalone `mssql_rs::ColumnValues` variants into display strings (`None` for SQL `NULL`).
+pub fn format_column_value(val: &ColumnValues) -> Option<String> {
+    match val {
+        ColumnValues::Null => None,
+        ColumnValues::TinyInt(v) => Some(v.to_string()),
+        ColumnValues::SmallInt(v) => Some(v.to_string()),
+        ColumnValues::Int(v) => Some(v.to_string()),
+        ColumnValues::BigInt(v) => Some(v.to_string()),
+        ColumnValues::Real(v) => Some(v.to_string()),
+        ColumnValues::Float(v) => Some(v.to_string()),
+        ColumnValues::Bit(b) => Some(b.to_string()),
+        ColumnValues::String(s) => Some(s.to_utf8_string()),
+        ColumnValues::Xml(x) => Some(x.as_string()),
+        ColumnValues::Json(j) => Some(j.as_string()),
+        ColumnValues::Uuid(u) => Some(u.to_string()),
+        ColumnValues::Bytes(b) => Some(format!("<{} bytes>", b.len())),
+        ColumnValues::Vector(v) => Some(format!("<vector:{:?}>", v.base_type)),
+        ColumnValues::Decimal(d) | ColumnValues::Numeric(d) => Some(format!(
+            "{}{}e-{}",
+            if d.is_positive { "" } else { "-" },
+            d.magnitude(),
+            d.scale
+        )),
+        ColumnValues::SmallMoney(m) => Some(rust_decimal::Decimal::new(m.int_val as i64, 4).to_string()),
+        ColumnValues::Money(m) => {
+            let low = u32::from_ne_bytes(m.lsb_part.to_ne_bytes());
+            let raw = (i64::from(m.msb_part) << 32) | i64::from(low);
+            Some(rust_decimal::Decimal::new(raw, 4).to_string())
+        }
+        ColumnValues::Date(_)
+        | ColumnValues::Time(_)
+        | ColumnValues::DateTime(_)
+        | ColumnValues::DateTime2(_)
+        | ColumnValues::SmallDateTime(_)
+        | ColumnValues::DateTimeOffset(_) => Some("<datetime>".to_string()),
+    }
+}
+
+pub(crate) fn map_ms_err(err: mssql_rs::Error) -> DbError {
     DbError::Query(err.to_string())
 }
 
@@ -135,31 +166,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn converts_tiberius_rows_to_columnar_result_set() {
-        let row1 = Row::builder()
-            .column("Id", TibColType::Int4, ColumnData::I32(Some(10)))
-            .column(
-                "Code",
-                TibColType::NVarchar,
-                ColumnData::String(Some("INV-10".into())),
-            )
-            .column("Active", TibColType::Bit, ColumnData::Bit(Some(true)))
-            .build();
-        let row2 = Row::builder()
-            .column("Id", TibColType::Int4, ColumnData::I32(None))
-            .column("Code", TibColType::NVarchar, ColumnData::String(None))
-            .column("Active", TibColType::Bit, ColumnData::Bit(Some(false)))
-            .build();
-
-        let cols = row1.columns().to_vec();
-        let rs = rows_to_result_set(&cols, &[row1, row2]).expect("decode rows");
-        assert_eq!(rs.column_count(), 3);
-        assert_eq!(rs.row_count(), 2);
-        assert_eq!(rs.format_cell(0, 0), "10");
-        assert_eq!(rs.format_cell(0, 1), "INV-10");
-        assert_eq!(rs.format_cell(0, 2), "true");
-        assert_eq!(rs.format_cell(1, 0), "NULL");
-        assert_eq!(rs.format_cell(1, 1), "NULL");
-        assert_eq!(rs.format_cell(1, 2), "false");
+    fn formats_mssql_column_values_and_null() {
+        assert_eq!(format_column_value(&ColumnValues::Null), None);
+        assert_eq!(format_column_value(&ColumnValues::Int(42)), Some("42".into()));
+        assert_eq!(format_column_value(&ColumnValues::Bit(true)), Some("true".into()));
+        assert_eq!(
+            format_column_value(&ColumnValues::Float(12.5)),
+            Some("12.5".into())
+        );
+        assert_eq!(
+            format_column_value(&ColumnValues::Bytes(vec![1, 2, 3])),
+            Some("<3 bytes>".into())
+        );
     }
 }

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use zbase_catalog::CatalogIndex;
 use zbase_core::{
-    AuthMode, ConnectionProfile, DbDriver, DbError, EnvTier, RuntimeSecret,
+    export_csv_file, AuthMode, ConnectionProfile, DbDriver, DbError, EnvTier, RuntimeSecret,
 };
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, object_rel_path, pull_objects_to_dir, unified_diff, DriftKind};
@@ -27,6 +27,12 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             let out = session.execute(sql)?;
             for rs in &out.result_sets {
                 print_result_set(rs);
+            }
+            if let Some(csv_path) = flag_value(&rest, "--export-csv") {
+                if let Some(first_rs) = out.result_sets.first() {
+                    let count = export_csv_file(first_rs, PathBuf::from(csv_path).as_path())?;
+                    println!("Exported {count} row(s) to {csv_path}");
+                }
             }
             for msg in &out.messages {
                 println!("[{:?}] {}", msg.severity, msg.text);
@@ -247,7 +253,7 @@ fn print_mssql_help() {
          \x20 --read-only             Block mutating statements\n\
          \n\
          Actions:\n\
-         \x20 query \"<sql>\"           Execute T-SQL batches\n\
+         \x20 query \"<sql>\" [--export-csv <path>]  Execute T-SQL batches\n\
          \x20 sp-pull --out <dir> [--alias <name>]\n\
          \x20 git-drift --repo <dir> [--alias <name>]\n\
          \x20 sp-search --query \"<term>\""

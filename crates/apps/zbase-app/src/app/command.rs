@@ -41,6 +41,11 @@ pub enum AppCommand {
     CycleConnectEnv,
     FocusConnectField(ConnectField),
     InsertSpExecToTab,
+    SelectResultSet(usize),
+    ShowMessagesTab,
+    ExportActiveCsv,
+    SelectSavedProfile(usize),
+    GitPullToWorkspace,
     CloseOverlay,
     ToggleTheme,
     ToggleLanguage,
@@ -92,12 +97,17 @@ const TAG_CONNECT_FIELD_USER: u64 = 34;
 const TAG_CONNECT_FIELD_PASS: u64 = 35;
 const TAG_CONNECT_FIELD_INST: u64 = 36;
 const TAG_INSERT_SP_EXEC: u64 = 37;
+const TAG_SHOW_MESSAGES_TAB: u64 = 38;
+const TAG_EXPORT_ACTIVE_CSV: u64 = 39;
+const TAG_GIT_PULL_WORKSPACE: u64 = 40;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
 const BASE_SELECT_NODE: u64 = 3_000;
 const BASE_TOGGLE_FOLDER: u64 = 4_000;
 const BASE_SELECT_SEARCH_HIT: u64 = 5_000;
+const BASE_SELECT_RESULT_SET: u64 = 6_000;
+const BASE_SELECT_SAVED_PROFILE: u64 = 7_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -140,11 +150,16 @@ impl AppCommand {
             Self::FocusConnectField(ConnectField::Password) => TAG_CONNECT_FIELD_PASS,
             Self::FocusConnectField(ConnectField::Instance) => TAG_CONNECT_FIELD_INST,
             Self::InsertSpExecToTab => TAG_INSERT_SP_EXEC,
+            Self::ShowMessagesTab => TAG_SHOW_MESSAGES_TAB,
+            Self::ExportActiveCsv => TAG_EXPORT_ACTIVE_CSV,
+            Self::GitPullToWorkspace => TAG_GIT_PULL_WORKSPACE,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
             Self::ToggleTreeFolder(idx) => BASE_TOGGLE_FOLDER + (idx as u64),
             Self::SelectSearchHit(idx) => BASE_SELECT_SEARCH_HIT + (idx as u64),
+            Self::SelectResultSet(idx) => BASE_SELECT_RESULT_SET + (idx as u64),
+            Self::SelectSavedProfile(idx) => BASE_SELECT_SAVED_PROFILE + (idx as u64),
         }
     }
 
@@ -187,6 +202,9 @@ impl AppCommand {
             TAG_CONNECT_FIELD_PASS => Some(Self::FocusConnectField(ConnectField::Password)),
             TAG_CONNECT_FIELD_INST => Some(Self::FocusConnectField(ConnectField::Instance)),
             TAG_INSERT_SP_EXEC => Some(Self::InsertSpExecToTab),
+            TAG_SHOW_MESSAGES_TAB => Some(Self::ShowMessagesTab),
+            TAG_EXPORT_ACTIVE_CSV => Some(Self::ExportActiveCsv),
+            TAG_GIT_PULL_WORKSPACE => Some(Self::GitPullToWorkspace),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -201,6 +219,12 @@ impl AppCommand {
             }
             x if x >= BASE_SELECT_SEARCH_HIT && x < BASE_SELECT_SEARCH_HIT + RANGE_LEN => {
                 Some(Self::SelectSearchHit((x - BASE_SELECT_SEARCH_HIT) as usize))
+            }
+            x if x >= BASE_SELECT_RESULT_SET && x < BASE_SELECT_RESULT_SET + RANGE_LEN => {
+                Some(Self::SelectResultSet((x - BASE_SELECT_RESULT_SET) as usize))
+            }
+            x if x >= BASE_SELECT_SAVED_PROFILE && x < BASE_SELECT_SAVED_PROFILE + RANGE_LEN => {
+                Some(Self::SelectSavedProfile((x - BASE_SELECT_SAVED_PROFILE) as usize))
             }
             _ => None,
         }

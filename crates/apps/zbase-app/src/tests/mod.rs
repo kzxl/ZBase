@@ -1,8 +1,10 @@
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
-use crate::app::state::{ActiveOverlay, QueryExecState, RightDrawer, SessionState};
+use crate::app::state::{ActiveOverlay, QueryExecState, ResultTabView, RightDrawer, SessionState};
 use crate::app::ZBaseApp;
-use std::time::{Duration, Instant};
-use zbase_core::DbKind;
+use std::fs;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use zbase_core::{ConnectionProfile, DbKind};
+use zbase_git::DriftKind;
 use zero_ui::{run_headless_smoke_test, UiContext, ZTheme};
 
 #[test]
@@ -41,6 +43,13 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::FocusConnectField(ConnectField::Password),
         AppCommand::FocusConnectField(ConnectField::Instance),
         AppCommand::InsertSpExecToTab,
+        AppCommand::SelectResultSet(0),
+        AppCommand::SelectResultSet(3),
+        AppCommand::ShowMessagesTab,
+        AppCommand::ExportActiveCsv,
+        AppCommand::SelectSavedProfile(0),
+        AppCommand::SelectSavedProfile(5),
+        AppCommand::GitPullToWorkspace,
         AppCommand::CloseOverlay,
         AppCommand::ToggleTheme,
         AppCommand::ToggleLanguage,
@@ -91,7 +100,14 @@ fn connect_modal_insert_sp_exec_and_async_worker_roundtrip() {
     app.engine.start_worker(None);
 
     app.dispatch(AppCommand::InsertSpExecToTab, &mut ctx);
-    assert!(app.tabs[0].editor.value.contains("EXEC @__ret = [dbo].[usp_PostInvoice]"));
+    assert!(app.tabs[0]
+        .editor
+        .value
+        .contains("EXEC @__ret = [dbo].[usp_PostInvoice]"));
+
+    app.saved_profiles.push(ConnectionProfile::sqlite_memory("SavedDemo"));
+    app.dispatch(AppCommand::SelectSavedProfile(0), &mut ctx);
+    assert_eq!(app.connect_form.db_kind, DbKind::Sqlite);
 
     app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
     assert_eq!(app.overlay, ActiveOverlay::ConnectModal);
@@ -122,6 +138,44 @@ fn connect_modal_insert_sp_exec_and_async_worker_roundtrip() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(app.active_row_count(), 1);
+}
+
+#[test]
+fn multi_result_tabs_csv_export_and_git_pull_work_end_to_end() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_app_e2e_{nanos}"));
+
+    let mut app = ZBaseApp::new();
+    app.git_repo_dir = temp_root.join("git");
+    app.export_dir = temp_root.join("exports");
+
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    assert_eq!(app.active_row_count(), 4);
+    app.dispatch(AppCommand::SelectResultSet(1), &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::ResultSet(1));
+    assert_eq!(app.active_row_count(), 1);
+
+    app.dispatch(AppCommand::ShowMessagesTab, &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::Messages);
+
+    app.dispatch(AppCommand::SelectResultSet(0), &mut ctx);
+    app.dispatch(AppCommand::ExportActiveCsv, &mut ctx);
+    let csv_file = app.export_dir.join("Invoices_sql_export.csv");
+    assert!(csv_file.exists());
+
+    app.dispatch(AppCommand::GitPullToWorkspace, &mut ctx);
+    assert!(!app.git_drifts.is_empty());
+    assert!(app
+        .git_drifts
+        .iter()
+        .all(|d| d.kind == DriftKind::InSync));
+
+    let _ = fs::remove_dir_all(&temp_root);
 }
 
 #[test]

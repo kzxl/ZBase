@@ -1,9 +1,10 @@
 use crate::app::command::AppCommand;
 use crate::app::state::RightDrawer;
 use crate::app::ZBaseApp;
+use zbase_git::DriftKind;
 use zero_ui::{
-    box_el, col, row, text, z_button_secondary, z_card, z_checkbox, z_status_pill, Element,
-    StatusTone, UiContext,
+    box_el, col, row, text, z_button_primary, z_button_secondary, z_card, z_checkbox,
+    z_status_pill, Element, StatusTone, UiContext,
 };
 
 pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -122,11 +123,58 @@ fn view_dep_graph(app: &ZBaseApp, ctx: &UiContext) -> Element {
 fn view_git_diff(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
     let diff = app.engine.sample_git_diff();
-    z_card(
+    let mut drift_card = z_card(
         Some("DB <-> Git Drift"),
-        Some("MODIFIED_ON_DB (dbo.usp_PostInvoice)"),
+        Some(&app.git_repo_dir.display().to_string()),
         t,
     )
-    .child(z_status_pill("1 Modified Object", StatusTone::Warning, t))
-    .child(text(diff).font_size(11.0).mono().color(t.text_secondary))
+    .child(z_button_primary(
+        "Pull SPs to Git",
+        AppCommand::GitPullToWorkspace.to_id(),
+        t,
+    ));
+
+    if app.git_drifts.is_empty() {
+        drift_card = drift_card.child(
+            text("No objects scanned yet.")
+                .font_size(11.5)
+                .color(t.text_muted),
+        );
+    } else {
+        for entry in app.git_drifts.iter().take(6) {
+            let tone = match entry.kind {
+                DriftKind::InSync => StatusTone::Success,
+                DriftKind::ModifiedOnDb => StatusTone::Warning,
+                DriftKind::NewOnDb => StatusTone::Info,
+                DriftKind::DeletedOnDb => StatusTone::Danger,
+            };
+            drift_card = drift_card.child(
+                row()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        text(&entry.object_key)
+                            .font_size(11.5)
+                            .mono()
+                            .truncate()
+                            .color(t.text_primary),
+                    )
+                    .child(z_status_pill(entry.kind.as_str(), tone, t)),
+            );
+        }
+    }
+
+    col()
+        .w_full()
+        .gap(8.0)
+        .child(drift_card)
+        .child(
+            z_card(Some("Sample Unified Diff"), None, t).child(
+                text(diff)
+                    .font_size(11.0)
+                    .mono()
+                    .color(t.text_secondary),
+            ),
+        )
 }

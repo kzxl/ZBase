@@ -1,12 +1,17 @@
 use super::command::{AppCommand, ConnectField};
-use super::state::{ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState, SessionState};
+use super::state::{
+    ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState,
+};
 use super::ZBaseApp;
-use crate::engine::worker::WorkerResponse;
-use zbase_core::{CatalogNodeKind, DbKind, EnvTier};
+use crate::platform::config::profiles_path;
+use zbase_core::{load_profiles, CatalogNodeKind, DbKind, EnvTier};
 use zero_ui::{scroll_offset_from_pointer, splitter_size_from_pointer, StatusTone, UiContext, ZTheme};
 
 impl ZBaseApp {
     pub fn bootstrap(&mut self, ctx: &mut UiContext) {
+        if let Ok(profiles) = load_profiles(&profiles_path()) {
+            self.saved_profiles = profiles;
+        }
         match self.engine.bootstrap_demo() {
             Ok(nodes) => {
                 self.session_state = SessionState::Ready {
@@ -15,6 +20,7 @@ impl ZBaseApp {
                 };
                 self.rebuild_explorer_nodes(&nodes);
                 self.refresh_quick_search();
+                self.refresh_git_drifts();
                 self.execute_active_tab_sync();
             }
             Err(err) => {
@@ -131,6 +137,12 @@ impl ZBaseApp {
                 self.connect_form.focus_field(field);
                 ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
             }
+            AppCommand::SelectSavedProfile(idx) => {
+                if let Some(profile) = self.saved_profiles.get(idx).cloned() {
+                    self.connect_form.apply_profile(&profile);
+                    ctx.set_focus(Some(AppCommand::FocusConnectField(ConnectField::Host).to_id()));
+                }
+            }
             AppCommand::SubmitConnect => self.submit_connect(ctx),
             AppCommand::InsertSpExecToTab => {
                 let idx = self.engine.find_sp_index(&self.selected_sp_key);
@@ -141,6 +153,20 @@ impl ZBaseApp {
                     tab.exec_state = QueryExecState::Idle;
                 }
             }
+            AppCommand::SelectResultSet(idx) => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.result_view = ResultTabView::ResultSet(idx);
+                    tab.scroll_row = 0;
+                }
+            }
+            AppCommand::ShowMessagesTab => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.result_view = ResultTabView::Messages;
+                    tab.scroll_row = 0;
+                }
+            }
+            AppCommand::ExportActiveCsv => self.export_active_csv(),
+            AppCommand::GitPullToWorkspace => self.git_pull_to_workspace(),
             AppCommand::CloseOverlay => {
                 self.overlay = ActiveOverlay::None;
                 self.quick_search.input.set_focused(false);
@@ -184,8 +210,7 @@ impl ZBaseApp {
             AppCommand::ResultScrollTrack => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let total = tab
-                        .output()
-                        .and_then(|o| o.result_sets.first())
+                        .active_result_set()
                         .map(|rs| rs.row_count())
                         .unwrap_or(0);
                     let row_h = 26.0;
@@ -200,119 +225,6 @@ impl ZBaseApp {
                 }
             }
             _ => {}
-        }
-    }
-
-    fn submit_connect(&mut self, _ctx: &mut UiContext) {
-        let (profile, secret) = self.connect_form.build_profile_and_secret();
-        let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
-        self.overlay = ActiveOverlay::None;
-        self.connect_form.clear_all_focus();
-
-        if !self.engine.has_worker() {
-            self.engine.start_worker(None);
-        }
-        self.session_state = SessionState::Connecting { label: label.clone() };
-        self.engine.dispatch_connect(profile, secret);
-        self.notice = Some(NoticeBanner {
-            message: format!("Connecting to {label}..."),
-            tone: StatusTone::Info,
-        });
-    }
-
-    pub fn trigger_run_query(&mut self) {
-        if self.engine.has_worker() {
-            let tab_idx = self.active_tab;
-            let Some(tab) = self.tabs.get_mut(tab_idx) else {
-                return;
-            };
-            let sql = tab.editor.value.clone();
-            tab.exec_state = QueryExecState::Executing;
-            self.engine.dispatch_execute(tab_idx, sql);
-        } else {
-            self.execute_active_tab_sync();
-        }
-    }
-
-    pub(crate) fn execute_active_tab_sync(&mut self) {
-        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
-            return;
-        };
-        let sql = tab.editor.value.clone();
-        match self.engine.execute_sql_sync(&sql) {
-            Ok(out) => {
-                let rows = out.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
-                let elapsed = out.elapsed_ms;
-                tab.exec_state = QueryExecState::Ready(out);
-                tab.scroll_row = 0;
-                self.notice = Some(NoticeBanner {
-                    message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
-                    tone: StatusTone::Success,
-                });
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                tab.exec_state = QueryExecState::Error(msg.clone());
-                self.notice = Some(NoticeBanner {
-                    message: msg,
-                    tone: StatusTone::Danger,
-                });
-            }
-        }
-    }
-
-    pub fn poll_worker_events(&mut self) {
-        for resp in self.engine.poll_worker() {
-            match resp {
-                WorkerResponse::Connected {
-                    label,
-                    env,
-                    nodes,
-                    objects,
-                    deps,
-                    ..
-                } => {
-                    self.session_state = SessionState::Ready {
-                        label: label.clone(),
-                        env,
-                    };
-                    self.rebuild_explorer_nodes(&nodes);
-                    self.engine.replace_catalog_objects(objects, &deps);
-                    self.refresh_quick_search();
-                    self.notice = Some(NoticeBanner {
-                        message: format!("Connected: {label}"),
-                        tone: StatusTone::Success,
-                    });
-                }
-                WorkerResponse::ConnectFailed { error, .. } => {
-                    self.session_state = SessionState::Error(error.clone());
-                    self.notice = Some(NoticeBanner {
-                        message: error,
-                        tone: StatusTone::Danger,
-                    });
-                }
-                WorkerResponse::QueryDone { tab_idx, output, .. } => {
-                    let rows = output.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
-                    let elapsed = output.elapsed_ms;
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        tab.exec_state = QueryExecState::Ready(output);
-                        tab.scroll_row = 0;
-                    }
-                    self.notice = Some(NoticeBanner {
-                        message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
-                        tone: StatusTone::Success,
-                    });
-                }
-                WorkerResponse::QueryFailed { tab_idx, error, .. } => {
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        tab.exec_state = QueryExecState::Error(error.clone());
-                    }
-                    self.notice = Some(NoticeBanner {
-                        message: error,
-                        tone: StatusTone::Danger,
-                    });
-                }
-            }
         }
     }
 

@@ -146,6 +146,10 @@ impl WorkbenchEngine {
         self.demo_sps.get(index)
     }
 
+    pub fn programmable_objects(&self) -> &[ProgrammableObject] {
+        &self.demo_sps
+    }
+
     pub fn find_sp_index(&self, key: &str) -> usize {
         self.demo_sps
             .iter()
