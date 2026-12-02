@@ -166,16 +166,16 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                         .flex_1()
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(text("Query Timeout").font_size(12.5).color(t.text_primary))
+                        .child(text(s.timeout_label).font_size(12.5).color(t.text_primary))
                         .child(
-                            text("Automatic wall-clock timeout for background queries")
+                            text(s.timeout_desc)
                                 .font_size(11.0)
                                 .color(t.text_muted),
                         ),
                 )
                 .child(z_button_secondary(
                     &if app.query_timeout_secs == 0 {
-                        "Off".to_string()
+                        s.timeout_off.to_string()
                     } else {
                         format!("{}s", app.query_timeout_secs)
                     },

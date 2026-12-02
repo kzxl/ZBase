@@ -85,7 +85,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ));
     if is_executing {
         toolbar = toolbar.child(z_button_secondary(
-            "Stop",
+            s.stop_query,
             AppCommand::CancelRunningQuery.to_id(),
             t,
         ));
@@ -112,7 +112,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_button_secondary(
-            "Snippets",
+            s.snippets,
             AppCommand::ToggleSnippetsModal.to_id(),
             t,
         ))
@@ -142,7 +142,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_toggle_button(
-            "Monitor",
+            s.dba_monitor,
             app.right_drawer.matches_kind(DrawerKind::DbaMonitor),
             AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor).to_id(),
             t,

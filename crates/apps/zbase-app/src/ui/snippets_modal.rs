@@ -11,11 +11,12 @@ pub fn view_snippets_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
     if !matches!(app.overlay, ActiveOverlay::SnippetsModal) {
         return box_el();
     }
+    let s = app.tr();
 
     let mut list_col = col().w_full().gap(4.0);
     if app.snippets_modal.entries.is_empty() {
         list_col = list_col.child(
-            text("No snippets match. Type a name and click Save Tab to create one.")
+            text(s.no_snippets)
                 .font_size(12.0)
                 .color(t.text_muted),
         );
@@ -73,7 +74,7 @@ pub fn view_snippets_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                             ),
                     )
                     .child(z_button_ghost(
-                        "Del",
+                        s.delete,
                         AppCommand::DeleteSnippet(idx).to_id(),
                         t,
                     )),
@@ -97,7 +98,7 @@ pub fn view_snippets_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .justify_between()
                 .items_center()
                 .child(
-                    text("SQL Snippets (Ctrl+Shift+S)")
+                    text(s.snippets_title)
                         .font_size(13.5)
                         .bold()
                         .color(t.text_primary),
@@ -106,7 +107,7 @@ pub fn view_snippets_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     row()
                         .gap(6.0)
                         .child(z_button_primary(
-                            "Save Tab",
+                            s.save_tab,
                             AppCommand::SaveCurrentTabAsSnippet.to_id(),
                             t,
                         ))
@@ -115,7 +116,7 @@ pub fn view_snippets_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
         )
         .child(z_text_input_state(
             &app.snippets_modal.input,
-            "Filter snippets or enter name before Save Tab...",
+            s.filter_snippets,
             AppCommand::FocusSnippetFilter.to_id(),
             t,
         ))

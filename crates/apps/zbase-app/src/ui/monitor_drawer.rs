@@ -7,52 +7,53 @@ use zero_ui::{
 
 pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
+    let s = app.tr();
     if app.drawer.dba_monitor_loading {
-        return z_card(Some("DBA Monitor"), Some("Collecting session & storage metrics..."), t)
+        return z_card(Some(s.dba_monitor), Some(s.monitor_loading), t)
             .child(z_skeleton_rows(6, t));
     }
     if let Some(ref err) = app.drawer.dba_monitor_error {
         return z_error_state(
-            "DBA Monitor Error",
+            s.dba_monitor,
             err,
-            Some(("Retry", AppCommand::RefreshDbaMonitor.to_id())),
+            Some((s.monitor_refresh, AppCommand::RefreshDbaMonitor.to_id())),
             t,
         );
     }
 
     let Some(ref snap) = app.drawer.dba_monitor else {
-        return z_card(Some("DBA Monitor"), Some("Active sessions & table storage"), t).child(
-            z_button_primary("Refresh", AppCommand::RefreshDbaMonitor.to_id(), t),
+        return z_card(Some(s.dba_monitor), Some(s.monitor_sessions), t).child(
+            z_button_primary(s.monitor_refresh, AppCommand::RefreshDbaMonitor.to_id(), t),
         );
     };
 
     let mut sessions_card = z_card(
-        Some("Active / Blocking Sessions"),
+        Some(s.monitor_sessions),
         Some(&snap.engine),
         t,
     )
     .child(z_button_primary(
-        "Refresh Snapshot",
+        s.monitor_refresh,
         AppCommand::RefreshDbaMonitor.to_id(),
         t,
     ));
 
     if snap.active_sessions.is_empty() {
         sessions_card = sessions_card.child(
-            text("No other active or blocking requests.")
+            text(s.monitor_empty_sessions)
                 .font_size(11.5)
                 .color(t.text_muted),
         );
     } else {
-        for s in snap.active_sessions.iter().take(10) {
-            let tone = if s.blocking_session_id.is_some() {
+        for sess in snap.active_sessions.iter().take(10) {
+            let tone = if sess.blocking_session_id.is_some() {
                 StatusTone::Danger
             } else {
                 StatusTone::Info
             };
-            let badge = match s.blocking_session_id.as_deref() {
+            let badge = match sess.blocking_session_id.as_deref() {
                 Some(blk) => format!("BLK:{blk}"),
-                None => s.status.clone(),
+                None => sess.status.clone(),
             };
             sessions_card = sessions_card.child(
                 col()
@@ -64,15 +65,18 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
                             .justify_between()
                             .items_center()
                             .child(
-                                text(format!("#{} · {} ({} ms)", s.session_id, s.database, s.elapsed_ms))
-                                    .font_size(11.5)
-                                    .mono()
-                                    .color(t.text_primary),
+                                text(format!(
+                                    "#{} · {} ({} ms)",
+                                    sess.session_id, sess.database, sess.elapsed_ms
+                                ))
+                                .font_size(11.5)
+                                .mono()
+                                .color(t.text_primary),
                             )
                             .child(z_status_pill(&badge, tone, t)),
                     )
                     .child(
-                        text(&s.sql_preview)
+                        text(&sess.sql_preview)
                             .font_size(10.5)
                             .mono()
                             .truncate()
@@ -82,10 +86,10 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
         }
     }
 
-    let mut storage_card = z_card(Some("Table Rows & Storage"), None, t);
+    let mut storage_card = z_card(Some(s.monitor_storage), None, t);
     if snap.table_storage.is_empty() {
         storage_card = storage_card.child(
-            text("No user tables found.")
+            text(s.monitor_empty_tables)
                 .font_size(11.5)
                 .color(t.text_muted),
         );

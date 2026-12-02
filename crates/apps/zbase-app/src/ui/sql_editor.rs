@@ -8,6 +8,7 @@ use zero_ui::{
 pub fn view_sql_editor(
     state: &TextAreaState,
     placeholder: &str,
+    lines_unit: &str,
     visible_lines: usize,
     action: ActionId,
     theme: &ZTheme,
@@ -161,7 +162,7 @@ pub fn view_sql_editor(
         .items_center()
         .justify_between()
         .child(
-            text(format!("{total_lines} lines"))
+            text(format!("{total_lines} {lines_unit}"))
                 .font_size(10.5)
                 .mono()
                 .color(theme.text_muted),

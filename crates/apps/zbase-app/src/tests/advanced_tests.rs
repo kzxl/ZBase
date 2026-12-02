@@ -233,3 +233,65 @@ fn sql_editor_renders_syntax_highlighting_with_selection_and_caret_in_dark_and_l
     let (nodes_light, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes_light > 0);
 }
+
+#[test]
+fn all_eight_languages_cover_new_ui_strings_and_render_cleanly() {
+    use crate::platform::config::Language;
+    use crate::platform::i18n;
+
+    for lang in Language::ALL {
+        let s = i18n::strings(lang);
+        for field in [
+            s.stop_query,
+            s.snippets,
+            s.dba_monitor,
+            s.format_sql,
+            s.save_sql,
+            s.export_md,
+            s.export_sql,
+            s.sql_placeholder,
+            s.lines_unit,
+            s.timeout_label,
+            s.timeout_desc,
+            s.timeout_off,
+            s.snippets_title,
+            s.save_tab,
+            s.filter_snippets,
+            s.no_snippets,
+            s.monitor_sessions,
+            s.monitor_storage,
+            s.monitor_refresh,
+            s.monitor_empty_sessions,
+            s.monitor_empty_tables,
+            s.monitor_loading,
+            s.git_deploy_tab,
+            s.git_table_ddl,
+        ] {
+            assert!(!field.trim().is_empty(), "empty i18n string in {lang:?}");
+        }
+    }
+
+    let vi = i18n::strings(Language::Vi);
+    assert_eq!(vi.format_sql, "Định Dạng");
+    assert_eq!(vi.dba_monitor, "Giám Sát");
+    assert_eq!(vi.snippets, "Mẫu SQL");
+
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.bootstrap(&mut ctx);
+
+    for lang in [Language::Vi, Language::Ja] {
+        app.dispatch(AppCommand::SelectLanguage(lang), &mut ctx);
+        app.dispatch(AppCommand::ToggleSnippetsModal, &mut ctx);
+        let (n1, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+        assert!(n1 > 0);
+        app.dispatch(AppCommand::CloseOverlay, &mut ctx);
+        app.dispatch(AppCommand::ToggleSettingsModal, &mut ctx);
+        let (n2, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+        assert!(n2 > 0);
+        app.dispatch(AppCommand::CloseOverlay, &mut ctx);
+        app.dispatch(AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor), &mut ctx);
+        let (n3, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+        assert!(n3 > 0);
+    }
+}

@@ -176,6 +176,7 @@ fn view_dep_graph(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
 fn view_git_diff(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
+    let s = app.tr();
     let mut drift_card = z_card(
         Some("DB <-> Git Drift"),
         Some(&app.git_repo_dir.display().to_string()),
@@ -191,12 +192,12 @@ fn view_git_diff(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 t,
             ))
             .child(z_button_secondary(
-                "Deploy -> Tab",
+                s.git_deploy_tab,
                 AppCommand::GitDeploySelectedToTab.to_id(),
                 t,
             ))
             .child(z_button_secondary(
-                "Table DDL",
+                s.git_table_ddl,
                 AppCommand::GitSnapshotTables.to_id(),
                 t,
             )),

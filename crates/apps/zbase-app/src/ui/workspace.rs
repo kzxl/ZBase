@@ -68,12 +68,12 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(tab_strip)
         .child(spacer())
         .child(z_button_ghost(
-            "Format",
+            s.format_sql,
             AppCommand::FormatActiveSql.to_id(),
             t,
         ))
         .child(z_button_ghost(
-            "Save .sql",
+            s.save_sql,
             AppCommand::SaveActiveSqlFile.to_id(),
             t,
         ))
@@ -85,7 +85,8 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
     let editor_el = super::sql_editor::view_sql_editor(
         &active.editor,
-        "Write SQL or T-SQL batch (separated by GO)...",
+        s.sql_placeholder,
+        s.lines_unit,
         app.editor_rows,
         AppCommand::FocusEditor.to_id(),
         t,
@@ -260,12 +261,12 @@ fn view_ready_output(
             t,
         ))
         .child(z_button_secondary(
-            "MD",
+            s.export_md,
             AppCommand::ExportActiveMarkdown.to_id(),
             t,
         ))
         .child(z_button_secondary(
-            "SQL",
+            s.export_sql,
             AppCommand::ExportActiveSqlInsert.to_id(),
             t,
         ));
