@@ -12,6 +12,7 @@
 mod export_cmd;
 mod monitor_cmd;
 mod mssql_cmd;
+mod mysql_cmd;
 mod pg_cmd;
 mod plan_cmd;
 
@@ -42,6 +43,7 @@ fn run(args: &[String]) -> Result<(), DbError> {
     match args.first().map(String::as_str) {
         Some("sqlite") => cmd_sqlite(&args[1..]),
         Some("mssql") => mssql_cmd::cmd_mssql(&args[1..]),
+        Some("mysql") => mysql_cmd::cmd_mysql(&args[1..]),
         Some("postgres") => pg_cmd::cmd_postgres(&args[1..]),
         Some("format") => cmd_format(&args[1..]),
         Some("sp-search") => cmd_sp_search(&args[1..]),

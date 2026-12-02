@@ -2,11 +2,11 @@ use super::worker::WorkerResponse;
 use std::sync::{Arc, Mutex};
 use zbase_core::{CatalogNode, DbError, DbSession, QueryCancelHandle, QueryOutput};
 use zbase_plan::{
-    parse_mssql_showplan, parse_postgres_explain_json, parse_sqlite_eqp_raw, ExecutionPlanReport,
-    PlanMode,
+    parse_mssql_showplan, parse_mysql_explain_json, parse_postgres_explain_json,
+    parse_sqlite_eqp_raw, ExecutionPlanReport, PlanMode,
 };
 
-/// Runs `session.explain_plan` and parses XML Showplan / PG JSON / SQLite EQP off the UI thread.
+/// Runs `session.explain_plan` and parses XML Showplan / PG JSON / MySQL JSON / SQLite EQP off the UI thread.
 pub fn analyze_session_plan(
     sess: &dyn DbSession,
     sql: &str,
@@ -23,6 +23,8 @@ pub fn analyze_session_plan(
         parse_mssql_showplan(&raw_plan, mode)?
     } else if trimmed.starts_with('[') {
         parse_postgres_explain_json(sql, &raw_plan, mode)?
+    } else if trimmed.starts_with('{') {
+        parse_mysql_explain_json(sql, &raw_plan, mode)?
     } else {
         let elapsed = (actual && output.elapsed_ms > 0).then_some(output.elapsed_ms);
         parse_sqlite_eqp_raw(sql, &raw_plan, elapsed, mode)?

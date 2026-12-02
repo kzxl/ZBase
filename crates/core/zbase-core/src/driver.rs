@@ -259,6 +259,12 @@ pub trait DbSession: Send {
     fn monitor_snapshot(&self) -> Result<DbaMonitorSnapshot, DbError> {
         Err(DbError::Unsupported("DBA monitor unavailable".into()))
     }
+    /// Cancels or terminates a remote server session by its string ID.
+    fn kill_session(&self, _session_id: &str) -> Result<String, DbError> {
+        Err(DbError::Unsupported(
+            "remote session cancellation unavailable".into(),
+        ))
+    }
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         None
     }

@@ -8,6 +8,7 @@ members = [
     "crates/core/zbase-git",
     "crates/core/zbase-plan",
     "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-mysql",
     "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
     "crates/apps/zbase-cli",
@@ -22,6 +23,7 @@ default-members = [
     "crates/core/zbase-git",
     "crates/core/zbase-plan",
     "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-mysql",
     "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
     "crates/apps/zbase-cli",
@@ -43,6 +45,7 @@ zbase-dialect = { path = "crates/core/zbase-dialect" }
 zbase-catalog = { path = "crates/core/zbase-catalog" }
 zbase-git = { path = "crates/core/zbase-git" }
 zbase-mssql = { path = "crates/drivers/zbase-mssql" }
+zbase-mysql = { path = "crates/drivers/zbase-mysql" }
 zbase-plan = { path = "crates/core/zbase-plan" }
 zbase-postgres = { path = "crates/drivers/zbase-postgres" }
 zbase-sqlite = { path = "crates/drivers/zbase-sqlite" }
@@ -56,6 +59,7 @@ similar = "2"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-postgres = "0.7"
+mysql_async = { version = "0.34", default-features = false, features = ["minimal"] }
 futures-util = "0.3"
 chrono = "0.4"
 rust_decimal = "1"

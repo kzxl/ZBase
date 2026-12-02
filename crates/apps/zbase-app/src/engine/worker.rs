@@ -10,6 +10,7 @@ use zbase_core::{
     TableSchemaInfo,
 };
 use zbase_mssql::MssqlDriver;
+use zbase_mysql::MysqlDriver;
 use zbase_plan::ExecutionPlanReport;
 use zbase_postgres::PostgresDriver;
 use zbase_sqlite::SqliteDriver;
@@ -356,12 +357,9 @@ fn open_session(
 ) -> Result<Box<dyn DbSession>, DbError> {
     match profile.kind {
         DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
+        DbKind::Mysql => MysqlDriver.connect_with_secret(profile, secret),
         DbKind::Postgres => PostgresDriver.connect_with_secret(profile, secret),
         DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
-        other => Err(DbError::Unsupported(format!(
-            "driver '{}' scheduled for Phase 2",
-            other.as_str()
-        ))),
     }
 }
 

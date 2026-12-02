@@ -1,0 +1,15 @@
+[package]
+name = "zbase-mysql"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust MySQL / MariaDB driver (mysql_async) with schema inspector, programmables, and EXPLAIN JSON for ZBase"
+
+[dependencies]
+futures-util = { workspace = true }
+mysql_async = { workspace = true }
+tokio = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }

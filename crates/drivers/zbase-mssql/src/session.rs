@@ -264,6 +264,18 @@ impl DbSession for MssqlSession {
         crate::monitor::collect_mssql_monitor(self)
     }
 
+    fn kill_session(&self, session_id: &str) -> Result<String, DbError> {
+        let spid = session_id
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| DbError::InvalidArgument(format!("invalid MSSQL SPID '{session_id}'")))?;
+        if spid == 0 {
+            return Err(DbError::InvalidArgument("cannot KILL SPID 0".into()));
+        }
+        self.run_raw_query(&format!("KILL {spid};"), 0)?;
+        Ok(format!("Issued KILL {spid} on MSSQL."))
+    }
+
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError> {
         if parent.is_none() {
             return Ok(vec![

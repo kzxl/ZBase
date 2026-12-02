@@ -251,6 +251,18 @@ impl DbSession for PostgresSession {
         crate::monitor::collect_postgres_monitor(self)
     }
 
+    fn kill_session(&self, session_id: &str) -> Result<String, DbError> {
+        let pid = session_id
+            .trim()
+            .parse::<i32>()
+            .map_err(|_| DbError::InvalidArgument(format!("invalid PostgreSQL PID '{session_id}'")))?;
+        if pid <= 0 {
+            return Err(DbError::InvalidArgument("PostgreSQL PID must be > 0".into()));
+        }
+        self.run_raw_query(&format!("SELECT pg_cancel_backend({pid});"), 1)?;
+        Ok(format!("Requested pg_cancel_backend({pid})."))
+    }
+
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError> {
         if parent.is_none() {
             return Ok(vec![
