@@ -152,11 +152,22 @@ pub struct TableIndexInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableForeignKeyInfo {
+    pub name: String,
+    pub column: String,
+    pub ref_schema: String,
+    pub ref_table: String,
+    pub ref_column: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableSchemaInfo {
     pub schema: String,
     pub name: String,
     pub columns: Vec<TableColumnInfo>,
     pub indexes: Vec<TableIndexInfo>,
+    #[serde(default)]
+    pub foreign_keys: Vec<TableForeignKeyInfo>,
 }
 
 impl TableSchemaInfo {
@@ -228,6 +239,7 @@ mod tests {
                 },
             ],
             indexes: vec![],
+            foreign_keys: vec![],
         };
 
         assert_eq!(info.key(), "dbo.Invoices");

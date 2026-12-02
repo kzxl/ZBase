@@ -1,5 +1,5 @@
 use crate::session::PostgresSession;
-use zbase_core::{DbError, TableColumnInfo, TableIndexInfo, TableSchemaInfo};
+use zbase_core::{DbError, TableColumnInfo, TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo};
 
 pub(crate) fn inspect_postgres_table(
     sess: &PostgresSession,
@@ -86,6 +86,37 @@ pub(crate) fn inspect_postgres_table(
         }
     }
 
+    let fk_sql = format!(
+        "SELECT
+            tc.constraint_name,
+            kcu.column_name,
+            ccu.table_schema AS ref_schema,
+            ccu.table_name AS ref_table,
+            ccu.column_name AS ref_column
+        FROM information_schema.table_constraints tc
+        INNER JOIN information_schema.key_column_usage kcu
+            ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+        INNER JOIN information_schema.constraint_column_usage ccu
+            ON ccu.constraint_name = tc.constraint_name AND ccu.constraint_schema = tc.constraint_schema
+        WHERE tc.constraint_type = 'FOREIGN KEY'
+          AND tc.table_schema = '{sch_esc}' AND tc.table_name = '{tbl_esc}'
+        ORDER BY tc.constraint_name, kcu.ordinal_position;"
+    );
+    let mut foreign_keys = Vec::new();
+    if let Ok(fk_sets) = sess.run_raw_query(&fk_sql, 0) {
+        if let Some((rs, _)) = fk_sets.first() {
+            for r in 0..rs.row_count() {
+                foreign_keys.push(TableForeignKeyInfo {
+                    name: rs.format_cell(r, 0).into_owned(),
+                    column: rs.format_cell(r, 1).into_owned(),
+                    ref_schema: rs.format_cell(r, 2).into_owned(),
+                    ref_table: rs.format_cell(r, 3).into_owned(),
+                    ref_column: rs.format_cell(r, 4).into_owned(),
+                });
+            }
+        }
+    }
+
     Ok(TableSchemaInfo {
         schema: if schema.trim().is_empty() {
             "public".into()
@@ -95,6 +126,7 @@ pub(crate) fn inspect_postgres_table(
         name: table.trim().to_string(),
         columns,
         indexes,
+        foreign_keys,
     })
 }
 

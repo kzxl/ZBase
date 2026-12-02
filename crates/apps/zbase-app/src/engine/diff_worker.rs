@@ -224,7 +224,7 @@ pub(crate) fn create_demo_sqlite_session() -> Result<Box<dyn DbSession>, DbError
            (2, 'INV-2026-002', 'HN-02', 820.50, 'PENDING'),
            (3, 'INV-2026-003', 'HCM-01', 3190.25, 'POSTED'),
            (4, 'INV-2026-004', 'DN-01', 540.00, 'DRAFT');
-         CREATE TABLE StockLedger (Id INTEGER PRIMARY KEY, InvoiceId INTEGER, Sku TEXT, Qty INTEGER);
+         CREATE TABLE StockLedger (Id INTEGER PRIMARY KEY, InvoiceId INTEGER REFERENCES Invoices(Id), Sku TEXT, Qty INTEGER);
          INSERT INTO StockLedger VALUES
            (10, 1, 'SKU-SERVO-A1', -4),
            (11, 3, 'SKU-PLC-M4', -2);

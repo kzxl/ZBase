@@ -10,8 +10,10 @@
 )]
 
 pub mod catalog;
+pub mod codegen;
 pub mod ddl;
 pub mod driver;
+pub mod er_diagram;
 pub mod error;
 pub mod export;
 pub mod export_extra;
@@ -20,6 +22,8 @@ pub mod grid_edit;
 mod guard;
 pub mod import_data;
 pub mod monitor;
+pub mod profiler;
+pub mod result_diff;
 pub mod schema_diff;
 pub mod value;
 pub mod vault;
@@ -27,12 +31,16 @@ mod vault_crypto;
 
 pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
-    ParameterDirection, ProgrammableKind, ProgrammableObject, TableColumnInfo, TableIndexInfo,
-    TableSchemaInfo,
+    ParameterDirection, ProgrammableKind, ProgrammableObject, TableColumnInfo,
+    TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo,
 };
+pub use codegen::{generate_model_from_result_set, generate_model_from_table, ModelLang};
 pub use driver::{
     load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,
     ProgrammableExt, RuntimeSecret,
+};
+pub use er_diagram::{
+    build_er_diagram, build_fk_jump_sql, export_mermaid_erd, ErDiagramModel, ErEdge, ErTableNode,
 };
 pub use error::DbError;
 pub use export::{export_csv, export_csv_file, export_json, export_json_file};
@@ -43,12 +51,17 @@ pub use export_xlsx::{export_xlsx, export_xlsx_file};
 pub use grid_edit::{
     build_staged_dml_sql, format_tsv_rows, project_result_set, StagedCellEdit, StagedRowDelete,
 };
+pub use guard::{SqlRiskLevel, SqlSafetyReport};
 pub use import_data::{
     import_csv_to_insert_sql, import_file_to_insert_sql, import_json_to_insert_sql,
 };
 pub use monitor::{
     ActiveSessionInfo, DbaMonitorSnapshot, QueryCancelHandle, TableStorageInfo,
 };
+pub use profiler::{
+    compute_quick_column_stats, profile_column, ColumnProfile, GridQuickStats, NumericStats,
+};
+pub use result_diff::{diff_result_sets, DiffRowEntry, DiffRowKind, ResultDiffReport};
 pub use schema_diff::{
     diff_schemas, ColumnDiffEntry, DiffChangeKind, ProgrammableDiffEntry, SchemaDiffReport,
     TableDiffEntry,

@@ -1,5 +1,5 @@
 use crate::session::MssqlSession;
-use zbase_core::{DbError, TableColumnInfo, TableIndexInfo, TableSchemaInfo};
+use zbase_core::{DbError, TableColumnInfo, TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo};
 
 pub(crate) fn escape_tsql_literal(raw: &str) -> String {
     raw.replace('\'', "''")
@@ -133,11 +133,46 @@ pub(crate) fn inspect_mssql_table(
         }
     }
 
+    let esc_s = escape_tsql_literal(clean_schema);
+    let esc_t = escape_tsql_literal(clean_table);
+    let fk_sql = format!(
+        "SELECT fk.name AS fk_name,
+                c1.name AS col_name,
+                rs.name AS ref_schema,
+                ro.name AS ref_table,
+                c2.name AS ref_col
+         FROM sys.foreign_keys fk
+         INNER JOIN sys.foreign_key_columns fkc ON fk.object_id = fkc.constraint_object_id
+         INNER JOIN sys.objects o ON fkc.parent_object_id = o.object_id
+         INNER JOIN sys.schemas s ON o.schema_id = s.schema_id
+         INNER JOIN sys.columns c1 ON o.object_id = c1.object_id AND fkc.parent_column_id = c1.column_id
+         INNER JOIN sys.objects ro ON fkc.referenced_object_id = ro.object_id
+         INNER JOIN sys.schemas rs ON ro.schema_id = rs.schema_id
+         INNER JOIN sys.columns c2 ON ro.object_id = c2.object_id AND fkc.referenced_column_id = c2.column_id
+         WHERE s.name = N'{esc_s}' AND o.name = N'{esc_t}'
+         ORDER BY fk.name, fkc.constraint_column_id;"
+    );
+    let mut foreign_keys = Vec::new();
+    if let Ok(fk_sets) = sess.run_raw_query(&fk_sql, 0) {
+        if let Some((fk_rs, _)) = fk_sets.first() {
+            for r in 0..fk_rs.row_count() {
+                foreign_keys.push(TableForeignKeyInfo {
+                    name: fk_rs.format_cell(r, 0).into_owned(),
+                    column: fk_rs.format_cell(r, 1).into_owned(),
+                    ref_schema: fk_rs.format_cell(r, 2).into_owned(),
+                    ref_table: fk_rs.format_cell(r, 3).into_owned(),
+                    ref_column: fk_rs.format_cell(r, 4).into_owned(),
+                });
+            }
+        }
+    }
+
     Ok(TableSchemaInfo {
         schema: clean_schema.to_string(),
         name: clean_table.to_string(),
         columns,
         indexes,
+        foreign_keys,
     })
 }
 

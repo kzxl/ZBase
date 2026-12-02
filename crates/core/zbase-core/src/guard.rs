@@ -4,7 +4,88 @@ use crate::error::DbError;
 /// Production and read-only SQL safety guard preventing accidental destructive statements.
 pub struct EnvGuard;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SqlRiskLevel {
+    Safe,
+    Caution,
+    Danger,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SqlSafetyReport {
+    pub level: SqlRiskLevel,
+    pub warnings: Vec<String>,
+    pub impact_preview_sql: Option<String>,
+    pub requires_confirmation: bool,
+}
+
 impl EnvGuard {
+    pub fn analyze_sql(env: EnvTier, read_only: bool, sql: &str) -> SqlSafetyReport {
+        let scrubbed = strip_sql_comments_and_strings(sql);
+        let upper = scrubbed.to_ascii_uppercase();
+        let trimmed = upper.trim_start();
+        let mut warnings = Vec::new();
+        let mut level = SqlRiskLevel::Safe;
+        let mut requires_confirmation = false;
+
+        if trimmed.is_empty() {
+            return SqlSafetyReport {
+                level,
+                warnings,
+                impact_preview_sql: None,
+                requires_confirmation: false,
+            };
+        }
+
+        if read_only && is_mutating_keyword(trimmed) {
+            level = SqlRiskLevel::Danger;
+            warnings.push("Read-Only Lock is active: DDL/DML statements are blocked.".into());
+        }
+
+        let has_drop_or_trunc = contains_word(trimmed, "TRUNCATE") || contains_word(trimmed, "DROP");
+        let has_dml = contains_word(trimmed, "DELETE") || contains_word(trimmed, "UPDATE");
+        let has_where = contains_word(trimmed, "WHERE");
+
+        if has_drop_or_trunc {
+            level = SqlRiskLevel::Danger;
+            requires_confirmation = true;
+            warnings.push("Statement contains destructive DROP or TRUNCATE operation.".into());
+        }
+        if has_dml && !has_where {
+            level = if matches!(env, EnvTier::Staging | EnvTier::Prod) {
+                SqlRiskLevel::Danger
+            } else if level == SqlRiskLevel::Safe {
+                SqlRiskLevel::Caution
+            } else {
+                level
+            };
+            requires_confirmation = true;
+            warnings.push("UPDATE or DELETE statement is missing a WHERE filter.".into());
+        } else if has_dml && has_where && matches!(env, EnvTier::Staging | EnvTier::Prod) {
+            if level == SqlRiskLevel::Safe {
+                level = SqlRiskLevel::Caution;
+            }
+            requires_confirmation = true;
+            warnings.push(format!(
+                "Mutating statement targets {:?} environment — verify impact before executing.",
+                env
+            ));
+        }
+
+        let impact_preview_sql = if has_dml {
+            build_impact_preview_sql(sql)
+        } else {
+            None
+        };
+
+        SqlSafetyReport {
+            level,
+            warnings,
+            impact_preview_sql,
+            requires_confirmation,
+        }
+    }
+
     pub fn check_sql(env: EnvTier, read_only: bool, sql: &str) -> Result<(), DbError> {
         if sql.trim().is_empty() {
             return Err(DbError::InvalidArgument("SQL batch is empty".into()));
@@ -110,6 +191,49 @@ fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+fn build_impact_preview_sql(sql: &str) -> Option<String> {
+    let trimmed = sql.trim().trim_end_matches(';');
+    let upper = trimmed.to_ascii_uppercase();
+    let from_part = if upper.starts_with("DELETE") {
+        let idx = upper.find("FROM")?;
+        trimmed[idx + 4..].trim()
+    } else if upper.starts_with("UPDATE") {
+        let after_update = trimmed[6..].trim();
+        let upper_after = after_update.to_ascii_uppercase();
+        let set_pos = find_word_pos(&upper_after, "SET")?;
+        let table = after_update[..set_pos].trim();
+        if let Some(where_pos) = find_word_pos(&upper_after, "WHERE") {
+            let where_part = after_update[where_pos..].trim();
+            return Some(format!("SELECT COUNT(*) AS AffectedRows FROM {table} {where_part};"));
+        }
+        return Some(format!("SELECT COUNT(*) AS AffectedRows FROM {table};"));
+    } else {
+        return None;
+    };
+    if from_part.is_empty() {
+        None
+    } else {
+        Some(format!("SELECT COUNT(*) AS AffectedRows FROM {from_part};"))
+    }
+}
+
+fn find_word_pos(upper: &str, word: &str) -> Option<usize> {
+    let bytes = upper.as_bytes();
+    let wlen = word.len();
+    let mut idx = 0usize;
+    while let Some(rel) = upper[idx..].find(word) {
+        let pos = idx + rel;
+        let left_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let right_pos = pos + wlen;
+        let right_ok = right_pos >= bytes.len() || !is_ident_byte(bytes[right_pos]);
+        if left_ok && right_ok {
+            return Some(pos);
+        }
+        idx = pos + wlen;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +266,25 @@ mod tests {
         );
         assert!(
             EnvGuard::check_sql(EnvTier::Dev, true, "/* note */ DROP TABLE Users").is_err()
+        );
+
+        let rep_missing = EnvGuard::analyze_sql(EnvTier::Dev, false, "DELETE FROM Invoices;");
+        assert!(rep_missing.requires_confirmation);
+        assert_eq!(
+            rep_missing.impact_preview_sql.as_deref(),
+            Some("SELECT COUNT(*) AS AffectedRows FROM Invoices;")
+        );
+
+        let rep_upd = EnvGuard::analyze_sql(
+            EnvTier::Staging,
+            false,
+            "UPDATE dbo.Invoices SET Status = 'PAID' WHERE Id = 1;",
+        );
+        assert_eq!(rep_upd.level, SqlRiskLevel::Caution);
+        assert!(rep_upd.requires_confirmation);
+        assert_eq!(
+            rep_upd.impact_preview_sql.as_deref(),
+            Some("SELECT COUNT(*) AS AffectedRows FROM dbo.Invoices WHERE Id = 1;")
         );
     }
 }

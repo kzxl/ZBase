@@ -252,12 +252,14 @@ mod tests {
                 name: "Invoices".into(),
                 columns: vec![col("Id", "INT", false), col("Note", "NVARCHAR(200)", true)],
                 indexes: Vec::new(),
+            foreign_keys: Vec::new(),
             },
             TableSchemaInfo {
                 schema: "dbo".into(),
                 name: "AuditLog".into(),
                 columns: vec![col("Id", "BIGINT", false)],
                 indexes: Vec::new(),
+            foreign_keys: Vec::new(),
             },
         ];
         let dst_t = vec![TableSchemaInfo {
@@ -265,6 +267,7 @@ mod tests {
             name: "Invoices".into(),
             columns: vec![col("Id", "INT", false), col("Legacy", "INT", true)],
             indexes: Vec::new(),
+            foreign_keys: Vec::new(),
         }];
         let src_p = vec![ProgrammableObject {
             schema: "dbo".into(),

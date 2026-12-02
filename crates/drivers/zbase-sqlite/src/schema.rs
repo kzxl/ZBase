@@ -1,5 +1,5 @@
 use rusqlite::Connection;
-use zbase_core::{DbError, TableColumnInfo, TableIndexInfo, TableSchemaInfo};
+use zbase_core::{DbError, TableColumnInfo, TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo};
 
 pub(crate) fn inspect_sqlite_table(
     conn: &Connection,
@@ -83,14 +83,44 @@ pub(crate) fn inspect_sqlite_table(
         });
     }
 
+    let out_schema = if schema.trim().is_empty() {
+        "main".into()
+    } else {
+        schema.trim().to_string()
+    };
+
+    let fk_sql = format!("PRAGMA foreign_key_list(\"{escaped}\")");
+    let mut fk_stmt = conn
+        .prepare(&fk_sql)
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let fk_rows: Vec<(i64, String, String, String)> = fk_stmt
+        .query_map([], |r| {
+            let id: i64 = r.get(0)?;
+            let ref_table: String = r.get(2)?;
+            let col: String = r.get(3)?;
+            let ref_col: Option<String> = r.get(4)?;
+            Ok((id, ref_table, col, ref_col.unwrap_or_default()))
+        })
+        .map_err(|e| DbError::Query(e.to_string()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| DbError::Query(e.to_string()))?;
+
+    let foreign_keys = fk_rows
+        .into_iter()
+        .map(|(id, ref_table, column, ref_column)| TableForeignKeyInfo {
+            name: format!("FK_{trimmed}_{column}_{id}"),
+            column,
+            ref_schema: out_schema.clone(),
+            ref_table,
+            ref_column,
+        })
+        .collect();
+
     Ok(TableSchemaInfo {
-        schema: if schema.trim().is_empty() {
-            "main".into()
-        } else {
-            schema.trim().to_string()
-        },
+        schema: out_schema,
         name: trimmed.to_string(),
         columns,
         indexes,
+        foreign_keys,
     })
 }

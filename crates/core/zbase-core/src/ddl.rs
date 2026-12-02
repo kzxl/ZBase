@@ -202,6 +202,7 @@ mod tests {
                     columns: vec!["Code".into()],
                 },
             ],
+            foreign_keys: vec![],
         }
     }
 
@@ -242,6 +243,7 @@ mod tests {
                 default_expr: None,
             }],
             indexes: vec![],
+            foreign_keys: vec![],
         };
         assert!(info.build_update_template_sql(false).contains("WHERE 1 = 0 /* add condition */"));
         assert!(info.build_delete_template_sql(true).contains("WHERE 1 = 0 /* add condition */"));

@@ -178,6 +178,7 @@ mod tests {
                 default_expr: None,
             }],
             indexes: vec![],
+            foreign_keys: vec![],
         };
 
         assert_eq!(

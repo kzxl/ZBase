@@ -1,5 +1,5 @@
 use crate::session::MysqlSession;
-use zbase_core::{DbError, TableColumnInfo, TableIndexInfo, TableSchemaInfo};
+use zbase_core::{DbError, TableColumnInfo, TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo};
 
 pub(crate) fn inspect_mysql_table(
     sess: &MysqlSession,
@@ -82,11 +82,40 @@ pub(crate) fn inspect_mysql_table(
         }
     }
 
+    let fk_sql = format!(
+        "SELECT
+            CONSTRAINT_NAME,
+            COLUMN_NAME,
+            REFERENCED_TABLE_SCHEMA,
+            REFERENCED_TABLE_NAME,
+            REFERENCED_COLUMN_NAME
+        FROM information_schema.key_column_usage
+        WHERE TABLE_SCHEMA = '{sch_esc}'
+          AND TABLE_NAME = '{tbl_esc}'
+          AND REFERENCED_TABLE_NAME IS NOT NULL
+        ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION;"
+    );
+    let mut foreign_keys = Vec::new();
+    if let Ok(fk_sets) = sess.run_raw_query(&fk_sql, 0) {
+        if let Some((rs, _)) = fk_sets.first() {
+            for r in 0..rs.row_count() {
+                foreign_keys.push(TableForeignKeyInfo {
+                    name: rs.format_cell(r, 0).into_owned(),
+                    column: rs.format_cell(r, 1).into_owned(),
+                    ref_schema: rs.format_cell(r, 2).into_owned(),
+                    ref_table: rs.format_cell(r, 3).into_owned(),
+                    ref_column: rs.format_cell(r, 4).into_owned(),
+                });
+            }
+        }
+    }
+
     Ok(TableSchemaInfo {
         schema: target_schema.to_string(),
         name: table.trim().to_string(),
         columns,
         indexes,
+        foreign_keys,
     })
 }
 
