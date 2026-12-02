@@ -255,6 +255,35 @@ fn view_ready_output(
             t,
         ));
     }
+    let v3 = app.tr_v3();
+    if !output.result_sets.is_empty() {
+        sub_bar = sub_bar
+            .child(z_toggle_button(
+                v3.profiler_tab,
+                result_view == ResultTabView::Profiler,
+                AppCommand::OpenColumnProfiler.to_id(),
+                t,
+            ))
+            .child(z_button_secondary(
+                v3.pin_baseline,
+                AppCommand::PinResultBaseline.to_id(),
+                t,
+            ));
+    }
+    if app.v2.v3.result_diff.baseline.is_some() {
+        sub_bar = sub_bar
+            .child(z_toggle_button(
+                v3.diff_baseline,
+                result_view == ResultTabView::ResultDiff,
+                AppCommand::CompareWithBaseline.to_id(),
+                t,
+            ))
+            .child(z_button_ghost(
+                v3.clear_baseline,
+                AppCommand::ClearResultBaseline.to_id(),
+                t,
+            ));
+    }
     sub_bar = sub_bar
         .child(spacer())
         .child(z_button_secondary(
@@ -366,9 +395,14 @@ fn view_ready_output(
                 )
             }
         }
-        ResultTabView::Profiler | ResultTabView::ResultDiff => {
-            z_empty_state("Loading", "", None, t)
+        ResultTabView::Profiler => {
+            if let Some(rs) = output.result_sets.first() {
+                super::v3::profiler_view::view_profiler(rs, app, ctx)
+            } else {
+                z_empty_state(v3.profiler_tab, "No tabular result sets to profile.", None, t)
+            }
         }
+        ResultTabView::ResultDiff => super::v3::result_diff_view::view_result_diff(app, ctx),
     };
 
     col().w_full().flex_1().gap(6.0).child(sub_bar).child(body)

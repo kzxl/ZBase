@@ -9,12 +9,13 @@ pub fn view_context_menu(app: &ZBaseApp, ctx: &UiContext) -> Element {
         return box_el();
     };
     let s = app.tr_ext();
+    let v3 = app.tr_v3();
     let t = &ctx.theme;
     let items: Vec<Option<MenuItem<'_>>> = match cm.target {
         ContextMenuTarget::ExplorerNode(idx) => build_explorer_items(app, idx, s),
-        ContextMenuTarget::ResultCell { .. } => build_result_cell_items(s),
+        ContextMenuTarget::ResultCell { .. } => build_result_cell_items(s, v3),
         ContextMenuTarget::ResultRow(_) => build_result_row_items(s),
-        ContextMenuTarget::ResultColumn(_) => build_result_col_items(s),
+        ContextMenuTarget::ResultColumn(_) => build_result_col_items(s, v3),
         ContextMenuTarget::QueryTab(tab_idx) => build_tab_items(app, tab_idx, s),
         ContextMenuTarget::SqlEditor => build_editor_items(s),
     };
@@ -104,11 +105,13 @@ fn build_explorer_items<'a>(
 
 fn build_result_cell_items<'a>(
     s: &'a crate::platform::i18n_ext::ExtStrings,
+    v3: &'a crate::platform::i18n_v3::V3Strings,
 ) -> Vec<Option<MenuItem<'a>>> {
     vec![
         item(s.ctx_copy_cell, None, AppCommand::CopySelectedCell),
         item(s.ctx_inspect_cell, None, AppCommand::InspectSelectedCell),
         item(s.ctx_filter_cell, None, AppCommand::FilterGridBySelectedCell),
+        item(v3.profile_col, None, AppCommand::OpenColumnProfiler),
         None,
         item(s.ctx_copy_row, None, AppCommand::CopySelectedRow),
         item(
@@ -145,12 +148,14 @@ fn build_result_row_items<'a>(
 
 fn build_result_col_items<'a>(
     s: &'a crate::platform::i18n_ext::ExtStrings,
+    v3: &'a crate::platform::i18n_v3::V3Strings,
 ) -> Vec<Option<MenuItem<'a>>> {
     vec![
         item(s.ctx_sort_asc, None, AppCommand::SortResultDir(true)),
         item(s.ctx_sort_desc, None, AppCommand::SortResultDir(false)),
         item(s.ctx_clear_sort, None, AppCommand::ClearResultSort),
         None,
+        item(v3.profile_col, None, AppCommand::OpenColumnProfiler),
         item(s.ctx_copy_col_name, None, AppCommand::CopyActiveColumnName),
         item(s.ctx_copy_filtered, None, AppCommand::CopyAllFilteredRows),
     ]

@@ -99,7 +99,13 @@ pub fn view_result_grid(
 
     if let Some((sel_r, sel_c)) = active.selected_cell {
         if sel_r < total_rows && sel_c < total_cols {
-            grid = grid.child(render_cell_preview(rs, sel_r, sel_c, t));
+            grid = grid.child(render_cell_preview(
+                rs,
+                sel_r,
+                sel_c,
+                active.effective_row_indices(),
+                t,
+            ));
         }
     }
 

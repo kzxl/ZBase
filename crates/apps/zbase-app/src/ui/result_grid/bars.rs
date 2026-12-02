@@ -1,6 +1,6 @@
 use crate::app::command::AppCommand;
 use crate::app::grid_ops::{GRID_ROW_H, VSCROLL_W};
-use zbase_core::ResultSet;
+use zbase_core::{compute_quick_column_stats, ResultSet};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_icon, z_status_pill, CursorKind, Element,
     StatusTone, ZIcon, ZTheme,
@@ -104,6 +104,7 @@ pub(super) fn render_cell_preview(
     rs: &ResultSet,
     row_idx: usize,
     col_idx: usize,
+    row_indices: Option<&[usize]>,
     t: &ZTheme,
 ) -> Element {
     let col_name = rs
@@ -114,8 +115,23 @@ pub(super) fn render_cell_preview(
     let preview = if rs.is_null(row_idx, col_idx) {
         "NULL".to_string()
     } else {
-        rs.format_cell_single_line(row_idx, col_idx, 240)
+        rs.format_cell_single_line(row_idx, col_idx, 200)
     };
+    let stats_text = compute_quick_column_stats(rs, col_idx, row_indices)
+        .map(|st| {
+            let nulls = if st.null_count > 0 {
+                format!(" · NULL:{}", st.null_count)
+            } else {
+                String::new()
+            };
+            match (st.sum, st.avg, st.min, st.max) {
+                (Some(sum), Some(avg), Some(min), Some(max)) => {
+                    format!("Σ {sum:.2} · μ {avg:.2} · [{min:.2}..{max:.2}]{nulls}")
+                }
+                _ => format!("Count: {}{nulls}", st.count),
+            }
+        })
+        .unwrap_or_default();
     row()
         .w_full()
         .h(26.0)
@@ -140,6 +156,20 @@ pub(super) fn render_cell_preview(
                 .truncate()
                 .color(t.text_primary),
         )
+        .when(!stats_text.is_empty(), |r| {
+            r.child(
+                text(stats_text)
+                    .font_size(10.5)
+                    .mono()
+                    .no_shrink()
+                    .color(t.text_secondary),
+            )
+        })
+        .child(z_button_ghost(
+            "Profile",
+            AppCommand::OpenColumnProfiler.to_id(),
+            t,
+        ))
         .child(z_button_ghost(
             "Copy Cell",
             AppCommand::CopySelectedCell.to_id(),

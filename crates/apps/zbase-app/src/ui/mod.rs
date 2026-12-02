@@ -20,6 +20,7 @@ mod sql_editor;
 mod sql_file_modal;
 mod statusbar;
 mod titlebar;
+mod v3;
 mod workspace;
 
 use crate::app::command::AppCommand;
