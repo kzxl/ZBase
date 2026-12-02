@@ -52,3 +52,7 @@ Copy-Item .cargo/config.local.toml.example .cargo/config.toml
 ## Architecture
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## License
+
+Licensed under the [MIT License](LICENSE).
