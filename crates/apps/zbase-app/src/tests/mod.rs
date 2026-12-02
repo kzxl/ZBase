@@ -5,6 +5,7 @@ mod management_tests;
 mod plan_tests;
 mod ux_tests;
 mod v2_tests;
+mod v3_tests;
 mod vault_tests;
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{

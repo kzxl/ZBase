@@ -237,10 +237,10 @@ impl WorkbenchEngine {
         Ok(zbase_core::diff_schemas(&tables, &tables, &progs, &progs, dialect_mssql))
     }
 
-    pub fn dispatch_benchmark(&self, tab_idx: usize, sql: String, runs: usize) -> bool {
+    pub fn dispatch_benchmark(&self, sql: String, runs: usize) -> bool {
         self.worker
             .as_ref()
-            .is_some_and(|w| { w.send_v3_op(V3WorkerOp::BenchmarkQuery { tab_idx, sql, runs }); true })
+            .is_some_and(|w| { w.send_v3_op(V3WorkerOp::BenchmarkQuery { sql, runs }); true })
     }
 
     pub fn dispatch_load_er_schema(&self) -> bool {

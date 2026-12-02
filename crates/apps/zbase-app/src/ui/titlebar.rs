@@ -90,6 +90,8 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ));
     }
+    let v3 = app.tr_v3();
+    let ro_locked = app.v2.v3.read_only_lock;
     let toolbar = toolbar
         .child(z_button_secondary(
             s.est_plan,
@@ -114,6 +116,32 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(z_button_secondary(
             s.snippets,
             AppCommand::ToggleSnippetsModal.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            v3.er_diagram,
+            AppCommand::OpenErDiagramModal.to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
+            v3.sql_vars_btn,
+            app.v2.v3.sql_vars.open,
+            AppCommand::ToggleSqlVarsBar.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            v3.benchmark_btn,
+            AppCommand::RunBenchmark(5).to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
+            if ro_locked {
+                v3.read_only_lock
+            } else {
+                v3.read_only_unlocked
+            },
+            ro_locked,
+            AppCommand::ToggleReadOnlyLock.to_id(),
             t,
         ))
         .child(spacer())

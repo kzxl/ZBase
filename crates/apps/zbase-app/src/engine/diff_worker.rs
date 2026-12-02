@@ -216,13 +216,12 @@ pub(crate) fn collect_full_schema(
 }
 
 pub enum V3WorkerOp {
-    BenchmarkQuery { tab_idx: usize, sql: String, runs: usize },
+    BenchmarkQuery { sql: String, runs: usize },
     LoadErSchema,
 }
 
 pub enum V3WorkerOut {
     BenchmarkDone {
-        tab_idx: usize,
         result: Box<Result<BenchmarkStats, String>>,
     },
     ErSchemaLoaded {
@@ -232,10 +231,9 @@ pub enum V3WorkerOut {
 
 pub(crate) fn handle_v3_op(op: V3WorkerOp, session: Option<&dyn DbSession>) -> V3WorkerOut {
     match op {
-        V3WorkerOp::BenchmarkQuery { tab_idx, sql, runs } => {
+        V3WorkerOp::BenchmarkQuery { sql, runs } => {
             let res = run_benchmark_sync_session(session, &sql, runs).map_err(|e| e.to_string());
             V3WorkerOut::BenchmarkDone {
-                tab_idx,
                 result: Box::new(res),
             }
         }

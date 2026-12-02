@@ -90,7 +90,12 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::CodegenModal => {
             root = root.child(v3::codegen_modal::view_codegen_modal(app, ctx));
         }
-        _ => {}
+        ActiveOverlay::SafetyConfirmModal => {
+            root = root.child(v3::safety_modal::view_safety_confirm_modal(app, ctx));
+        }
+        ActiveOverlay::BenchmarkModal => {
+            root = root.child(v3::bench_vars::view_benchmark_modal(app, ctx));
+        }
     }
 
     if app.v2.context_menu.is_some() {

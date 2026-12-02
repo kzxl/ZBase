@@ -118,6 +118,7 @@ impl ZBaseApp {
                 self.quick_search.input.set_focused(false);
                 self.explorer_filter.set_focused(false);
                 self.drawer.clear_param_focus();
+                self.clear_sql_vars_focus();
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -129,6 +130,7 @@ impl ZBaseApp {
             AppCommand::FocusExplorerFilter => {
                 self.quick_search.input.set_focused(false);
                 self.drawer.clear_param_focus();
+                self.clear_sql_vars_focus();
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {

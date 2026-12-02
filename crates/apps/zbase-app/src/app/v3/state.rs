@@ -71,6 +71,7 @@ impl Default for CodegenState {
 
 #[derive(Default)]
 pub struct V3UiState {
+    pub read_only_lock: bool,
     pub profiler: ProfilerState,
     pub result_diff: ResultDiffState,
     pub er_diagram: ErDiagramState,

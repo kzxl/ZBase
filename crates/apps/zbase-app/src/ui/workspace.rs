@@ -209,6 +209,9 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
     if let Some(find_bar) = super::find_bar::view_find_bar(app, ctx) {
         root_col = root_col.child(find_bar);
     }
+    if let Some(vars_bar) = super::v3::bench_vars::view_sql_vars_bar(app, ctx) {
+        root_col = root_col.child(vars_bar);
+    }
     root_col = root_col.child(editor_el);
     if let Some(strip) = ac_strip {
         root_col = root_col.child(strip);

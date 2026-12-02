@@ -11,17 +11,15 @@ use zero_ui::StatusTone;
 impl ZBaseApp {
 
     pub fn trigger_run_query(&mut self) {
+        self.run_query_checked(false);
+    }
+
+    pub(crate) fn execute_resolved_sql(&mut self, sql: String) {
         if self.engine.has_worker() {
             let tab_idx = self.active_tab;
             let Some(tab) = self.tabs.get_mut(tab_idx) else {
                 return;
             };
-            let sql = tab
-                .editor
-                .selected_text()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&tab.editor.value)
-                .to_string();
             let timeout_secs = (self.query_timeout_secs > 0).then_some(self.query_timeout_secs);
             tab.last_executed_sql = sql.clone();
             tab.exec_state = QueryExecState::Executing;
@@ -29,12 +27,12 @@ impl ZBaseApp {
             self.engine
                 .dispatch_execute_with_target(tab_idx, sql, timeout_secs, override_target);
         } else {
-            self.execute_active_tab_sync();
+            self.execute_sql_on_tab_sync(sql);
         }
     }
 
     pub(crate) fn execute_active_tab_sync(&mut self) {
-        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+        let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
         let sql = tab
@@ -43,6 +41,13 @@ impl ZBaseApp {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&tab.editor.value)
             .to_string();
+        self.execute_sql_on_tab_sync(sql);
+    }
+
+    fn execute_sql_on_tab_sync(&mut self, sql: String) {
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
         tab.last_executed_sql = sql.clone();
         let db_name = self.active_db.clone();
         match self.engine.execute_sql_sync(&sql) {
