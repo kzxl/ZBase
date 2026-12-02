@@ -6,8 +6,8 @@ use crate::app::ZBaseApp;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
-use zbase_core::{AuthMode, ConnectionProfile, EnvTier, FileSecretVault};
-use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZTheme};
+use zbase_core::{AuthMode, ConnectionProfile, EnvTier, FileSecretVault, RuntimeSecret};
+use zero_ui::{run_headless_smoke_test, AppEvent, StatusTone, UiContext, ZTheme};
 
 fn temp_dir(prefix: &str) -> PathBuf {
     let nanos = SystemTime::now()
@@ -203,9 +203,10 @@ fn quick_connect_inline_remember_commits_only_on_connected_not_on_failure() {
     app.saved_profiles[0].save_password = true;
     app.pending_vault_op = Some(PendingVaultOp {
         profile_id: p_prod.id.clone(),
+        apply_vault_change: true,
         save_password: true,
         password: Some("OldPass".into()),
-        from_vault: true,
+        reopen_prompt_on_auth_fail: true,
     });
     app.handle_connect_failed_vault("Error 18456: Login failed for user 'sa'");
     assert_eq!(app.overlay, ActiveOverlay::QuickConnect);
@@ -214,9 +215,10 @@ fn quick_connect_inline_remember_commits_only_on_connected_not_on_failure() {
     // Successful connect commits pending vault write and updates save_password flag.
     app.pending_vault_op = Some(PendingVaultOp {
         profile_id: p_prod.id.clone(),
+        apply_vault_change: true,
         save_password: true,
         password: Some("GoodPass!".into()),
-        from_vault: false,
+        reopen_prompt_on_auth_fail: false,
     });
     app.commit_pending_vault_on_connected(&p_prod.id);
     assert!(app.saved_profiles[0].save_password);
@@ -227,6 +229,219 @@ fn quick_connect_inline_remember_commits_only_on_connected_not_on_failure() {
             .as_deref(),
         Some("GoodPass!")
     );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn session_cached_and_revealed_passwords_invalidate_on_host_or_username_change() {
+    let root = temp_dir("zbase_probe_binding");
+    let (mut app, mut ctx) = new_isolated_app(&root);
+
+    app.dispatch(AppCommand::NewConnectProfile, &mut ctx);
+    app.connect_form.host.value = "10.0.0.1".into();
+    app.connect_form.username.value = "sa".into();
+    app.connect_form.password.value = "Secret1".into();
+    app.connect_form.password_state = PasswordState::Edited;
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+
+    // 1. Cached session secret loaded via SelectSavedProfile must still invalidate on Host edit.
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    app.dispatch(AppCommand::SelectSavedProfile(0), &mut ctx);
+    assert_eq!(app.connect_form.password.value, "Secret1");
+    app.dispatch(AppCommand::FocusConnectField(ConnectField::Host), &mut ctx);
+    app.handle_connect_modal_event(&AppEvent::TextInput("2".into()), &mut ctx);
+    assert!(app.connect_form.password.value.is_empty());
+    assert!(app.connect_form.password.password);
+    assert_eq!(app.connect_form.password_state, PasswordState::Empty);
+
+    // 2. Revealed via Show from StoredUnchanged must still invalidate on Username edit.
+    app.session_secrets.clear();
+    app.dispatch(AppCommand::SelectSavedProfile(0), &mut ctx);
+    app.dispatch(AppCommand::ToggleConnectPasswordMask, &mut ctx);
+    assert_eq!(app.connect_form.password.value, "Secret1");
+    app.dispatch(AppCommand::FocusConnectField(ConnectField::Username), &mut ctx);
+    app.handle_connect_modal_event(&AppEvent::TextInput("2".into()), &mut ctx);
+    assert!(app.connect_form.password.value.is_empty());
+    assert!(app.connect_form.password.password);
+    assert_eq!(app.connect_form.password_state, PasswordState::Empty);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn ephemeral_connect_with_save_on_connect_false_does_not_write_vault() {
+    let root = temp_dir("zbase_probe_ephemeral");
+    let (mut app, mut ctx) = new_isolated_app(&root);
+    app.engine.start_worker(None);
+
+    app.dispatch(AppCommand::NewConnectProfile, &mut ctx);
+    app.connect_form.host.value = "127.0.0.1".into();
+    app.connect_form.username.value = "sa".into();
+    app.connect_form.password.value = "TempPass".into();
+    app.connect_form.password_state = PasswordState::Edited;
+    assert!(app.connect_form.remember_password);
+    app.dispatch(AppCommand::ToggleSaveOnConnect, &mut ctx);
+    assert!(!app.connect_form.save_on_connect);
+
+    app.dispatch(AppCommand::SubmitConnect, &mut ctx);
+    let id = app
+        .pending_vault_op
+        .as_ref()
+        .expect("pending op")
+        .profile_id
+        .clone();
+    app.commit_pending_vault_on_connected(&id);
+    assert!(!FileSecretVault::new(app.vault_path.clone()).contains(&id));
+    assert!(app.saved_profiles.is_empty());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn failed_cached_qc_evicts_secret_and_scrolls_filtered_prompt_into_view() {
+    let root = temp_dir("zbase_probe_qc_evict");
+    let (mut app, mut ctx) = new_isolated_app(&root);
+
+    for i in 0..10 {
+        let mut p = ConnectionProfile::mssql(
+            format!("Srv {i:02}"),
+            format!("10.0.0.{i}"),
+            1433,
+            "ERP",
+            EnvTier::Dev,
+            AuthMode::SqlPassword {
+                username: "sa".into(),
+            },
+            true,
+        );
+        p.id = format!("srv-{i}");
+        p.save_password = true;
+        app.saved_profiles.push(p);
+    }
+
+    // Target is last in sorted order (index 9 > QC_VISIBLE_CAP=7), with stale filter & focused explorer.
+    let target_id = app.saved_profiles[9].id.clone();
+    app.session_secrets
+        .insert(target_id.clone(), RuntimeSecret::with_password("BadPass"));
+    app.quick_connect.input.value = "zzz_no_match".into();
+    app.explorer_filter.set_focused(true);
+
+    app.dispatch(AppCommand::QuickConnectSelect(9), &mut ctx);
+    app.handle_connect_failed_vault("Error 18456: Login failed");
+
+    assert!(!app.session_secrets.contains_key(&target_id));
+    assert!(!app.explorer_filter.focused);
+    assert!(app.quick_connect.input.value.is_empty());
+    assert_eq!(app.overlay, ActiveOverlay::QuickConnect);
+    assert_eq!(app.quick_connect.password_prompt, Some(9));
+    assert_eq!(app.quick_connect.selected, 9);
+    assert!(app.quick_connect.scroll <= 9 && 9 < app.quick_connect.scroll + 7);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn clear_save_uncheck_remember_delete_edited_and_post_connect_preserve_mask_and_hygiene() {
+    let root = temp_dir("zbase_probe_hygiene");
+    let (mut app, mut ctx) = new_isolated_app(&root);
+
+    app.dispatch(AppCommand::NewConnectProfile, &mut ctx);
+    app.connect_form.host.value = "10.0.0.5".into();
+    app.connect_form.username.value = "sa".into();
+    app.connect_form.password.value = "Initial1".into();
+    app.connect_form.password_state = PasswordState::Edited;
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+    let id = app.saved_profiles[0].id.clone();
+    assert!(app.connect_form.password.password);
+
+    // Clear + Save removes vault entry, evicts session_secrets, and keeps mask enabled.
+    app.dispatch(AppCommand::ClearSavedPassword, &mut ctx);
+    assert!(app.connect_form.password.password);
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+    assert!(!FileSecretVault::new(app.vault_path.clone()).contains(&id));
+    assert!(!app.session_secrets.contains_key(&id));
+    assert!(!app.saved_profiles[0].save_password);
+
+    // Uncheck Remember + Save clears session_secrets too when password empty.
+    app.session_secrets
+        .insert(id.clone(), RuntimeSecret::with_password("Stale"));
+    app.dispatch(AppCommand::ToggleRememberPassword, &mut ctx);
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+    assert!(!app.session_secrets.contains_key(&id));
+
+    // Post-connect commit clears plaintext password from connect_form into StoredUnchanged.
+    app.dispatch(AppCommand::ToggleRememberPassword, &mut ctx);
+    app.connect_form.password.value = "AfterConn".into();
+    app.connect_form.password_state = PasswordState::Edited;
+    app.pending_vault_op = Some(PendingVaultOp {
+        profile_id: id.clone(),
+        apply_vault_change: true,
+        save_password: true,
+        password: Some("AfterConn".into()),
+        reopen_prompt_on_auth_fail: false,
+    });
+    app.commit_pending_vault_on_connected(&id);
+    assert!(app.connect_form.password.value.is_empty());
+    assert!(app.connect_form.password.password);
+    assert_eq!(app.connect_form.password_state, PasswordState::StoredUnchanged);
+
+    // Deleting currently edited profile resets StoredUnchanged state cleanly.
+    app.dispatch(AppCommand::DeleteSavedProfile(0), &mut ctx);
+    assert_eq!(app.connect_form.password_state, PasswordState::Empty);
+    assert!(app.connect_form.stored_binding.is_none());
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn save_error_notice_is_not_clobbered_and_missing_vault_preserves_prod_and_sspi_clears_user() {
+    let root = temp_dir("zbase_probe_misc");
+    let (mut app, mut ctx) = new_isolated_app(&root);
+
+    // Point vault_path to an existing directory so vault.set() fails -> notice stays Warning.
+    fs::create_dir_all(&app.vault_path).expect("dir as vault_path");
+    app.dispatch(AppCommand::NewConnectProfile, &mut ctx);
+    app.connect_form.host.value = "10.0.0.7".into();
+    app.connect_form.username.value = "sa".into();
+    app.connect_form.password.value = "Secret!".into();
+    app.connect_form.password_state = PasswordState::Edited;
+    app.dispatch(AppCommand::SaveConnectProfile, &mut ctx);
+    let notice = app.notice.as_ref().expect("notice");
+    assert_eq!(notice.tone, StatusTone::Warning);
+
+    // Prod profile with save_password=true retains remember_password=true when vault missing.
+    let mut prod = ConnectionProfile::mssql(
+        "ProdDB",
+        "10.0.0.8",
+        1433,
+        "DB",
+        EnvTier::Prod,
+        AuthMode::SqlPassword {
+            username: "prod_user".into(),
+        },
+        true,
+    );
+    prod.save_password = true;
+    let sspi = ConnectionProfile::mssql(
+        "WinDB",
+        "10.0.0.9",
+        1433,
+        "DB",
+        EnvTier::Dev,
+        AuthMode::WindowsIntegrated,
+        true,
+    );
+    app.saved_profiles = vec![prod, sspi];
+    app.dispatch(AppCommand::QuickConnectSelect(0), &mut ctx);
+    assert_eq!(app.quick_connect.password_prompt, Some(0));
+    assert!(app.quick_connect.remember_password);
+
+    // Selecting SSPI profile clears stale username from previous SqlPassword profile.
+    app.dispatch(AppCommand::SelectSavedProfile(0), &mut ctx);
+    assert_eq!(app.connect_form.username.value, "prod_user");
+    app.dispatch(AppCommand::SelectSavedProfile(1), &mut ctx);
+    assert!(app.connect_form.username.value.is_empty());
 
     let _ = fs::remove_dir_all(&root);
 }

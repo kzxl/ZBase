@@ -24,6 +24,24 @@ impl Default for VaultFile {
     }
 }
 
+enum VaultReadErr {
+    Io(DbError),
+    CorruptJson(String),
+    UnsupportedVersion(u32),
+}
+
+impl From<VaultReadErr> for DbError {
+    fn from(e: VaultReadErr) -> Self {
+        match e {
+            VaultReadErr::Io(err) => err,
+            VaultReadErr::CorruptJson(msg) => DbError::InvalidArgument(msg),
+            VaultReadErr::UnsupportedVersion(v) => {
+                DbError::InvalidArgument(format!("unsupported vault version {v}"))
+            }
+        }
+    }
+}
+
 /// Encrypted local-file credential store using ChaCha20 + HMAC-SHA256 (Encrypt-then-MAC).
 #[derive(Debug, Clone)]
 pub struct FileSecretVault {
@@ -76,7 +94,15 @@ impl FileSecretVault {
         let master = derive_master_key(&file_key);
         let hex_blob = encrypt_blob(&master, profile_id.as_bytes(), password.as_bytes())?;
         let mut vf = if self.vault_path.exists() {
-            self.load_vault_file()?
+            match self.load_vault_file_classified() {
+                Ok(vf) => vf,
+                Err(VaultReadErr::CorruptJson(_)) => {
+                    let backup = self.vault_path.with_extension("vault.corrupt");
+                    let _ = fs::rename(&self.vault_path, &backup);
+                    VaultFile::default()
+                }
+                Err(other) => return Err(other.into()),
+            }
         } else {
             VaultFile::default()
         };
@@ -101,9 +127,7 @@ impl FileSecretVault {
         if key_path.exists() {
             return read_key_file(&key_path);
         }
-        if let Some(parent) = key_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        ensure_parent_dir(&key_path)?;
         let mut key = [0u8; KEY_LEN];
         fill_random(&mut key)?;
         let hex = encode_hex(&key);
@@ -112,29 +136,35 @@ impl FileSecretVault {
     }
 
     fn load_vault_file(&self) -> Result<VaultFile, DbError> {
+        self.load_vault_file_classified().map_err(Into::into)
+    }
+
+    fn load_vault_file_classified(&self) -> Result<VaultFile, VaultReadErr> {
         if !self.vault_path.exists() {
             return Ok(VaultFile::default());
         }
-        let raw = fs::read_to_string(&self.vault_path)?;
+        let raw = fs::read_to_string(&self.vault_path).map_err(|e| VaultReadErr::Io(e.into()))?;
         let vf: VaultFile =
-            serde_json::from_str(&raw).map_err(|e| DbError::InvalidArgument(e.to_string()))?;
+            serde_json::from_str(&raw).map_err(|e| VaultReadErr::CorruptJson(e.to_string()))?;
         if vf.version != VAULT_VERSION {
-            return Err(DbError::InvalidArgument(format!(
-                "unsupported vault version {}",
-                vf.version
-            )));
+            return Err(VaultReadErr::UnsupportedVersion(vf.version));
         }
         Ok(vf)
     }
 
     fn save_vault_file(&self, vf: &VaultFile) -> Result<(), DbError> {
-        if let Some(parent) = self.vault_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        ensure_parent_dir(&self.vault_path)?;
         let json = serde_json::to_string_pretty(vf)
             .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
         atomic_write_restricted(&self.vault_path, json.as_bytes())
     }
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), DbError> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(())
 }
 
 fn read_key_file(path: &Path) -> Result<[u8; KEY_LEN], DbError> {
@@ -223,6 +253,36 @@ mod tests {
         vault.remove("p1").expect("remove p1");
         assert_eq!(vault.get("p1").expect("after remove"), None);
         assert!(!vault.contains("p1"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_vault_path_without_parent_dir_and_corrupt_json_recovery() {
+        assert!(ensure_parent_dir(Path::new("secrets.vault")).is_ok());
+
+        let dir = temp_vault_dir("zbase_vault_corrupt");
+        let vault_path = dir.join("secrets.vault");
+        let vault = FileSecretVault::new(vault_path.clone());
+        fs::create_dir_all(&dir).expect("mkdir");
+
+        // Truncated/corrupt JSON returns Err on get(), but set() quarantines and recovers.
+        fs::write(&vault_path, "{broken json").expect("write corrupt");
+        assert!(vault.get("p1").is_err());
+        vault.set("p1", "FreshPass").expect("recover on set");
+        assert!(vault_path.with_extension("vault.corrupt").exists());
+        assert_eq!(
+            vault.get("p1").expect("get recovered").as_deref(),
+            Some("FreshPass")
+        );
+
+        // Unsupported future version must fail closed rather than overwriting.
+        fs::write(
+            &vault_path,
+            r#"{"version":99,"entries":{"p1":"deadbeef"}}"#,
+        )
+        .expect("write v99");
+        assert!(vault.set("p2", "NewPass").is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

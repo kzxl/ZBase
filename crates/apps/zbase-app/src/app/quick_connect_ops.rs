@@ -95,7 +95,17 @@ impl ZBaseApp {
             .and_then(|s| s.password.as_deref())
             .is_some_and(|pw| !pw.is_empty());
         if has_cached {
-            self.pending_vault_op = None;
+            self.pending_vault_op = if profile.requires_password() {
+                Some(super::vault_ops::PendingVaultOp {
+                    profile_id: profile.id.clone(),
+                    apply_vault_change: false,
+                    save_password: profile.save_password,
+                    password: None,
+                    reopen_prompt_on_auth_fail: true,
+                })
+            } else {
+                None
+            };
             self.connect_with_profile(profile, cached.unwrap_or_else(RuntimeSecret::empty));
             return;
         }
@@ -103,9 +113,10 @@ impl ZBaseApp {
             if let Some(pw) = self.load_vault_password(&profile.id) {
                 self.pending_vault_op = Some(super::vault_ops::PendingVaultOp {
                     profile_id: profile.id.clone(),
+                    apply_vault_change: true,
                     save_password: true,
                     password: Some(pw.clone()),
-                    from_vault: true,
+                    reopen_prompt_on_auth_fail: true,
                 });
                 self.connect_with_profile(profile, RuntimeSecret::with_password(pw));
                 return;
@@ -115,7 +126,8 @@ impl ZBaseApp {
             self.quick_connect.password_prompt = Some(profile_idx);
             self.quick_connect.password_input.clear();
             self.quick_connect.password_input.password = true;
-            self.quick_connect.remember_password = profile.env != zbase_core::EnvTier::Prod;
+            self.quick_connect.remember_password =
+                profile.save_password || profile.env != zbase_core::EnvTier::Prod;
             self.quick_connect.input.set_focused(false);
             self.quick_connect.password_input.set_focused(true);
             ctx.set_focus(Some(AppCommand::FocusQuickConnectPassword.to_id()));
@@ -135,9 +147,10 @@ impl ZBaseApp {
         let pw = self.quick_connect.password_input.value.clone();
         self.pending_vault_op = Some(super::vault_ops::PendingVaultOp {
             profile_id: profile.id.clone(),
+            apply_vault_change: true,
             save_password: self.quick_connect.remember_password,
             password: Some(pw.clone()),
-            from_vault: false,
+            reopen_prompt_on_auth_fail: false,
         });
         let secret = RuntimeSecret::with_password(pw);
         ctx.set_focus(None);

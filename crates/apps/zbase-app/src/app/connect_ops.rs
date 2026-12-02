@@ -21,13 +21,13 @@ impl ZBaseApp {
         }
     }
 
-    pub(crate) fn upsert_saved_profile(&mut self, profile: ConnectionProfile) {
+    pub(crate) fn upsert_saved_profile(&mut self, profile: ConnectionProfile) -> bool {
         if let Some(existing) = self.saved_profiles.iter_mut().find(|p| p.id == profile.id) {
             *existing = profile;
         } else {
             self.saved_profiles.push(profile);
         }
-        self.persist_profiles();
+        self.persist_profiles()
     }
 
     pub(crate) fn touch_profile_last_used(&mut self, profile_id: &str) {
@@ -109,9 +109,10 @@ impl ZBaseApp {
         self.pending_vault_op = if profile.requires_password() {
             Some(PendingVaultOp {
                 profile_id: profile.id.clone(),
+                apply_vault_change: self.connect_form.save_on_connect,
                 save_password: desired_remember,
                 password: secret.password.clone(),
-                from_vault,
+                reopen_prompt_on_auth_fail: from_vault && self.connect_form.save_on_connect,
             })
         } else {
             None
@@ -139,19 +140,22 @@ impl ZBaseApp {
         let (mut profile, secret) = self.build_form_profile_and_secret();
         let name = profile.name.clone();
         self.connect_form.editing_profile_id = Some(profile.id.clone());
-        self.save_form_vault_secret(&mut profile, &secret);
-        if secret
-            .password
-            .as_deref()
-            .is_some_and(|pw| !pw.is_empty())
+        let vault_ok = self.save_form_vault_secret(&mut profile, &secret);
+        if profile.requires_password()
+            && secret
+                .password
+                .as_deref()
+                .is_some_and(|pw| !pw.is_empty())
         {
             self.session_secrets.insert(profile.id.clone(), secret);
         }
-        self.upsert_saved_profile(profile);
-        self.notice = Some(NoticeBanner {
-            message: format!("Saved connection profile: {name}"),
-            tone: StatusTone::Success,
-        });
+        let profile_ok = self.upsert_saved_profile(profile);
+        if vault_ok && profile_ok {
+            self.notice = Some(NoticeBanner {
+                message: format!("Saved connection profile: {name}"),
+                tone: StatusTone::Success,
+            });
+        }
     }
 
     pub(crate) fn delete_saved_profile(&mut self, idx: usize) {
@@ -163,6 +167,10 @@ impl ZBaseApp {
         let _ = self.secret_vault().remove(&removed.id);
         if self.connect_form.editing_profile_id.as_deref() == Some(removed.id.as_str()) {
             self.connect_form.editing_profile_id = None;
+            self.connect_form.password.clear();
+            self.connect_form.password.password = true;
+            self.connect_form.password_state = PasswordState::Empty;
+            self.connect_form.stored_binding = None;
         }
         self.connect_form.pending_delete = None;
         let max_scroll = self.saved_profiles.len().saturating_sub(CM_VISIBLE_CAP);

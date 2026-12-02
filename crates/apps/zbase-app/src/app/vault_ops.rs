@@ -1,16 +1,17 @@
 use super::command::{AppCommand, ConnectField};
-use super::connect_state::PasswordState;
+use super::connect_state::{ConnectEnvFilter, PasswordState, QC_VISIBLE_CAP};
 use super::state::{ActiveOverlay, NoticeBanner};
 use super::ZBaseApp;
-use zbase_core::{ConnectionProfile, FileSecretVault, RuntimeSecret};
+use zbase_core::{ConnectionProfile, EnvTier, FileSecretVault, RuntimeSecret};
 use zero_ui::{StatusTone, UiContext};
 
 #[derive(Debug, Clone)]
 pub struct PendingVaultOp {
     pub profile_id: String,
+    pub apply_vault_change: bool,
     pub save_password: bool,
     pub password: Option<String>,
-    pub from_vault: bool,
+    pub reopen_prompt_on_auth_fail: bool,
 }
 
 impl ZBaseApp {
@@ -64,11 +65,10 @@ impl ZBaseApp {
             self.connect_form.password.cursor = self.connect_form.password.value.len();
             self.connect_form.password.password = false;
             self.connect_form.password_state = PasswordState::Edited;
-            self.connect_form.stored_binding = None;
         } else {
             self.connect_form.password_state = PasswordState::Empty;
             self.connect_form.stored_binding = None;
-            self.connect_form.password.password = false;
+            self.connect_form.password.password = true;
             self.notice = Some(NoticeBanner {
                 message: "Saved password unavailable; please re-enter password.".into(),
                 tone: StatusTone::Warning,
@@ -80,25 +80,27 @@ impl ZBaseApp {
         &mut self,
         profile: &mut ConnectionProfile,
         secret: &RuntimeSecret,
-    ) {
+    ) -> bool {
         let vault = self.secret_vault();
-        if !profile.requires_password() {
+        if !profile.requires_password() || !self.connect_form.remember_password {
             let _ = vault.remove(&profile.id);
             profile.save_password = false;
-            return;
-        }
-        if !self.connect_form.remember_password {
-            let _ = vault.remove(&profile.id);
-            profile.save_password = false;
-            return;
+            if !profile.requires_password()
+                || secret.password.as_deref().is_none_or(str::is_empty)
+            {
+                self.session_secrets.remove(&profile.id);
+            }
+            return true;
         }
         if self.connect_form.password_state == PasswordState::StoredUnchanged {
             profile.save_password = vault.contains(&profile.id);
-            return;
+            return true;
         }
         let Some(pw) = secret.password.as_deref().filter(|s| !s.is_empty()) else {
+            let _ = vault.remove(&profile.id);
+            self.session_secrets.remove(&profile.id);
             profile.save_password = false;
-            return;
+            return true;
         };
         match vault.set(&profile.id, pw) {
             Ok(()) => {
@@ -106,8 +108,10 @@ impl ZBaseApp {
                 let user = self.connect_form.username.value.trim().to_string();
                 let host = self.connect_form.host.value.trim().to_string();
                 self.connect_form.password.clear();
+                self.connect_form.password.password = true;
                 self.connect_form.password_state = PasswordState::StoredUnchanged;
                 self.connect_form.stored_binding = Some((host, user));
+                true
             }
             Err(err) => {
                 profile.save_password = false;
@@ -115,6 +119,7 @@ impl ZBaseApp {
                     message: format!("Saved profile, but vault write failed: {err}"),
                     tone: StatusTone::Warning,
                 });
+                false
             }
         }
     }
@@ -123,7 +128,7 @@ impl ZBaseApp {
         let Some(op) = self.pending_vault_op.take() else {
             return;
         };
-        if op.profile_id != connected_profile_id {
+        if !op.apply_vault_change || op.profile_id != connected_profile_id {
             return;
         }
         let vault = self.secret_vault();
@@ -141,6 +146,16 @@ impl ZBaseApp {
                                 p.save_password = true;
                                 changed = true;
                             }
+                        }
+                        if self.connect_form.editing_profile_id.as_deref()
+                            == Some(op.profile_id.as_str())
+                        {
+                            let host = self.connect_form.host.value.trim().to_string();
+                            let user = self.connect_form.username.value.trim().to_string();
+                            self.connect_form.password.clear();
+                            self.connect_form.password.password = true;
+                            self.connect_form.password_state = PasswordState::StoredUnchanged;
+                            self.connect_form.stored_binding = Some((host, user));
                         }
                     }
                     Err(err) => {
@@ -174,7 +189,7 @@ impl ZBaseApp {
             return;
         };
         self.session_secrets.remove(&op.profile_id);
-        if !op.from_vault || !is_auth_failure(error) {
+        if !op.reopen_prompt_on_auth_fail || !is_auth_failure(error) {
             return;
         }
         let Some(idx) = self
@@ -184,7 +199,14 @@ impl ZBaseApp {
         else {
             return;
         };
-        let remember = self.saved_profiles[idx].save_password;
+        let remember =
+            self.saved_profiles[idx].save_password || self.saved_profiles[idx].env != EnvTier::Prod;
+        self.unfocus_workspace_inputs();
+        self.quick_connect.input.clear();
+        let filtered = self.filtered_profile_indices("", ConnectEnvFilter::All);
+        let pos = filtered.iter().position(|&i| i == idx).unwrap_or(0);
+        self.quick_connect.selected = pos;
+        self.quick_connect.scroll = pos.saturating_sub(QC_VISIBLE_CAP - 1);
         self.quick_connect.password_prompt = Some(idx);
         self.quick_connect.password_input.clear();
         self.quick_connect.password_input.password = true;
@@ -201,6 +223,7 @@ impl ZBaseApp {
 
     pub(crate) fn clear_saved_form_password(&mut self, ctx: &mut UiContext) {
         self.connect_form.password.clear();
+        self.connect_form.password.password = true;
         self.connect_form.password_state = PasswordState::Empty;
         self.connect_form.stored_binding = None;
         self.connect_form.focus_field(ConnectField::Password);
@@ -227,9 +250,7 @@ impl ZBaseApp {
         {
             self.connect_form.password_state = PasswordState::Edited;
             self.connect_form.stored_binding = None;
-        } else if matches!(field, ConnectField::Host | ConnectField::Username)
-            && self.connect_form.password_state == PasswordState::StoredUnchanged
-        {
+        } else if matches!(field, ConnectField::Host | ConnectField::Username) {
             let h = self.connect_form.host.value.trim();
             let u = self.connect_form.username.value.trim();
             let mismatch = self
@@ -238,6 +259,8 @@ impl ZBaseApp {
                 .as_ref()
                 .is_some_and(|(bh, bu)| bh != h || bu != u);
             if mismatch {
+                self.connect_form.password.clear();
+                self.connect_form.password.password = true;
                 self.connect_form.password_state = PasswordState::Empty;
                 self.connect_form.stored_binding = None;
             }

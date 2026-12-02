@@ -218,6 +218,7 @@ impl ConnectFormState {
         match &profile.auth {
             AuthMode::WindowsIntegrated => {
                 self.windows_auth = true;
+                self.username = input_with("", false);
             }
             AuthMode::SqlPassword { username } => {
                 self.windows_auth = false;
@@ -226,6 +227,7 @@ impl ConnectFormState {
             }
             AuthMode::None => {
                 self.windows_auth = false;
+                self.username = input_with("", false);
             }
         }
         self.remember_password = profile.save_password;
@@ -236,7 +238,7 @@ impl ConnectFormState {
         if let Some(pw) = cached_pw {
             self.password = input_with(pw, true);
             self.password_state = PasswordState::Edited;
-            self.stored_binding = None;
+            self.stored_binding = Some((profile.host.clone(), resolved_user));
         } else if profile.requires_password() && profile.save_password {
             self.password = input_with("", true);
             self.password_state = PasswordState::StoredUnchanged;
