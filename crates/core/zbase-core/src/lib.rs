@@ -10,9 +10,11 @@
 )]
 
 pub mod catalog;
+pub mod ddl;
 pub mod driver;
 pub mod error;
 pub mod export;
+pub mod export_extra;
 pub mod value;
 pub mod vault;
 mod vault_crypto;
@@ -28,6 +30,9 @@ pub use driver::{
 };
 pub use error::DbError;
 pub use export::{export_csv, export_csv_file, export_json, export_json_file};
+pub use export_extra::{
+    export_markdown, export_markdown_file, export_sql_insert, export_sql_insert_file,
+};
 pub use value::{
     ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,
 };

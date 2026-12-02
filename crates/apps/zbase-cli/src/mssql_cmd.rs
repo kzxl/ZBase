@@ -1,14 +1,13 @@
+use crate::export_cmd::{apply_export_flags, flag_value};
+use crate::plan_cmd::run_and_print_plan;
+use crate::print_result_set;
 use std::fs;
 use std::path::PathBuf;
 use zbase_catalog::CatalogIndex;
-use zbase_core::{
-    export_csv_file, AuthMode, ConnectionProfile, DbDriver, DbError, EnvTier, RuntimeSecret,
-};
+use zbase_core::{AuthMode, ConnectionProfile, DbDriver, DbError, EnvTier, RuntimeSecret};
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, object_rel_path, pull_objects_to_dir, unified_diff, DriftKind};
 use zbase_mssql::MssqlDriver;
-
-use crate::print_result_set;
 
 pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
     if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
@@ -28,17 +27,21 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             for rs in &out.result_sets {
                 print_result_set(rs);
             }
-            if let Some(csv_path) = flag_value(&rest, "--export-csv") {
-                if let Some(first_rs) = out.result_sets.first() {
-                    let count = export_csv_file(first_rs, PathBuf::from(csv_path).as_path())?;
-                    println!("Exported {count} row(s) to {csv_path}");
-                }
+            if let Some(first_rs) = out.result_sets.first() {
+                apply_export_flags(&rest, first_rs, true)?;
             }
             for msg in &out.messages {
                 println!("[{:?}] {}", msg.severity, msg.text);
             }
             println!("Elapsed: {} ms", out.elapsed_ms);
             Ok(())
+        }
+        "plan" => {
+            let sql = rest.first().ok_or_else(|| {
+                DbError::InvalidArgument("missing SQL argument after 'plan'".into())
+            })?;
+            let actual = rest.iter().any(|a| a == "--actual");
+            run_and_print_plan(session.as_ref(), sql, actual)
         }
         "sp-pull" => {
             let out_dir: PathBuf = flag_value(&rest, "--out").unwrap_or(".").into();
@@ -141,7 +144,7 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             Ok(())
         }
         other => Err(DbError::InvalidArgument(format!(
-            "unknown mssql action '{other}' (expected query, sp-pull, git-drift, sp-search, or schema)"
+            "unknown mssql action '{other}' (expected query, plan, sp-pull, git-drift, sp-search, or schema)"
         ))),
     }
 }
@@ -257,11 +260,6 @@ fn next_val(args: &[String], idx: usize, flag: &str) -> Result<String, DbError> 
         .ok_or_else(|| DbError::InvalidArgument(format!("missing value after {flag}")))
 }
 
-fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    let pos = args.iter().position(|a| a == flag)?;
-    args.get(pos + 1).map(String::as_str)
-}
-
 fn print_mssql_help() {
     println!(
         "Usage: zbase-cli mssql [OPTIONS] <ACTION>\n\
@@ -279,7 +277,8 @@ fn print_mssql_help() {
          \x20 --read-only             Block mutating statements\n\
          \n\
          Actions:\n\
-         \x20 query \"<sql>\" [--export-csv <path>]  Execute T-SQL batches\n\
+         \x20 query \"<sql>\" [--export-csv|--export-json|--export-md|--export-sql <path>] [--table <name>]\n\
+         \x20 plan \"<sql>\" [--actual]\n\
          \x20 sp-pull --out <dir> [--alias <name>]\n\
          \x20 git-drift --repo <dir> [--alias <name>]\n\
          \x20 sp-search --query \"<term>\"\n\
@@ -362,5 +361,11 @@ mod tests {
         assert!(parse_mssql_args(&vec_args(&["--port", "abc", "query"])).is_err());
         assert!(parse_mssql_args(&vec_args(&["--env", "qa", "query"])).is_err());
         assert!(parse_mssql_args(&vec_args(&["--user", "sa", "query"])).is_err());
+
+        let (_, _, plan_act, plan_rest) =
+            parse_mssql_args(&vec_args(&["--db", "KhoMOP", "plan", "SELECT 1", "--actual"]))
+                .expect("plan parse");
+        assert_eq!(plan_act, "plan");
+        assert_eq!(plan_rest, vec!["SELECT 1", "--actual"]);
     }
 }

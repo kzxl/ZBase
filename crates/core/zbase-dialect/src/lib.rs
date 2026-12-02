@@ -10,7 +10,10 @@
 )]
 
 pub mod canonical;
+pub mod formatter;
+mod lexer;
 pub mod splitter;
 
 pub use canonical::canonicalize_sql;
+pub use formatter::{format_sql, FormatOptions};
 pub use splitter::{split_batches, SqlDialectKind};

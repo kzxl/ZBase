@@ -4830,6 +4830,7 @@ dependencies = [
  "zbase-dialect",
  "zbase-git",
  "zbase-mssql",
+ "zbase-plan",
  "zbase-sqlite",
 ]
 
