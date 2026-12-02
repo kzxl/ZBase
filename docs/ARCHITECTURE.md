@@ -1,25 +1,25 @@
 # ZBase Architecture Specification
 
-`ZBase` is a fast, lightweight, multi-database desktop workbench and CLI toolkit written in pure Rust. It prioritizes **SQL Server (MSSQL)** productivity—visual Stored Procedure execution, sub-20ms full-text object search, dependency graphs, and Git-backed drift detection—while keeping the core driver seam clean for PostgreSQL, MySQL/MariaDB, SQLite, and Phase 2 `ZEXT v1` plugins.
+`ZBase` is a fast, lightweight, multi-database desktop workbench and CLI toolkit written in pure Rust. It prioritizes **SQL Server (MSSQL)** productivity—visual Stored Procedure execution, sub-20ms full-text object search, dependency graphs, and Git-backed drift detection—while bundling native pure-Rust drivers for **PostgreSQL**, **MySQL/MariaDB**, and **SQLite**, and keeping the extension seam ready for Phase 2 `ZEXT v1` plugins.
 
 ---
 
 ## 1. Crate Dependency DAG
 
 ```text
-Layer 3 (Frontends)    :   zbase-app (ZeroUI MVU)        zbase-cli (Headless)
-                                   \                          /
-Layer 2 (Drivers)      :      zbase-mssql      zbase-sqlite     (+ pg/mysql)
-                                   \              |          /
-Layer 1 (Services)     :       zbase-catalog    zbase-git    (zbase-vault)
+Layer 3 (Frontends)    :      zbase-app (ZeroUI MVU)              zbase-cli (Headless)
+                                    \                                  /
+Layer 2 (Drivers)      :   zbase-mssql   zbase-postgres   zbase-mysql   zbase-sqlite
+                                    \          |              |           /
+Layer 1 (Services)     :       zbase-plan    zbase-catalog    zbase-git
                                          \          |          /
 Layer 0 (Pure Core)    :            zbase-core  <---  zbase-dialect
 ```
 
 - **Strict Unidirectional Boundaries**:
-  - `zbase-app/src/ui/` only reads `&ZBaseApp` and `UiContext`; it never touches drivers, SQLite, or filesystem APIs.
-  - `zbase-app/src/engine/` bridges `zbase-core`, `zbase-catalog`, `zbase-git`, and driver crates (`zbase-sqlite`, `zbase-mssql`).
-  - `zbase-dialect` has zero network or I/O dependencies so lexer/batch-splitter/canonicalizer benchmarks and tests run standalone.
+  - `zbase-app/src/ui/` (including `ui/v3/` and `ui/result_grid/`) only reads `&ZBaseApp` and `&UiContext`; it never touches drivers, SQLite, or filesystem APIs.
+  - `zbase-app/src/engine/` bridges `zbase-core`, `zbase-catalog`, `zbase-git`, `zbase-plan`, and all four driver crates (`zbase-mssql`, `zbase-postgres`, `zbase-mysql`, `zbase-sqlite`).
+  - `zbase-dialect` has zero network or I/O dependencies so lexer, highlighter, formatter, autocomplete, editor text ops, variable substitution, and batch splitter run standalone.
 
 ---
 
@@ -29,10 +29,10 @@ Layer 0 (Pure Core)    :            zbase-core  <---  zbase-dialect
 
 1. **`A1` — Unidirectional Data Flow & Bijective `AppCommand`**: Every click, tab switch, tree selection, drawer toggle, and hotkey resolves to a single `enum AppCommand` with bijective `to_id() -> ActionId` and `from_id(ActionId) -> Option<Self>`, verified by unit tests.
 2. **`A2` — 4-Layer MVU Modules (`zbase-app/src/`)**:
-   - `platform/`: Config serialization and localized UI strings (`i18n`).
-   - `engine/`: Active `DbSession`, `CatalogIndex` (FTS5), `zbase-git` drift helper, and worker dispatch bridge.
-   - `app/`: Algebraic state ADTs, `AppCommand`, pure `keybindings`, and `ZApplication::update`.
-   - `ui/`: Pure declarative views (`&ZBaseApp`, `&UiContext`) -> `Element`.
+   - `platform/`: Config serialization and 8-language UI strings (`i18n`, `i18n_ext`, `i18n_v3*`).
+   - `engine/`: Active `DbSession`, `CatalogIndex` (FTS5), `zbase-git` drift helper, and async worker dispatch bridge (`worker.rs`, `plan_worker.rs`, `diff_worker.rs`).
+   - `app/`: Algebraic state ADTs, `AppCommand` (segmented across `app/command/`), pure `keybindings`, and modular feature slices (`app/v3/` for profiler, result diff, ER diagram, codegen, safety guard, SQL variables, and benchmark).
+   - `ui/`: Pure declarative views (`&ZBaseApp`, `&UiContext`) -> `Element` (`ui/result_grid/`, `ui/v3/`).
 3. **`A3` — Algebraic State Machines**: Mutually exclusive modes use enums (`SessionState`, `RightDrawer`, `ActiveOverlay`)—never overlapping booleans.
 4. **`A4` — Non-Blocking UI & Dual-Channel Streaming**:
    - **Coalescing (`send_latest` / drop-oldest)**: Used for interactive FTS5 Quick Search, autocomplete, and diff previews so stale keystroke work is discarded via `GenerationGate`.
@@ -42,26 +42,27 @@ Layer 0 (Pure Core)    :            zbase-core  <---  zbase-dialect
 
 ---
 
-## 3. MSSQL-First Core & Capability Traits
+## 3. Multi-Driver Core, Capability Traits & Pure Analytics (`zbase-core`)
 
 Instead of flattening all databases to a lowest-common-denominator interface, `zbase-core` defines:
 
-- **Mandatory Core (`DbDriver`, `DbSession`)**: Connection metadata, batch query execution returning columnar `ResultSet` + ordered `QueryMessage`s, hierarchical `CatalogNode` browsing, and `EnvGuard` safety checks. `zbase-mssql` uses Microsoft's official `mssql-rs` / `mssql-tds` transport (supporting SQL Auth, Windows SSPI/GSSAPI, TLS/Schannel, and SQL Browser).
-- **Optional Capability Extensions (`ProgrammableExt`)**: Exposes `ProgrammableObject` definitions (`Procedure`, `View`, `Function`, `Trigger`), `ParameterDef` metadata (`IN`/`OUT`/`INOUT`), `ObjectDependency` edges (`Uses` / `Used By`), and idempotent `CREATE OR ALTER` script synthesis.
+- **Mandatory Core (`DbDriver`, `DbSession`)**: Connection metadata, batch query execution returning columnar `ResultSet` + ordered `QueryMessage`s, hierarchical `CatalogNode` browsing, table & Foreign Key (`TableForeignKeyInfo`) introspection across all four drivers, query cancellation handles, and `EnvGuard` (`check_sql` + `analyze_sql` with impact preview SQL). `zbase-mssql` uses Microsoft's official `mssql-rs` / `mssql-tds` transport (SQL Auth, Windows SSPI/GSSAPI, TLS/Schannel, SQL Browser); PostgreSQL, MySQL, and SQLite run pure-Rust native transports.
+- **Optional Capability Extensions (`ProgrammableExt`, `MonitorExt`)**: Exposes `ProgrammableObject` definitions (`Procedure`, `View`, `Function`, `Trigger`), `ParameterDef` metadata (`IN`/`OUT`/`INOUT`), `ObjectDependency` edges (`Uses` / `Used By`), `CREATE OR ALTER` script synthesis, live session/storage monitoring, and remote session termination.
+- **Pure-Rust Analytics, Diff, Codegen & I/O Modules**: `profiler` (column distributions & grid quick stats), `er_diagram` (graph layout, Mermaid ERD export, FK row jump SQL), `result_diff` (baseline row/cell diffing), `schema_diff` (cross-env table/programmable diff & migration synthesis), `codegen` (`C#`, `Rust`, `TypeScript`, `JSON Schema`), `grid_edit` (staged PK-guarded DML), `import_data` (CSV/JSON), `export`/`export_extra`/`export_xlsx`, and encrypted `vault` storage.
 
 ---
 
-## 4. Visual SP Management, FTS5 Catalog & Git Sync
+## 4. Visual SP Management, Execution Plans, FTS5 Catalog & Git Sync
 
-- **Local FTS5 Index (`zbase-catalog`)**: Syncs `sys.sql_modules` and `sys.sql_expression_dependencies` into a bundled SQLite `FTS5` virtual table (`objects_fts`) and `dependencies` table for sub-20ms full-body code search and impact analysis without querying production servers on every keystroke.
+- **Execution Plan Analyzer (`zbase-plan`)**: Parses MSSQL Showplan XML, PostgreSQL/MySQL `EXPLAIN` JSON, and SQLite `EXPLAIN QUERY PLAN` into a unified operator tree with exclusive timing/cost/reads metrics, scan/row-mismatch diagnostics, and missing-index DDL hints.
+- **Local FTS5 Index (`zbase-catalog`)**: Syncs database modules, dependencies, query history, and reusable SQL snippets into bundled SQLite `FTS5` tables for sub-20ms full-body search without querying production servers on every keystroke.
 - **Visual SP Runner (`zbase-mssql`)**: Builds typed `EXEC` scripts from `sys.parameters` with optional `DryRun` mode (`BEGIN TRAN; ... ROLLBACK TRAN;`) to test write procedures safely.
-- **DB ⇄ Git Sync (`zbase-git`)**:
-  - Maps programmable objects deterministically to `databases/<db_alias>/<schema>/<kind_dir>/<name>.sql` with path traversal protection.
-  - Normalizes line endings, `SET ANSI_NULLS`/`SET QUOTED_IDENTIFIER` headers, and `CREATE`/`ALTER` verbs via `zbase-dialect::canonicalize_sql` before SHA-256 comparison (`DriftKind`: `InSync`, `ModifiedOnDb`, `NewOnDb`, `DeletedOnDb`).
-  - Tables are treated as read-only DDL snapshots for diff/review; schema mutations belong in ordered migrations rather than destructive overwrites.
+- **2-Way DB ⇄ Git Sync (`zbase-git`)**:
+  - Maps programmable objects and table DDL snapshots deterministically under the configured Git workspace directory with path traversal protection.
+  - Normalizes line endings, `SET ANSI_NULLS`/`SET QUOTED_IDENTIFIER` headers, and `CREATE`/`ALTER` verbs via `zbase-dialect::canonicalize_sql` before SHA-256 comparison (`DriftKind`: `InSync`, `ModifiedOnDb`, `NewOnDb`, `DeletedOnDb`), and supports direct DB-to-Git pull sync and script deployment.
 
 ---
 
 ## 5. Phase 2 `ZEXT v1` Plugin Roadmap
 
-Heavy or C-ABI-bound database drivers (such as Oracle `ODPI-C`, ODBC, or optional PostgreSQL/MySQL/MongoDB adapters) will be packaged as lazy-loaded `ZEXT v1` extensions (`extensions/zext.db.<name>/manifest.json` + `bin/<os>-<arch>/`) via `zero-ext-abi`, keeping the core `zbase` binary compact with zero DLLs loaded at startup.
+With MSSQL, PostgreSQL, MySQL/MariaDB, and SQLite built in as pure-Rust workspace drivers, heavy or C-ABI-bound database adapters (such as Oracle `ODPI-C`, ODBC, or MongoDB) will be packaged as lazy-loaded `ZEXT v1` extensions (`extensions/zext.db.<name>/manifest.json` + `bin/<os>-<arch>/`) via `zero-ext-abi`, keeping the core `zbase` binary compact with zero DLLs loaded at startup.
