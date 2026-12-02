@@ -10,6 +10,7 @@ mod settings_modal;
 mod sidebar;
 mod sidebar_rows;
 mod snippets_modal;
+mod sql_editor;
 mod statusbar;
 mod titlebar;
 mod workspace;

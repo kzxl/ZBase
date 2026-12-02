@@ -206,3 +206,30 @@ fn git_deploy_table_ddl_snapshot_dep_nav_monitor_and_timeout_work() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sql_editor_renders_syntax_highlighting_with_selection_and_caret_in_dark_and_light() {
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.bootstrap(&mut ctx);
+
+    {
+        let tab = &mut app.tabs[app.active_tab];
+        tab.editor.value =
+            "SELECT TOP 10 COUNT(*), @UserId\nFROM dbo.Invoices -- note\nWHERE Note = 'ok';"
+                .into();
+        tab.editor.set_focused(true);
+        tab.editor.cursor = 14;
+    }
+    let (nodes_dark, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_dark > 0);
+
+    {
+        let tab = &mut app.tabs[app.active_tab];
+        tab.editor.anchor = Some(0);
+        tab.editor.cursor = 6;
+    }
+    ctx.theme = ZTheme::clean_light();
+    let (nodes_light, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_light > 0);
+}

@@ -5,7 +5,7 @@ use zbase_core::{MessageSeverity, QueryOutput};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_empty_state,
     z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state,
-    z_textarea, z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
+    z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -83,7 +83,7 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         return col().flex_1().h_full().p(12.0).child(tab_bar);
     };
 
-    let editor_el = z_textarea(
+    let editor_el = super::sql_editor::view_sql_editor(
         &active.editor,
         "Write SQL or T-SQL batch (separated by GO)...",
         app.editor_rows,

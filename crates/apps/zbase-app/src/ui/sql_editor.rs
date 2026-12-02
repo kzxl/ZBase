@@ -1,0 +1,336 @@
+use zbase_dialect::{highlight_sql_lines, HighlightSpan, SqlHighlightKind};
+use zero_ui::{
+    box_el, col, row, spacer, text, A11yRole, ActionId, Color, CursorKind, Element, TextAreaState,
+    ZTheme,
+};
+
+/// Multi-line SQL editor with syntax highlighting, line-number gutter, caret, and selection highlight.
+pub fn view_sql_editor(
+    state: &TextAreaState,
+    placeholder: &str,
+    visible_lines: usize,
+    action: ActionId,
+    theme: &ZTheme,
+) -> Element {
+    let vis = visible_lines.max(2);
+    let line_h = 18.0;
+    let total_lines = state.line_count();
+    let max_scroll = total_lines.saturating_sub(vis);
+    let start_line = state.scroll_line.min(max_scroll);
+
+    let border = if state.focused {
+        theme.primary_accent
+    } else {
+        theme.border_default
+    };
+
+    let highlighted_lines = highlight_sql_lines(&state.value);
+    let gutter_w = if total_lines >= 1000 {
+        40.0
+    } else if total_lines >= 100 {
+        34.0
+    } else {
+        28.0
+    };
+
+    let mut lines_col = col().flex_1().min_w(0.0).gap(1.0).clip();
+    if state.value.is_empty() && state.preedit.is_empty() && !state.focused {
+        lines_col = lines_col.child(
+            row()
+                .w_full()
+                .h(line_h)
+                .gap(8.0)
+                .items_center()
+                .child(
+                    text("1")
+                        .w(gutter_w)
+                        .font_size(11.0)
+                        .mono()
+                        .color(theme.text_muted),
+                )
+                .child(text(placeholder).font_size(12.5).mono().color(theme.text_muted)),
+        );
+    } else {
+        let cur = clamp_boundary(&state.value, state.cursor);
+        let sel = state.selected_range();
+        let mut offset = 0usize;
+
+        for (line_idx, raw_line) in state.value.split('\n').enumerate() {
+            let line_start = offset;
+            let line_end = offset + raw_line.len();
+            offset = line_end + 1;
+
+            if line_idx < start_line || line_idx >= start_line + vis {
+                continue;
+            }
+
+            let spans = highlighted_lines
+                .get(line_idx)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let line_no = text(format!("{}", line_idx + 1))
+                .w(gutter_w)
+                .font_size(11.0)
+                .mono()
+                .color(theme.text_muted);
+
+            let mut code_row = row().flex_1().min_w(0.0).h(line_h).items_center().clip();
+            let line_clean = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+            let line_clean_len = line_clean.len();
+
+            if let Some((sel_s, sel_e)) = sel {
+                let ov_s = sel_s.max(line_start).min(line_start + line_clean_len);
+                let ov_e = sel_e.max(line_start).min(line_start + line_clean_len);
+                if ov_e > ov_s {
+                    code_row = render_spans_with_selection(
+                        code_row,
+                        line_clean,
+                        spans,
+                        ov_s - line_start,
+                        ov_e - line_start,
+                        theme,
+                    );
+                } else {
+                    code_row = render_plain_spans(code_row, line_clean, spans, theme);
+                }
+            } else if state.focused && cur >= line_start && cur <= line_end {
+                let rel_cur = (cur - line_start).min(line_clean_len);
+                code_row = render_spans_with_caret(
+                    code_row,
+                    line_clean,
+                    spans,
+                    rel_cur,
+                    &state.preedit,
+                    theme,
+                );
+            } else {
+                code_row = render_plain_spans(code_row, line_clean, spans, theme);
+            }
+
+            lines_col = lines_col.child(
+                row()
+                    .w_full()
+                    .h(line_h)
+                    .gap(8.0)
+                    .items_center()
+                    .clip()
+                    .child(line_no)
+                    .child(code_row),
+            );
+        }
+    }
+
+    let body_h = vis as f32 * (line_h + 1.0) + 12.0;
+    let mut body = row()
+        .w_full()
+        .h(body_h)
+        .p(8.0)
+        .gap(6.0)
+        .clip()
+        .child(lines_col);
+
+    if total_lines > vis {
+        let track_h = (body_h - 16.0).max(20.0);
+        let thumb_h = (track_h * (vis as f32 / total_lines as f32)).clamp(14.0, track_h);
+        let top_pad = if max_scroll > 0 {
+            (track_h - thumb_h) * (start_line as f32 / max_scroll as f32)
+        } else {
+            0.0
+        };
+        let mut track = col().w(6.0).h(track_h).rounded(3.0).bg(theme.bg_card);
+        if top_pad > 0.5 {
+            track = track.child(box_el().w(6.0).h(top_pad));
+        }
+        track = track.child(
+            box_el()
+                .w(6.0)
+                .h(thumb_h)
+                .rounded(3.0)
+                .bg(theme.border_default),
+        );
+        body = body.child(track);
+    }
+
+    let (cur_line, cur_col) = state.line_col();
+    let footer = row()
+        .w_full()
+        .h(20.0)
+        .px(8.0)
+        .bg(theme.bg_card)
+        .border_top(1.0, theme.border_subtle)
+        .items_center()
+        .justify_between()
+        .child(
+            text(format!("{total_lines} lines"))
+                .font_size(10.5)
+                .mono()
+                .color(theme.text_muted),
+        )
+        .child(spacer())
+        .child(
+            text(format!("Ln {cur_line}, Col {cur_col}"))
+                .font_size(10.5)
+                .mono()
+                .color(theme.text_muted),
+        );
+
+    col()
+        .w_full()
+        .rounded(6.0)
+        .bg(theme.bg_input)
+        .border(1.0, border)
+        .cursor(CursorKind::Text)
+        .a11y_role(A11yRole::TextInput)
+        .a11y_label(placeholder)
+        .a11y_value(state.value.clone())
+        .a11y_focused(state.focused)
+        .on_click(action)
+        .clip()
+        .child(body)
+        .child(footer)
+}
+
+fn render_plain_spans(
+    mut r: zero_ui::Element,
+    line: &str,
+    spans: &[HighlightSpan],
+    theme: &ZTheme,
+) -> zero_ui::Element {
+    if spans.is_empty() {
+        return r.child(styled_piece(line, SqlHighlightKind::Plain, theme));
+    }
+    for sp in spans {
+        let s = clamp_boundary(line, sp.start);
+        let e = clamp_boundary(line, sp.end);
+        if e > s {
+            r = r.child(styled_piece(&line[s..e], sp.kind, theme));
+        }
+    }
+    r
+}
+
+fn render_spans_with_selection(
+    mut r: zero_ui::Element,
+    line: &str,
+    spans: &[HighlightSpan],
+    sel_s: usize,
+    sel_e: usize,
+    theme: &ZTheme,
+) -> zero_ui::Element {
+    if spans.is_empty() {
+        return r;
+    }
+    for sp in spans {
+        let s = clamp_boundary(line, sp.start);
+        let e = clamp_boundary(line, sp.end);
+        if e <= s {
+            continue;
+        }
+        let ov_s = sel_s.max(s).min(e);
+        let ov_e = sel_e.max(s).min(e);
+        if ov_e <= ov_s {
+            r = r.child(styled_piece(&line[s..e], sp.kind, theme));
+            continue;
+        }
+        if ov_s > s {
+            r = r.child(styled_piece(&line[s..ov_s], sp.kind, theme));
+        }
+        r = r.child(
+            box_el()
+                .rounded(2.0)
+                .bg(theme.selection_bg)
+                .child(styled_piece(&line[ov_s..ov_e], sp.kind, theme)),
+        );
+        if ov_e < e {
+            r = r.child(styled_piece(&line[ov_e..e], sp.kind, theme));
+        }
+    }
+    r
+}
+
+fn render_spans_with_caret(
+    mut r: zero_ui::Element,
+    line: &str,
+    spans: &[HighlightSpan],
+    rel_cur: usize,
+    preedit: &str,
+    theme: &ZTheme,
+) -> zero_ui::Element {
+    let cur = clamp_boundary(line, rel_cur);
+    let mut caret_drawn = false;
+
+    for sp in spans {
+        let s = clamp_boundary(line, sp.start);
+        let e = clamp_boundary(line, sp.end);
+        if e <= s {
+            continue;
+        }
+        if !caret_drawn && cur >= s && cur < e {
+            if cur > s {
+                r = r.child(styled_piece(&line[s..cur], sp.kind, theme));
+            }
+            r = push_caret_and_preedit(r, preedit, theme);
+            caret_drawn = true;
+            r = r.child(styled_piece(&line[cur..e], sp.kind, theme));
+        } else {
+            r = r.child(styled_piece(&line[s..e], sp.kind, theme));
+        }
+    }
+    if !caret_drawn {
+        r = push_caret_and_preedit(r, preedit, theme);
+    }
+    r
+}
+
+fn push_caret_and_preedit(mut r: zero_ui::Element, preedit: &str, theme: &ZTheme) -> zero_ui::Element {
+    if !preedit.is_empty() {
+        r = r.child(
+            box_el().rounded(2.0).bg(theme.selection_bg).child(
+                text(preedit)
+                    .font_size(12.5)
+                    .mono()
+                    .color(theme.primary_accent),
+            ),
+        );
+    }
+    r.child(
+        box_el()
+            .w(1.5)
+            .h(14.0)
+            .no_shrink()
+            .bg(theme.primary_accent),
+    )
+}
+
+fn styled_piece(slice: &str, kind: SqlHighlightKind, theme: &ZTheme) -> Element {
+    let el = text(slice)
+        .font_size(12.5)
+        .mono()
+        .color(token_color(kind, theme));
+    if kind == SqlHighlightKind::Keyword {
+        el.bold()
+    } else {
+        el
+    }
+}
+
+fn token_color(kind: SqlHighlightKind, theme: &ZTheme) -> Color {
+    match kind {
+        SqlHighlightKind::Keyword => Color::hex(if theme.is_dark { 0x60A5FA } else { 0x1D4ED8 }),
+        SqlHighlightKind::Function => Color::hex(if theme.is_dark { 0x2DD4BF } else { 0x0F766E }),
+        SqlHighlightKind::String => Color::hex(if theme.is_dark { 0x4ADE80 } else { 0x15803D }),
+        SqlHighlightKind::Number => Color::hex(if theme.is_dark { 0xFBBF24 } else { 0xB45309 }),
+        SqlHighlightKind::Param => Color::hex(if theme.is_dark { 0xC084FC } else { 0x7E22CE }),
+        SqlHighlightKind::Comment => theme.text_muted,
+        SqlHighlightKind::Operator => theme.text_secondary,
+        SqlHighlightKind::Identifier | SqlHighlightKind::Plain => theme.text_primary,
+    }
+}
+
+fn clamp_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
