@@ -34,6 +34,12 @@ pub struct ConnectionProfile {
     pub trust_cert: bool,
     #[serde(default)]
     pub instance_name: Option<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub last_used_at: Option<u64>,
+    #[serde(default)]
+    pub save_password: bool,
 }
 
 impl ConnectionProfile {
@@ -50,6 +56,9 @@ impl ConnectionProfile {
             auth: AuthMode::None,
             trust_cert: false,
             instance_name: None,
+            pinned: false,
+            last_used_at: None,
+            save_password: false,
         }
     }
 
@@ -77,6 +86,71 @@ impl ConnectionProfile {
             auth,
             trust_cert,
             instance_name: None,
+            pinned: false,
+            last_used_at: None,
+            save_password: false,
+        }
+    }
+
+    pub fn requires_password(&self) -> bool {
+        matches!(self.auth, AuthMode::SqlPassword { .. })
+    }
+
+    pub fn display_subtitle(&self) -> String {
+        if self.kind == DbKind::Sqlite {
+            return self.host.clone();
+        }
+        let mut out = match self.instance_name.as_deref() {
+            Some(inst) if !inst.is_empty() => {
+                format!("{}\\{}:{}/{}", self.host, inst, self.port, self.database)
+            }
+            _ => format!("{}:{}/{}", self.host, self.port, self.database),
+        };
+        match &self.auth {
+            AuthMode::WindowsIntegrated => out.push_str(" · SSPI"),
+            AuthMode::SqlPassword { username } if !username.is_empty() => {
+                out.push_str(" · ");
+                out.push_str(username);
+            }
+            _ => {}
+        }
+        out
+    }
+
+    pub fn make_unique_id(
+        kind: DbKind,
+        host: &str,
+        port: u16,
+        database: &str,
+        instance: Option<&str>,
+        username: &str,
+        existing_ids: &[&str],
+    ) -> String {
+        let mut base = if kind == DbKind::Sqlite {
+            format!("sqlite:{host}")
+        } else {
+            let mut s = format!("{}:{host}:{port}/{database}", kind.as_str());
+            if let Some(inst) = instance.filter(|i| !i.is_empty()) {
+                s.push('/');
+                s.push_str(inst);
+            }
+            if !username.is_empty() {
+                s.push('@');
+                s.push_str(username);
+            }
+            s
+        };
+        if !existing_ids.contains(&base.as_str()) {
+            return base;
+        }
+        let mut suffix = 2usize;
+        loop {
+            let candidate = format!("{base}-{suffix}");
+            if !existing_ids.contains(&candidate.as_str()) {
+                base = candidate;
+                return base;
+            }
+            suffix += 1;
         }
     }
 }
@@ -111,7 +185,12 @@ pub fn save_profiles(path: &Path, profiles: &[ConnectionProfile]) -> Result<(), 
     }
     let json = serde_json::to_string_pretty(profiles)
         .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
-    fs::write(path, json)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &json)?;
+    if fs::rename(&tmp, path).is_err() {
+        fs::write(path, &json)?;
+        let _ = fs::remove_file(&tmp);
+    }
     Ok(())
 }
 
@@ -346,5 +425,14 @@ mod tests {
         let loaded = load_profiles(&path).expect("load profiles");
         assert_eq!(loaded, profiles);
         let _ = fs::remove_file(&path);
+
+        let legacy = r#"[{"id":"mssql:10.0.0.5:1433/DB","name":"Legacy","kind":"Mssql","host":"10.0.0.5","port":1433,"database":"DB","env":"Prod","read_only":true,"auth":{"SqlPassword":{"username":"ro"}},"trust_cert":true}]"#;
+        let parsed: Vec<ConnectionProfile> = serde_json::from_str(legacy).expect("legacy json");
+        assert!(!parsed[0].pinned && parsed[0].last_used_at.is_none() && !parsed[0].save_password && parsed[0].requires_password());
+        assert_eq!(parsed[0].display_subtitle(), "10.0.0.5:1433/DB · ro");
+        let id1 = ConnectionProfile::make_unique_id(DbKind::Mssql, "h", 1433, "d", Some("SQLEXPRESS"), "sa", &[]);
+        let id2 = ConnectionProfile::make_unique_id(DbKind::Mssql, "h", 1433, "d", Some("SQLEXPRESS"), "sa", &[&id1]);
+        assert_eq!(id1, "mssql:h:1433/d/SQLEXPRESS@sa");
+        assert_eq!(id2, "mssql:h:1433/d/SQLEXPRESS@sa-2");
     }
 }

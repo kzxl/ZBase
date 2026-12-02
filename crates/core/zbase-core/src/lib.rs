@@ -14,6 +14,8 @@ pub mod driver;
 pub mod error;
 pub mod export;
 pub mod value;
+pub mod vault;
+mod vault_crypto;
 
 pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
@@ -29,3 +31,4 @@ pub use export::{export_csv, export_csv_file, export_json, export_json_file};
 pub use value::{
     ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,
 };
+pub use vault::FileSecretVault;

@@ -42,6 +42,16 @@ impl ColumnData {
         self.len() == 0
     }
 
+    pub fn is_null(&self, row: usize) -> bool {
+        match self {
+            Self::Int64(v) => v.get(row).is_none_or(Option::is_none),
+            Self::Float64(v) => v.get(row).is_none_or(Option::is_none),
+            Self::Text(v) => v.get(row).is_none_or(Option::is_none),
+            Self::Bool(v) => v.get(row).is_none_or(Option::is_none),
+            Self::Bytes(v) => v.get(row).is_none_or(Option::is_none),
+        }
+    }
+
     pub fn format_cell(&self, row: usize) -> Cow<'_, str> {
         match self {
             Self::Int64(v) => match v.get(row) {
@@ -90,6 +100,60 @@ impl ResultSet {
             .get(col)
             .map(|c| c.format_cell(row))
             .unwrap_or(Cow::Borrowed(""))
+    }
+
+    pub fn is_null(&self, row: usize, col: usize) -> bool {
+        self.data.get(col).is_none_or(|c| c.is_null(row))
+    }
+
+    pub fn format_cell_single_line(&self, row: usize, col: usize, max_chars: usize) -> String {
+        let raw = self.format_cell(row, col);
+        let cap = max_chars.max(4);
+        let mut out = String::with_capacity(raw.len().min(cap * 4));
+        let mut count = 0usize;
+        let mut prev_space = false;
+        let mut truncated = false;
+
+        for ch in raw.chars() {
+            let mapped = match ch {
+                '\r' | '\n' | '\t' => ' ',
+                other => other,
+            };
+            if mapped == ' ' && prev_space {
+                continue;
+            }
+            if count >= cap {
+                truncated = true;
+                break;
+            }
+            out.push(mapped);
+            count += 1;
+            prev_space = mapped == ' ';
+        }
+        if truncated {
+            let keep = cap.saturating_sub(3);
+            let mut trimmed: String = out.chars().take(keep).collect();
+            trimmed.push_str("...");
+            trimmed
+        } else {
+            out
+        }
+    }
+
+    pub fn format_headers_tsv(&self) -> String {
+        self.columns
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>()
+            .join("\t")
+    }
+
+    pub fn format_row_tsv_with_headers(&self, row_idx: usize) -> String {
+        format!(
+            "{}\n{}",
+            self.format_headers_tsv(),
+            self.format_row_tsv(row_idx)
+        )
     }
 
     pub fn sorted_row_indices(&self, col_idx: usize, asc: bool) -> Vec<usize> {
@@ -262,5 +326,39 @@ mod tests {
             ])],
         };
         assert_eq!(text_rs.sorted_row_indices(0, true), vec![1, 2, 4, 0, 3]);
+    }
+
+    #[test]
+    fn single_line_formatting_null_checks_and_header_tsv_work() {
+        let rs = ResultSet {
+            columns: vec![
+                ColumnSchema {
+                    name: "Id".into(),
+                    col_type: ColumnType::Int64,
+                },
+                ColumnSchema {
+                    name: "Note".into(),
+                    col_type: ColumnType::Text,
+                },
+            ],
+            data: vec![
+                ColumnData::Int64(vec![Some(1), None]),
+                ColumnData::Text(vec![
+                    Some("Dòng một\r\n\tDòng hai tiếng Việt dài hơn giới hạn".into()),
+                    Some("NULL".into()),
+                ]),
+            ],
+        };
+        assert!(!rs.is_null(0, 0));
+        assert!(rs.is_null(1, 0));
+        assert!(!rs.is_null(1, 1));
+        assert_eq!(
+            rs.format_cell_single_line(0, 1, 20),
+            "Dòng một Dòng hai..."
+        );
+        assert_eq!(
+            rs.format_row_tsv_with_headers(1),
+            "Id\tNote\nNULL\tNULL"
+        );
     }
 }
