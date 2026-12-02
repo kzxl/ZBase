@@ -128,7 +128,7 @@ impl TableSchemaInfo {
     }
 }
 
-fn qualified_table(schema: &str, name: &str, dialect_mssql: bool) -> String {
+pub(crate) fn qualified_table(schema: &str, name: &str, dialect_mssql: bool) -> String {
     if dialect_mssql {
         format!(
             "{}.{}",
@@ -140,7 +140,7 @@ fn qualified_table(schema: &str, name: &str, dialect_mssql: bool) -> String {
     }
 }
 
-fn quote_ident(name: &str, dialect_mssql: bool) -> String {
+pub(crate) fn quote_ident(name: &str, dialect_mssql: bool) -> String {
     if dialect_mssql {
         format!("[{}]", name.replace(']', "]]"))
     } else {

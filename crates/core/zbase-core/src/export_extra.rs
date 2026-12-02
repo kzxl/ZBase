@@ -1,3 +1,4 @@
+use crate::ddl::quote_ident;
 use crate::error::DbError;
 use crate::value::{ColumnData, ColumnType, ResultSet};
 use std::fs::{self, File};
@@ -113,7 +114,7 @@ pub fn export_markdown_file(rs: &ResultSet, path: &Path) -> Result<usize, DbErro
     export_markdown(rs, &mut writer)
 }
 
-fn quote_qualified_table(raw: &str, dialect_mssql: bool) -> Result<String, DbError> {
+pub(crate) fn quote_qualified_table(raw: &str, dialect_mssql: bool) -> Result<String, DbError> {
     let mut parts = Vec::new();
     for seg in raw.split('.') {
         let s = strip_ident_quotes(seg.trim());
@@ -135,14 +136,6 @@ fn strip_ident_quotes(s: &str) -> &str {
         &s[1..s.len() - 1]
     } else {
         s
-    }
-}
-
-fn quote_ident(name: &str, dialect_mssql: bool) -> String {
-    if dialect_mssql {
-        format!("[{}]", name.replace(']', "]]"))
-    } else {
-        format!("\"{}\"", name.replace('"', "\"\""))
     }
 }
 

@@ -11,6 +11,7 @@
 
 pub mod autocomplete;
 pub mod canonical;
+pub mod editor_ops;
 pub mod formatter;
 pub mod highlight;
 mod lexer;
@@ -20,6 +21,9 @@ pub use autocomplete::{
     active_token_start, suggest_completions, CompletionCatalog, CompletionItem, CompletionKind,
 };
 pub use canonical::canonicalize_sql;
+pub use editor_ops::{
+    find_all_occurrences, pretty_format_xml, replace_all_occurrences, toggle_line_comment,
+};
 pub use formatter::{format_sql, FormatOptions};
 pub use highlight::{highlight_sql_lines, HighlightSpan, SqlHighlightKind};
 pub use splitter::{split_batches, SqlDialectKind};
