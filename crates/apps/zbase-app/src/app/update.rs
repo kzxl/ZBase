@@ -49,6 +49,7 @@ impl ZBaseApp {
     }
 
     pub fn dispatch(&mut self, cmd: AppCommand, ctx: &mut UiContext) {
+        self.v2.context_menu = None;
         match cmd {
             cmd @ (AppCommand::OpenConnectModal
             | AppCommand::SubmitConnect

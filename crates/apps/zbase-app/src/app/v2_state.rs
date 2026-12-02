@@ -1,5 +1,5 @@
 use zbase_core::SchemaDiffReport;
-use zero_ui::{SortDirection, TextInputState};
+use zero_ui::TextInputState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContextMenuTarget {
@@ -99,5 +99,7 @@ pub struct V2UiState {
     pub grid_edit: GridEditModalState,
     pub settings_git_dir: TextInputState,
     pub armed_kill_session: Option<String>,
-    pub sort_col_override: Option<(usize, Option<SortDirection>)>,
+    pub context_col: Option<usize>,
+    pub context_row: Option<usize>,
+    pub context_tab: Option<usize>,
 }

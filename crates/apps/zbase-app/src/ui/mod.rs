@@ -1,4 +1,6 @@
 pub(crate) mod connect_modal;
+mod cell_inspector;
+mod context_menu;
 mod drawer;
 mod history_modal;
 mod monitor_drawer;
@@ -61,7 +63,14 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::SnippetsModal => {
             root = root.child(snippets_modal::view_snippets_modal(app, ctx));
         }
+        ActiveOverlay::CellInspector => {
+            root = root.child(cell_inspector::view_cell_inspector(app, ctx));
+        }
         _ => {}
+    }
+
+    if app.v2.context_menu.is_some() {
+        root = root.child(context_menu::view_context_menu(app, ctx));
     }
 
     if let Some(ref notice) = app.notice {

@@ -43,6 +43,8 @@ pub(super) const TAG_SUBMIT_GRID_EDIT_MODAL: u64 = 186;
 pub(super) const TAG_STAGE_DELETE_ROW: u64 = 187;
 pub(super) const TAG_PREVIEW_STAGED_DML: u64 = 188;
 pub(super) const TAG_CLEAR_STAGED_EDITS: u64 = 189;
+pub(super) const TAG_SORT_COL_ASC: u64 = 190;
+pub(super) const TAG_SORT_COL_DESC: u64 = 191;
 
 pub(super) const BASE_SELECT_PALETTE_CMD: u64 = 30_000;
 pub(super) const BASE_OPEN_RENAME_TAB: u64 = 31_000;

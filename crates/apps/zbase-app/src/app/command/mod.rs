@@ -182,6 +182,7 @@ pub enum AppCommand {
     CopyRowAsSqlInsert,
     CopyRowAsMarkdown,
     CopyAllFilteredRows,
+    SortResultDir(bool),
     ClearResultSort,
     CopyActiveColumnName,
     ToggleCommandPalette,

@@ -2,6 +2,7 @@ mod advanced_ops;
 pub mod command;
 mod connect_ops;
 pub mod connect_state;
+pub mod context_menu;
 pub mod drawer_state;
 mod explorer_ops;
 pub(crate) mod grid_ops;
@@ -228,6 +229,10 @@ impl ZApplication for ZBaseApp {
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
+        if self.v2.context_menu.is_some() && matches!(event, AppEvent::KeyPress(KeyCode::Escape)) {
+            self.v2.context_menu = None;
+            return;
+        }
         if matches!(self.overlay, ActiveOverlay::SnippetsModal)
             && self.handle_snippets_overlay_event(&event, ctx)
         {
@@ -348,9 +353,16 @@ impl ZApplication for ZBaseApp {
             false
         };
 
+        if self.handle_v2_input_event(&event, ctx) {
+            return;
+        }
+
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             let route_to_editor = tab.editor.focused
-                && !matches!(event, AppEvent::KeyPress(KeyCode::F5))
+                && !matches!(
+                    event,
+                    AppEvent::KeyPress(KeyCode::F5) | AppEvent::RightClick { .. }
+                )
                 && (!matches!(event, AppEvent::MouseWheel { .. }) || in_editor_band);
             if route_to_editor
                 && tab.editor.handle_event(&event, ctx.modifiers)
@@ -365,6 +377,9 @@ impl ZApplication for ZBaseApp {
                 if let Some(cmd) = AppCommand::from_id(id) {
                     self.dispatch(cmd, ctx);
                 }
+            }
+            AppEvent::RightClick { action, x, y } => {
+                self.handle_right_click(action, x, y, ctx);
             }
             AppEvent::PointerDrag {
                 action,

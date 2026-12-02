@@ -4,6 +4,7 @@ mod grid_tests;
 mod management_tests;
 mod plan_tests;
 mod ux_tests;
+mod v2_tests;
 mod vault_tests;
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{
@@ -407,12 +408,8 @@ fn worker_connect_populates_database_switcher_and_switches_database() {
 
 #[test]
 fn interactive_sp_params_open_source_and_real_git_diff_drawer() {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let temp_root = std::env::temp_dir().join(format!("zbase_step3_{nanos}"));
-
     let mut app = ZBaseApp::new();
     app.git_repo_dir = temp_root.join("git");
     app.export_dir = temp_root.join("exports");
