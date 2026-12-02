@@ -2,6 +2,7 @@ mod connect_modal;
 mod drawer;
 mod history_modal;
 mod quick_search;
+mod settings_modal;
 mod sidebar;
 mod statusbar;
 mod titlebar;
@@ -43,6 +44,9 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         }
         ActiveOverlay::ConnectModal => {
             root = root.child(connect_modal::view_connect_modal(app, ctx));
+        }
+        ActiveOverlay::SettingsModal => {
+            root = root.child(settings_modal::view_settings_modal(app, ctx));
         }
     }
 

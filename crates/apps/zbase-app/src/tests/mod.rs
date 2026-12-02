@@ -3,6 +3,7 @@ mod ux_tests;
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{ActiveOverlay, QueryExecState, ResultTabView, RightDrawer, SessionState};
 use crate::app::ZBaseApp;
+use crate::platform::config::Language;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zbase_core::{ConnectionProfile, DbKind};
@@ -103,6 +104,11 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SelectHistoryEntry(7),
         AppCommand::DeleteSavedProfile(0),
         AppCommand::DeleteSavedProfile(5),
+        AppCommand::ToggleSettingsModal,
+        AppCommand::SelectLanguage(Language::En),
+        AppCommand::SelectLanguage(Language::Vi),
+        AppCommand::SetTheme(true),
+        AppCommand::SetTheme(false),
     ];
 
     for cmd in all {

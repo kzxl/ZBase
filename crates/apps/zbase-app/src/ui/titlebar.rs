@@ -100,11 +100,8 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_button_ghost(
-            match app.language {
-                crate::platform::config::Language::En => "EN",
-                crate::platform::config::Language::Vi => "VI",
-            },
-            AppCommand::ToggleLanguage.to_id(),
+            s.settings,
+            AppCommand::ToggleSettingsModal.to_id(),
             t,
         ))
         .child(z_button_ghost(

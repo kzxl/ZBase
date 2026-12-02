@@ -212,3 +212,48 @@ fn profile_management_saves_tests_and_deletes_saved_profiles() {
 
     let _ = fs::remove_dir_all(&temp_root);
 }
+
+#[test]
+fn settings_modal_switches_language_and_theme_and_persists() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_settings_{nanos}"));
+    let cfg_file = temp_root.join("config.json");
+
+    let mut app = ZBaseApp::new();
+    app.config_path = cfg_file.clone();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.dispatch(AppCommand::ToggleSettingsModal, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::SettingsModal);
+
+    app.dispatch(AppCommand::SelectLanguage(Language::Vi), &mut ctx);
+    assert_eq!(app.language, Language::Vi);
+    app.dispatch(AppCommand::SelectLanguage(Language::Vi), &mut ctx);
+    assert_eq!(app.language, Language::Vi);
+
+    app.dispatch(AppCommand::SetTheme(false), &mut ctx);
+    assert!(!app.dark_theme);
+    assert!(!ctx.theme.is_dark);
+    app.dispatch(AppCommand::SetTheme(false), &mut ctx);
+    assert!(!app.dark_theme);
+
+    let _element = crate::ui::view_app(&app, &ctx);
+    assert!(cfg_file.exists());
+
+    let mut restored = ZBaseApp::new();
+    restored.config_path = cfg_file;
+    let mut ctx2 = UiContext::new(ZTheme::obsidian_dark());
+    restored.bootstrap(&mut ctx2);
+    restored.load_persisted_config(&mut ctx2);
+    assert_eq!(restored.language, Language::Vi);
+    assert!(!restored.dark_theme);
+
+    app.dispatch(AppCommand::ToggleSettingsModal, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::None);
+
+    let _ = fs::remove_dir_all(&temp_root);
+}

@@ -19,6 +19,14 @@ pub struct Strings {
     pub filter_explorer: &'static str,
     pub messages: &'static str,
     pub ready_to_query: &'static str,
+    pub settings: &'static str,
+    pub language_label: &'static str,
+    pub language_desc: &'static str,
+    pub theme_label: &'static str,
+    pub theme_desc: &'static str,
+    pub theme_dark: &'static str,
+    pub theme_light: &'static str,
+    pub config_file_label: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -40,6 +48,14 @@ static EN: Strings = Strings {
     filter_explorer: "Filter tables, views, SPs...",
     messages: "Messages",
     ready_to_query: "Ready to Query",
+    settings: "Settings",
+    language_label: "Language",
+    language_desc: "Interface display language",
+    theme_label: "Appearance",
+    theme_desc: "Color theme for editor and chrome",
+    theme_dark: "Dark",
+    theme_light: "Light",
+    config_file_label: "Config",
 };
 
 static VI: Strings = Strings {
@@ -61,6 +77,14 @@ static VI: Strings = Strings {
     filter_explorer: "Loc bang, view, SP...",
     messages: "Thong Bao",
     ready_to_query: "San sang truy van",
+    settings: "Cai Dat",
+    language_label: "Ngon Ngu",
+    language_desc: "Ngon ngu hien thi giao dien",
+    theme_label: "Giao Dien",
+    theme_desc: "Chu de mau cho trinh soan thao va khung ung dung",
+    theme_dark: "Toi",
+    theme_light: "Sang",
+    config_file_label: "Cau hinh",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {

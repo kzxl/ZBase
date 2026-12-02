@@ -58,6 +58,7 @@ pub enum ActiveOverlay {
     QuickSearch,
     HistoryModal,
     ConnectModal,
+    SettingsModal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+use crate::platform::config::Language;
 use zbase_core::DbKind;
 use zero_ui::ActionId;
 
@@ -90,6 +91,9 @@ pub enum AppCommand {
     SaveConnectProfile,
     SelectHistoryEntry(usize),
     DeleteSavedProfile(usize),
+    ToggleSettingsModal,
+    SelectLanguage(Language),
+    SetTheme(bool),
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -156,6 +160,11 @@ const TAG_HISTORY_CONFIRM: u64 = 61;
 const TAG_CLEAR_HISTORY: u64 = 62;
 const TAG_TEST_CONNECT: u64 = 63;
 const TAG_SAVE_CONNECT_PROFILE: u64 = 64;
+const TAG_TOGGLE_SETTINGS: u64 = 65;
+const TAG_LANG_EN: u64 = 66;
+const TAG_LANG_VI: u64 = 67;
+const TAG_THEME_DARK: u64 = 68;
+const TAG_THEME_LIGHT: u64 = 69;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -241,6 +250,11 @@ impl AppCommand {
             Self::ClearHistory => TAG_CLEAR_HISTORY,
             Self::TestConnect => TAG_TEST_CONNECT,
             Self::SaveConnectProfile => TAG_SAVE_CONNECT_PROFILE,
+            Self::ToggleSettingsModal => TAG_TOGGLE_SETTINGS,
+            Self::SelectLanguage(Language::En) => TAG_LANG_EN,
+            Self::SelectLanguage(Language::Vi) => TAG_LANG_VI,
+            Self::SetTheme(true) => TAG_THEME_DARK,
+            Self::SetTheme(false) => TAG_THEME_LIGHT,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -325,6 +339,11 @@ impl AppCommand {
             TAG_CLEAR_HISTORY => Some(Self::ClearHistory),
             TAG_TEST_CONNECT => Some(Self::TestConnect),
             TAG_SAVE_CONNECT_PROFILE => Some(Self::SaveConnectProfile),
+            TAG_TOGGLE_SETTINGS => Some(Self::ToggleSettingsModal),
+            TAG_LANG_EN => Some(Self::SelectLanguage(Language::En)),
+            TAG_LANG_VI => Some(Self::SelectLanguage(Language::Vi)),
+            TAG_THEME_DARK => Some(Self::SetTheme(true)),
+            TAG_THEME_LIGHT => Some(Self::SetTheme(false)),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }

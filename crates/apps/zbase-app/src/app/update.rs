@@ -301,20 +301,48 @@ impl ZBaseApp {
                 self.connect_form.clear_all_focus();
             }
             AppCommand::ToggleTheme => {
-                self.dark_theme = !self.dark_theme;
-                ctx.theme = if self.dark_theme {
-                    ZTheme::obsidian_dark()
-                } else {
-                    ZTheme::clean_light()
-                };
-                self.save_persisted_config();
+                self.dispatch(AppCommand::SetTheme(!self.dark_theme), ctx);
+            }
+            AppCommand::SetTheme(dark) => {
+                if self.dark_theme != dark {
+                    self.dark_theme = dark;
+                    ctx.theme = if dark {
+                        ZTheme::obsidian_dark()
+                    } else {
+                        ZTheme::clean_light()
+                    };
+                    self.save_persisted_config();
+                }
             }
             AppCommand::ToggleLanguage => {
-                self.language = match self.language {
+                let next = match self.language {
                     crate::platform::config::Language::En => crate::platform::config::Language::Vi,
                     crate::platform::config::Language::Vi => crate::platform::config::Language::En,
                 };
-                self.save_persisted_config();
+                self.dispatch(AppCommand::SelectLanguage(next), ctx);
+            }
+            AppCommand::SelectLanguage(lang) => {
+                if self.language != lang {
+                    self.language = lang;
+                    self.save_persisted_config();
+                }
+            }
+            AppCommand::ToggleSettingsModal => {
+                if matches!(self.overlay, ActiveOverlay::SettingsModal) {
+                    self.overlay = ActiveOverlay::None;
+                } else {
+                    self.quick_search.input.set_focused(false);
+                    self.history.input.set_focused(false);
+                    self.explorer_filter.set_focused(false);
+                    self.drawer.clear_param_focus();
+                    self.connect_form.clear_all_focus();
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        tab.editor.set_focused(false);
+                    }
+                    self.db_picker_open = false;
+                    ctx.set_focus(None);
+                    self.overlay = ActiveOverlay::SettingsModal;
+                }
             }
             AppCommand::ToggleDryRun => {
                 self.sp_dry_run = !self.sp_dry_run;
