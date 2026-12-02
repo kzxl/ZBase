@@ -314,11 +314,7 @@ impl ZBaseApp {
                 }
             }
             AppCommand::ToggleLanguage => {
-                let next = match self.language {
-                    crate::platform::config::Language::En => crate::platform::config::Language::Vi,
-                    crate::platform::config::Language::Vi => crate::platform::config::Language::En,
-                };
-                self.dispatch(AppCommand::SelectLanguage(next), ctx);
+                self.dispatch(AppCommand::SelectLanguage(self.language.next()), ctx);
             }
             AppCommand::SelectLanguage(lang) => {
                 if self.language != lang {

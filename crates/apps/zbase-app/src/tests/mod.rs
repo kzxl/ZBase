@@ -107,8 +107,6 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::DeleteSavedProfile(0),
         AppCommand::DeleteSavedProfile(5),
         AppCommand::ToggleSettingsModal,
-        AppCommand::SelectLanguage(Language::En),
-        AppCommand::SelectLanguage(Language::Vi),
         AppCommand::SetTheme(true),
         AppCommand::SetTheme(false),
         AppCommand::SetExplorerKindFilter(ExplorerKindFilter::All),
@@ -124,6 +122,10 @@ fn app_command_action_id_roundtrip_is_bijective() {
     for cmd in all {
         let id = cmd.to_id();
         assert_eq!(AppCommand::from_id(id), Some(cmd));
+    }
+    for lang in Language::ALL {
+        let cmd = AppCommand::SelectLanguage(lang);
+        assert_eq!(AppCommand::from_id(cmd.to_id()), Some(cmd));
     }
     assert_eq!(AppCommand::from_id(0), None);
     assert_eq!(AppCommand::from_id(999_999), None);

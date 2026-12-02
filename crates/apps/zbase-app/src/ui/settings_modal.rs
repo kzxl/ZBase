@@ -3,7 +3,7 @@ use crate::app::state::ActiveOverlay;
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use zero_ui::{
-    box_el, col, row, text, z_button_ghost, z_segmented_control, Element, UiContext,
+    box_el, col, row, text, z_button_ghost, z_segmented_control, CursorKind, Element, UiContext,
 };
 
 pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -13,15 +13,61 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
     }
 
     let s = app.tr();
-    let lang_idx = match app.language {
-        Language::En => 0,
-        Language::Vi => 1,
-    };
     let theme_idx = if app.dark_theme { 0 } else { 1 };
     let cfg_path = app.config_path.display().to_string();
 
+    let mut lang_grid = col().w_full().gap(6.0);
+    for chunk in Language::ALL.chunks(4) {
+        let mut grid_row = row().w_full().gap(6.0);
+        for &lang in chunk {
+            let active = app.language == lang;
+            grid_row = grid_row.child(
+                row()
+                    .flex_1()
+                    .min_w(0.0)
+                    .h(34.0)
+                    .px(8.0)
+                    .gap(6.0)
+                    .rounded(6.0)
+                    .bg(if active { t.selection_bg } else { t.bg_input })
+                    .border(
+                        1.0,
+                        if active {
+                            t.primary_accent
+                        } else {
+                            t.border_subtle
+                        },
+                    )
+                    .hover_bg(t.bg_hover)
+                    .cursor(CursorKind::Pointer)
+                    .items_center()
+                    .on_click(AppCommand::SelectLanguage(lang).to_id())
+                    .child(
+                        text(lang.code())
+                            .font_size(10.0)
+                            .mono()
+                            .bold()
+                            .color(if active {
+                                t.primary_accent
+                            } else {
+                                t.text_muted
+                            }),
+                    )
+                    .child(
+                        text(lang.native_name())
+                            .font_size(11.5)
+                            .flex_1()
+                            .truncate()
+                            .when(active, |el| el.bold().color(t.primary_accent))
+                            .when(!active, |el| el.color(t.text_primary)),
+                    ),
+            );
+        }
+        lang_grid = lang_grid.child(grid_row);
+    }
+
     let modal = col()
-        .w(460.0)
+        .w(520.0)
         .p(16.0)
         .gap(12.0)
         .rounded(10.0)
@@ -44,27 +90,17 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .child(z_button_ghost("Esc", AppCommand::CloseOverlay.to_id(), t)),
         )
         .child(
-            row()
+            col()
                 .w_full()
-                .justify_between()
-                .items_center()
-                .gap(12.0)
+                .gap(8.0)
                 .child(
                     col()
-                        .flex_1()
-                        .min_w(0.0)
+                        .w_full()
                         .gap(2.0)
                         .child(text(s.language_label).font_size(12.5).color(t.text_primary))
                         .child(text(s.language_desc).font_size(11.0).color(t.text_muted)),
                 )
-                .child(z_segmented_control(
-                    &[
-                        ("English", AppCommand::SelectLanguage(Language::En).to_id()),
-                        ("Tieng Viet", AppCommand::SelectLanguage(Language::Vi).to_id()),
-                    ],
-                    lang_idx,
-                    t,
-                )),
+                .child(lang_grid),
         )
         .child(
             row()

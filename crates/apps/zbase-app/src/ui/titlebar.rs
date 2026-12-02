@@ -105,7 +105,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_button_ghost(
-            if t.is_dark { "Light" } else { "Dark" },
+            if t.is_dark { s.theme_light } else { s.theme_dark },
             AppCommand::ToggleTheme.to_id(),
             t,
         ));

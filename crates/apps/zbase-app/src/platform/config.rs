@@ -7,6 +7,91 @@ pub enum Language {
     #[default]
     En,
     Vi,
+    Ja,
+    Zh,
+    Ko,
+    Fr,
+    De,
+    Es,
+}
+
+impl Language {
+    pub const ALL: [Self; 8] = [
+        Self::En,
+        Self::Vi,
+        Self::Ja,
+        Self::Zh,
+        Self::Ko,
+        Self::Fr,
+        Self::De,
+        Self::Es,
+    ];
+
+    pub const fn to_index(self) -> usize {
+        match self {
+            Self::En => 0,
+            Self::Vi => 1,
+            Self::Ja => 2,
+            Self::Zh => 3,
+            Self::Ko => 4,
+            Self::Fr => 5,
+            Self::De => 6,
+            Self::Es => 7,
+        }
+    }
+
+    pub const fn from_index(idx: usize) -> Option<Self> {
+        match idx {
+            0 => Some(Self::En),
+            1 => Some(Self::Vi),
+            2 => Some(Self::Ja),
+            3 => Some(Self::Zh),
+            4 => Some(Self::Ko),
+            5 => Some(Self::Fr),
+            6 => Some(Self::De),
+            7 => Some(Self::Es),
+            _ => None,
+        }
+    }
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "EN",
+            Self::Vi => "VI",
+            Self::Ja => "JA",
+            Self::Zh => "ZH",
+            Self::Ko => "KO",
+            Self::Fr => "FR",
+            Self::De => "DE",
+            Self::Es => "ES",
+        }
+    }
+
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Vi => "Tiếng Việt",
+            Self::Ja => "日本語",
+            Self::Zh => "简体中文",
+            Self::Ko => "한국어",
+            Self::Fr => "Français",
+            Self::De => "Deutsch",
+            Self::Es => "Español",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::En => Self::Vi,
+            Self::Vi => Self::Ja,
+            Self::Ja => Self::Zh,
+            Self::Zh => Self::Ko,
+            Self::Ko => Self::Fr,
+            Self::Fr => Self::De,
+            Self::De => Self::Es,
+            Self::Es => Self::En,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

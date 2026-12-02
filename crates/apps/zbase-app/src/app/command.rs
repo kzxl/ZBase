@@ -166,8 +166,6 @@ const TAG_CLEAR_HISTORY: u64 = 62;
 const TAG_TEST_CONNECT: u64 = 63;
 const TAG_SAVE_CONNECT_PROFILE: u64 = 64;
 const TAG_TOGGLE_SETTINGS: u64 = 65;
-const TAG_LANG_EN: u64 = 66;
-const TAG_LANG_VI: u64 = 67;
 const TAG_THEME_DARK: u64 = 68;
 const TAG_THEME_LIGHT: u64 = 69;
 const TAG_EXPLORER_FILTER_ALL: u64 = 70;
@@ -194,6 +192,7 @@ const BASE_SORT_RESULT_COL: u64 = 12_000;
 const BASE_SELECT_RESULT_ROW: u64 = 13_000;
 const BASE_SELECT_HISTORY: u64 = 14_000;
 const BASE_DELETE_PROFILE: u64 = 15_000;
+const BASE_SELECT_LANGUAGE: u64 = 16_000;
 const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
@@ -264,8 +263,7 @@ impl AppCommand {
             Self::TestConnect => TAG_TEST_CONNECT,
             Self::SaveConnectProfile => TAG_SAVE_CONNECT_PROFILE,
             Self::ToggleSettingsModal => TAG_TOGGLE_SETTINGS,
-            Self::SelectLanguage(Language::En) => TAG_LANG_EN,
-            Self::SelectLanguage(Language::Vi) => TAG_LANG_VI,
+            Self::SelectLanguage(lang) => BASE_SELECT_LANGUAGE + (lang.to_index() as u64),
             Self::SetTheme(true) => TAG_THEME_DARK,
             Self::SetTheme(false) => TAG_THEME_LIGHT,
             Self::SetExplorerKindFilter(ExplorerKindFilter::All) => TAG_EXPLORER_FILTER_ALL,
@@ -361,8 +359,6 @@ impl AppCommand {
             TAG_TEST_CONNECT => Some(Self::TestConnect),
             TAG_SAVE_CONNECT_PROFILE => Some(Self::SaveConnectProfile),
             TAG_TOGGLE_SETTINGS => Some(Self::ToggleSettingsModal),
-            TAG_LANG_EN => Some(Self::SelectLanguage(Language::En)),
-            TAG_LANG_VI => Some(Self::SelectLanguage(Language::Vi)),
             TAG_THEME_DARK => Some(Self::SetTheme(true)),
             TAG_THEME_LIGHT => Some(Self::SetTheme(false)),
             TAG_EXPLORER_FILTER_ALL => Some(Self::SetExplorerKindFilter(ExplorerKindFilter::All)),
@@ -425,6 +421,12 @@ impl AppCommand {
             }
             x if x >= BASE_DELETE_PROFILE && x < BASE_DELETE_PROFILE + RANGE_LEN => {
                 Some(Self::DeleteSavedProfile((x - BASE_DELETE_PROFILE) as usize))
+            }
+            x if x >= BASE_SELECT_LANGUAGE && x < BASE_SELECT_LANGUAGE + RANGE_LEN => {
+                match Language::from_index((x - BASE_SELECT_LANGUAGE) as usize) {
+                    Some(lang) => Some(Self::SelectLanguage(lang)),
+                    None => None,
+                }
             }
             _ => None,
         }

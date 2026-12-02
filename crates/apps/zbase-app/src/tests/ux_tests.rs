@@ -232,8 +232,20 @@ fn settings_modal_switches_language_and_theme_and_persists() {
 
     app.dispatch(AppCommand::SelectLanguage(Language::Vi), &mut ctx);
     assert_eq!(app.language, Language::Vi);
+    assert_eq!(app.tr().settings, "Cài Đặt");
+    assert_eq!(app.tr().explorer, "Cây Đối Tượng");
+    assert_eq!(app.tr().language_label, "Ngôn Ngữ");
     app.dispatch(AppCommand::SelectLanguage(Language::Vi), &mut ctx);
     assert_eq!(app.language, Language::Vi);
+
+    for lang in Language::ALL {
+        app.dispatch(AppCommand::SelectLanguage(lang), &mut ctx);
+        assert_eq!(app.language, lang);
+        assert!(!app.tr().settings.is_empty());
+        assert!(!app.tr().explorer.is_empty());
+        let _el = crate::ui::view_app(&app, &ctx);
+    }
+    app.dispatch(AppCommand::SelectLanguage(Language::Ja), &mut ctx);
 
     app.dispatch(AppCommand::SetTheme(false), &mut ctx);
     assert!(!app.dark_theme);
@@ -249,7 +261,7 @@ fn settings_modal_switches_language_and_theme_and_persists() {
     let mut ctx2 = UiContext::new(ZTheme::obsidian_dark());
     restored.bootstrap(&mut ctx2);
     restored.load_persisted_config(&mut ctx2);
-    assert_eq!(restored.language, Language::Vi);
+    assert_eq!(restored.language, Language::Ja);
     assert!(!restored.dark_theme);
 
     app.dispatch(AppCommand::ToggleSettingsModal, &mut ctx);
