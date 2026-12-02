@@ -1,0 +1,27 @@
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
+
+pub mod diagnostics;
+pub mod model;
+mod mssql_sections;
+pub mod mssql_xml;
+pub mod sqlite_eqp;
+
+pub use model::{
+    ExecutionPlanReport, MissingIndexAdvice, PlanDiagnostic, PlanMetricAxis, PlanMode, PlanNode,
+    PlanSeverity, PlanSummary, ParameterDiff, WaitStatEntry,
+};
+pub use mssql_xml::parse_mssql_showplan;
+pub use sqlite_eqp::{parse_sqlite_eqp, parse_sqlite_eqp_raw};
+
+#[cfg(test)]
+mod tests;
+

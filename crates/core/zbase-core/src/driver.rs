@@ -235,6 +235,12 @@ pub trait DbSession: Send {
             "table schema inspection unavailable".into(),
         ))
     }
+    /// Captures an Estimated (`actual = false`) or Actual (`actual = true`) execution plan payload.
+    fn explain_plan(&self, _sql: &str, _actual: bool) -> Result<(QueryOutput, String), DbError> {
+        Err(DbError::Unsupported(
+            "execution plan capture unavailable".into(),
+        ))
+    }
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         None
     }

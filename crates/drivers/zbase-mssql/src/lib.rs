@@ -11,6 +11,7 @@
 
 pub mod decode;
 pub mod metadata;
+mod plan;
 mod programmable;
 mod schema;
 pub mod session;

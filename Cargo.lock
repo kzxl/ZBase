@@ -4807,6 +4807,7 @@ dependencies = [
  "zbase-dialect",
  "zbase-git",
  "zbase-mssql",
+ "zbase-plan",
  "zbase-sqlite",
  "zero-concurrency",
  "zero-ui",
@@ -4868,6 +4869,15 @@ dependencies = [
  "tokio",
  "zbase-core",
  "zbase-dialect",
+]
+
+[[package]]
+name = "zbase-plan"
+version = "0.1.0"
+dependencies = [
+ "roxmltree",
+ "serde",
+ "zbase-core",
 ]
 
 [[package]]

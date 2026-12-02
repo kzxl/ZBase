@@ -1,0 +1,13 @@
+[package]
+name = "zbase-plan"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Headless SQL execution plan analyzer (MSSQL Showplan XML & SQLite EQP) and DBA diagnostic rules"
+
+[dependencies]
+roxmltree = { workspace = true }
+serde = { workspace = true }
+zbase-core = { workspace = true }

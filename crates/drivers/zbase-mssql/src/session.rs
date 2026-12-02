@@ -64,11 +64,11 @@ pub fn build_mssql_config(
 }
 
 pub struct MssqlSession {
-    profile: ConnectionProfile,
+    pub(crate) profile: ConnectionProfile,
     server_version: String,
-    max_rows: usize,
-    rt: tokio::runtime::Runtime,
-    client: Mutex<Client>,
+    pub(crate) max_rows: usize,
+    pub(crate) rt: tokio::runtime::Runtime,
+    pub(crate) client: Mutex<Client>,
 }
 
 impl MssqlSession {
@@ -258,6 +258,10 @@ impl DbSession for MssqlSession {
 
     fn inspect_table(&self, schema: &str, table: &str) -> Result<TableSchemaInfo, DbError> {
         crate::schema::inspect_mssql_table(self, schema, table)
+    }
+
+    fn explain_plan(&self, sql: &str, actual: bool) -> Result<(QueryOutput, String), DbError> {
+        crate::plan::run_explain_plan(self, sql, actual)
     }
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {

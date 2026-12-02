@@ -207,6 +207,44 @@ impl DbSession for SqliteSession {
         schema::inspect_sqlite_table(&conn, schema, table)
     }
 
+    fn explain_plan(&self, sql: &str, actual: bool) -> Result<(QueryOutput, String), DbError> {
+        let batches = split_batches(sql, SqlDialectKind::Sqlite);
+        let Some(target) = batches.last().cloned() else {
+            return Err(DbError::InvalidArgument("no executable SQL statements".into()));
+        };
+
+        let output = if actual {
+            self.execute(sql)?
+        } else {
+            QueryOutput {
+                messages: vec![QueryMessage {
+                    severity: MessageSeverity::Info,
+                    line: None,
+                    text: "Estimated execution plan generated without executing query.".into(),
+                }],
+                ..Default::default()
+            }
+        };
+
+        let eqp_sql = format!("EXPLAIN QUERY PLAN {target}");
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn
+            .prepare(&eqp_sql)
+            .map_err(|e| DbError::Query(e.to_string()))?;
+        let col_count = stmt.column_count();
+        let (eqp_rs, _) = decode::collect_result_set(&mut stmt, col_count, self.max_rows)?;
+        let mut raw_lines = Vec::with_capacity(eqp_rs.row_count());
+        for row_idx in 0..eqp_rs.row_count() {
+            let id = eqp_rs.format_cell(row_idx, 0);
+            let parent = eqp_rs.format_cell(row_idx, 1);
+            let notused = eqp_rs.format_cell(row_idx, 2);
+            let detail = eqp_rs.format_cell(row_idx, 3);
+            raw_lines.push(format!("{id}\t{parent}\t{notused}\t{detail}"));
+        }
+
+        Ok((output, raw_lines.join("\n")))
+    }
+
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         Some(self)
     }
@@ -339,5 +377,26 @@ mod tests {
             .messages
             .iter()
             .any(|m| m.severity == MessageSeverity::Warning));
+    }
+
+    #[test]
+    fn sqlite_explain_plan_captures_estimated_and_actual_eqp() {
+        let session = SqliteSession::open_in_memory(ConnectionProfile::sqlite_memory("plan"))
+            .expect("open");
+        session
+            .execute("CREATE TABLE Items (Id INTEGER PRIMARY KEY, Code TEXT); INSERT INTO Items VALUES (1, 'A');")
+            .expect("seed");
+
+        let (est_out, est_raw) = session
+            .explain_plan("SELECT * FROM Items WHERE Code = 'A';", false)
+            .expect("est plan");
+        assert!(est_out.result_sets.is_empty());
+        assert!(est_raw.contains("SCAN Items"));
+
+        let (act_out, act_raw) = session
+            .explain_plan("SELECT * FROM Items WHERE Code = 'A';", true)
+            .expect("act plan");
+        assert_eq!(act_out.result_sets[0].row_count(), 1);
+        assert!(act_raw.contains("SCAN Items"));
     }
 }
