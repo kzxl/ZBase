@@ -52,6 +52,7 @@ fn check_node_rules(node: &PlanNode, out: &mut Vec<PlanDiagnostic>) {
     // ZBP002: Full Table / Clustered Index Scan
     let is_scan = op_lower.contains("table scan")
         || op_lower.contains("clustered index scan")
+        || op_lower.contains("seq scan")
         || op_lower.starts_with("scan");
     if is_scan && (node.est_cost_pct >= 15.0 || node.est_rows >= 100.0 || op_lower.starts_with("scan"))
     {

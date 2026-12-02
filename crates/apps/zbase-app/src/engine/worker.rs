@@ -7,6 +7,7 @@ use zbase_core::{
 };
 use zbase_mssql::MssqlDriver;
 use zbase_plan::ExecutionPlanReport;
+use zbase_postgres::PostgresDriver;
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_ui::UiWaker;
@@ -311,6 +312,7 @@ fn open_session(
 ) -> Result<Box<dyn DbSession>, DbError> {
     match profile.kind {
         DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
+        DbKind::Postgres => PostgresDriver.connect_with_secret(profile, secret),
         DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
         other => Err(DbError::Unsupported(format!(
             "driver '{}' scheduled for Phase 2",

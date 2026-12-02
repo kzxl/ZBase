@@ -18,4 +18,5 @@ zbase-dialect = { workspace = true }
 zbase-git = { workspace = true }
 zbase-mssql = { workspace = true }
 zbase-plan = { workspace = true }
+zbase-postgres = { workspace = true }
 zbase-sqlite = { workspace = true }

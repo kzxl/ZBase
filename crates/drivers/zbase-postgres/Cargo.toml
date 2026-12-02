@@ -1,0 +1,15 @@
+[package]
+name = "zbase-postgres"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust PostgreSQL driver (tokio-postgres) with schema inspector, programmables, and EXPLAIN JSON for ZBase"
+
+[dependencies]
+futures-util = { workspace = true }
+tokio = { workspace = true }
+tokio-postgres = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }

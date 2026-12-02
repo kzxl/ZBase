@@ -10,4 +10,5 @@ description = "Headless SQL execution plan analyzer (MSSQL Showplan XML & SQLite
 [dependencies]
 roxmltree = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 zbase-core = { workspace = true }

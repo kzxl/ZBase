@@ -11,6 +11,7 @@
 
 mod export_cmd;
 mod mssql_cmd;
+mod pg_cmd;
 mod plan_cmd;
 
 use export_cmd::{apply_export_flags, flag_value};
@@ -39,12 +40,13 @@ fn run(args: &[String]) -> Result<(), DbError> {
     match args.first().map(String::as_str) {
         Some("sqlite") => cmd_sqlite(&args[1..]),
         Some("mssql") => mssql_cmd::cmd_mssql(&args[1..]),
+        Some("postgres") => pg_cmd::cmd_postgres(&args[1..]),
         Some("format") => cmd_format(&args[1..]),
         Some("sp-search") => cmd_sp_search(&args[1..]),
         Some("git-drift") => cmd_git_drift(&args[1..]),
         _ => {
             println!(
-                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\" [--plan [--actual]] [--export-csv|--export-json|--export-md|--export-sql <path>]\n  zbase-cli mssql [OPTIONS] <query|plan|sp-pull|git-drift|sp-search|schema>\n  zbase-cli format [--dialect tsql|sqlite|postgres|mysql|ansi] [--indent <n>] [--no-upper] \"<sql>\"\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
+                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\" [--plan [--actual]] [--export-csv|--export-json|--export-md|--export-sql <path>]\n  zbase-cli mssql [OPTIONS] <query|plan|sp-pull|git-drift|sp-search|schema>\n  zbase-cli postgres [OPTIONS] <query|plan|schema>\n  zbase-cli format [--dialect tsql|sqlite|postgres|mysql|ansi] [--indent <n>] [--no-upper] \"<sql>\"\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
             );
             Ok(())
         }

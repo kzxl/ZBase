@@ -8,6 +8,7 @@ members = [
     "crates/core/zbase-git",
     "crates/core/zbase-plan",
     "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
     "crates/apps/zbase-cli",
     "crates/apps/zbase-app",
@@ -21,6 +22,7 @@ default-members = [
     "crates/core/zbase-git",
     "crates/core/zbase-plan",
     "crates/drivers/zbase-mssql",
+    "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
     "crates/apps/zbase-cli",
 ]
@@ -42,6 +44,7 @@ zbase-catalog = { path = "crates/core/zbase-catalog" }
 zbase-git = { path = "crates/core/zbase-git" }
 zbase-mssql = { path = "crates/drivers/zbase-mssql" }
 zbase-plan = { path = "crates/core/zbase-plan" }
+zbase-postgres = { path = "crates/drivers/zbase-postgres" }
 zbase-sqlite = { path = "crates/drivers/zbase-sqlite" }
 
 serde = { version = "1", features = ["derive"] }
@@ -52,6 +55,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 similar = "2"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
+tokio-postgres = "0.7"
 futures-util = "0.3"
 chrono = "0.4"
 rust_decimal = "1"
