@@ -1,8 +1,8 @@
 use crate::app::command::AppCommand;
 use crate::app::ZBaseApp;
 use zero_ui::{
-    col, row, text, z_button_primary, z_card, z_error_state, z_skeleton_rows, z_status_pill,
-    Element, StatusTone, UiContext,
+    col, row, text, z_button_danger, z_button_primary, z_button_secondary, z_card, z_error_state,
+    z_skeleton_rows, z_status_pill, Element, StatusTone, UiContext,
 };
 
 pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -45,7 +45,8 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .color(t.text_muted),
         );
     } else {
-        for sess in snap.active_sessions.iter().take(10) {
+        let se = app.tr_ext();
+        for (idx, sess) in snap.active_sessions.iter().take(10).enumerate() {
             let tone = if sess.blocking_session_id.is_some() {
                 StatusTone::Danger
             } else {
@@ -55,6 +56,12 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 Some(blk) => format!("BLK:{blk}"),
                 None => sess.status.clone(),
             };
+            let armed = app.v2.armed_kill_session.as_deref() == Some(sess.session_id.as_str());
+            let kill_btn = if armed {
+                z_button_danger(se.confirm_kill, AppCommand::KillRemoteSession(idx).to_id(), t)
+            } else {
+                z_button_secondary(se.kill_session, AppCommand::KillRemoteSession(idx).to_id(), t)
+            };
             sessions_card = sessions_card.child(
                 col()
                     .w_full()
@@ -62,6 +69,7 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     .child(
                         row()
                             .w_full()
+                            .gap(4.0)
                             .justify_between()
                             .items_center()
                             .child(
@@ -71,9 +79,12 @@ pub fn view_dba_monitor(app: &ZBaseApp, ctx: &UiContext) -> Element {
                                 ))
                                 .font_size(11.5)
                                 .mono()
+                                .flex_1()
+                                .truncate()
                                 .color(t.text_primary),
                             )
-                            .child(z_status_pill(&badge, tone, t)),
+                            .child(z_status_pill(&badge, tone, t))
+                            .child(kill_btn),
                     )
                     .child(
                         text(&sess.sql_preview)

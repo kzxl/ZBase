@@ -5,11 +5,13 @@ mod context_menu;
 mod drawer;
 mod find_bar;
 mod history_modal;
+mod import_modal;
 mod monitor_drawer;
 mod plan_view;
 mod quick_connect;
 mod quick_search;
 mod result_grid;
+mod schema_diff_modal;
 mod settings_modal;
 mod sidebar;
 mod sidebar_rows;
@@ -75,7 +77,12 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::RenameTab | ActiveOverlay::SqlFileModal => {
             root = root.child(sql_file_modal::view_rename_or_file_modal(app, ctx));
         }
-        _ => {}
+        ActiveOverlay::SchemaDiffModal => {
+            root = root.child(schema_diff_modal::view_schema_diff_modal(app, ctx));
+        }
+        ActiveOverlay::ImportDataModal | ActiveOverlay::GridEditModal => {
+            root = root.child(import_modal::view_import_or_grid_edit_modal(app, ctx));
+        }
     }
 
     if app.v2.context_menu.is_some() {

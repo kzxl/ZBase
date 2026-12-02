@@ -182,10 +182,6 @@ impl WorkbenchEngine {
         }
     }
 
-    pub fn dispatch_execute(&self, tab_idx: usize, sql: String, timeout_secs: Option<u64>) -> bool {
-        self.dispatch_execute_with_target(tab_idx, sql, timeout_secs, None)
-    }
-
     pub fn dispatch_execute_with_target(
         &self,
         tab_idx: usize,

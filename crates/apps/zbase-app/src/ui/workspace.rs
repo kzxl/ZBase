@@ -16,6 +16,10 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let mut tab_strip = row().flex_1().min_w(0.0).h(34.0).gap(2.0).items_center().clip();
     for (idx, tab) in app.tabs.iter().enumerate() {
         let active = idx == app.active_tab;
+        let label = match tab.bound_database.as_deref() {
+            Some(db) => format!("{} [{db}]", tab.title),
+            None => tab.title.clone(),
+        };
         let mut tab_head = row()
             .h(30.0)
             .px(10.0)
@@ -25,7 +29,7 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
             .cursor(CursorKind::Pointer)
             .on_click(AppCommand::SelectTab(idx).to_id())
             .child(
-                text(&tab.title)
+                text(&label)
                     .font_size(12.0)
                     .when(active, |el| el.bold().color(t.primary_accent))
                     .when(!active, |el| el.color(t.text_secondary)),
@@ -70,6 +74,16 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(z_button_ghost(
             s.format_sql,
             AppCommand::FormatActiveSql.to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
+            app.tr_ext().import_data,
+            AppCommand::OpenImportDataModal.to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
+            app.tr_ext().schema_diff,
+            AppCommand::OpenSchemaDiffModal.to_id(),
             t,
         ))
         .child(z_button_ghost(
@@ -277,7 +291,32 @@ fn view_ready_output(
             s.export_sql,
             AppCommand::ExportActiveSqlInsert.to_id(),
             t,
+        ))
+        .child(z_button_secondary(
+            app.tr_ext().export_xlsx,
+            AppCommand::ExportActiveXlsx.to_id(),
+            t,
         ));
+    let staged_cnt = active.staged_edits.len() + active.staged_deletes.len();
+    if staged_cnt > 0 {
+        let se = app.tr_ext();
+        sub_bar = sub_bar
+            .child(z_status_pill(
+                &format!("{} ({staged_cnt})", se.staged_label),
+                StatusTone::Warning,
+                t,
+            ))
+            .child(z_button_secondary(
+                se.preview_dml,
+                AppCommand::PreviewStagedDml.to_id(),
+                t,
+            ))
+            .child(z_button_ghost(
+                se.clear_staged,
+                AppCommand::ClearStagedGridEdits.to_id(),
+                t,
+            ));
+    }
 
     let body = match result_view {
         ResultTabView::Messages => {

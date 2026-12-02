@@ -283,3 +283,109 @@ fn command_palette_find_replace_toggle_comment_tab_ops_and_custom_sql_file_work(
     assert!(matches!(app.overlay, ActiveOverlay::None));
     let _ = fs::remove_file(&custom_sql);
 }
+
+#[test]
+fn xlsx_export_import_schema_diff_git_dir_kill_tab_bind_and_staged_dml_work() {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use zbase_core::{ActiveSessionInfo, DbaMonitorSnapshot};
+
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_v2_m6_{nanos}"));
+    let mut app = ZBaseApp::new();
+    app.export_dir = temp_root.join("exports");
+    app.config_path = temp_root.join("config.json");
+    app.workspace_path = temp_root.join("workspace.json");
+    app.workspace_persist_enabled = true;
+    let mut ctx = UiContext::new(ZTheme::clean_light());
+    app.bootstrap(&mut ctx);
+
+    // 1. XLSX export writes real PKZip workbook even with active filter.
+    app.dispatch(AppCommand::ExportActiveXlsx, &mut ctx);
+    let xlsx_path = app.export_dir.join("Invoices_sql_export.xlsx");
+    assert!(xlsx_path.exists());
+    let xlsx_bytes = fs::read(&xlsx_path).expect("xlsx");
+    assert!(xlsx_bytes.starts_with(b"PK\x03\x04"));
+
+    // 2. Import CSV modal generates INSERT batch tab.
+    let csv_path = temp_root.join("seed.csv");
+    let _ = fs::create_dir_all(&temp_root);
+    fs::write(&csv_path, "Id,Code,Amount\n9,INV-9,500\n").expect("csv");
+    app.dispatch(AppCommand::OpenImportDataModal, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::ImportDataModal));
+    app.v2.import_modal.path_input.value = csv_path.display().to_string();
+    app.v2.import_modal.table_input.value = "Invoices".into();
+    let (nodes_imp, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_imp > 50);
+    app.dispatch(AppCommand::SubmitImportData, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::None));
+    assert!(app.tabs[app.active_tab].editor.value.contains("INSERT INTO"));
+
+    // 3. Schema Diff modal runs sync demo compare and opens migration SQL tab.
+    app.dispatch(AppCommand::OpenSchemaDiffModal, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::SchemaDiffModal));
+    app.dispatch(AppCommand::RunSchemaDiff, &mut ctx);
+    assert!(app.v2.schema_diff.report.is_some());
+    let (nodes_sd, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_sd > 50);
+    app.dispatch(AppCommand::OpenDiffMigrationTab, &mut ctx);
+    assert_eq!(app.tabs[app.active_tab].title, "schema_migration.sql");
+
+    // 4. Settings Git Workspace Directory updates & persists config.
+    let custom_git = temp_root.join("my_git_repo");
+    app.dispatch(AppCommand::ToggleSettingsModal, &mut ctx);
+    app.v2.settings_git_dir.value = custom_git.display().to_string();
+    app.dispatch(AppCommand::ApplySettingsGitDir, &mut ctx);
+    assert_eq!(app.git_repo_dir, custom_git);
+    let mut app2 = ZBaseApp::new();
+    app2.config_path = app.config_path.clone();
+    app2.load_persisted_config(&mut ctx);
+    assert_eq!(app2.git_repo_dir, custom_git);
+    app.dispatch(AppCommand::CloseOverlay, &mut ctx);
+
+    // 5. DBA Monitor 2-step session kill arming + drawer render.
+    app.drawer.dba_monitor = Some(DbaMonitorSnapshot {
+        engine: "MSSQL".into(),
+        active_sessions: vec![ActiveSessionInfo {
+            session_id: "77".into(),
+            status: "running".into(),
+            database: "ERP_DB".into(),
+            wait_type: None,
+            blocking_session_id: None,
+            elapsed_ms: 420,
+            sql_preview: "SELECT 1".into(),
+        }],
+        table_storage: Vec::new(),
+    });
+    app.dispatch(AppCommand::KillRemoteSession(0), &mut ctx);
+    assert_eq!(app.v2.armed_kill_session.as_deref(), Some("77"));
+    app.dispatch(AppCommand::KillRemoteSession(0), &mut ctx);
+    assert!(app.v2.armed_kill_session.is_none());
+
+    // 6. Per-tab DB binding + persistence + Staged Grid Edits -> Dry-Run transactional DML.
+    app.dispatch(AppCommand::SelectTab(0), &mut ctx);
+    app.dispatch(AppCommand::BindTabToCurrentDb(0), &mut ctx);
+    assert_eq!(app.tabs[0].bound_database.as_deref(), Some("ERP_DEV"));
+    app.tabs[0].selected_cell = Some((0, 1));
+    app.dispatch(AppCommand::OpenGridEditModal, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::GridEditModal));
+    app.v2.grid_edit.value_input.value = "INV-UPDATED".into();
+    let (nodes_ge, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_ge > 50);
+    app.dispatch(AppCommand::SubmitGridEditModal, &mut ctx);
+    app.dispatch(AppCommand::StageDeleteSelectedRow, &mut ctx);
+    assert_eq!(app.tabs[0].staged_edits.len(), 1);
+    assert_eq!(app.tabs[0].staged_deletes.len(), 1);
+    app.dispatch(AppCommand::PreviewStagedDml, &mut ctx);
+    assert!(app.tabs[app.active_tab].editor.value.contains("BEGIN TRANSACTION;"));
+    assert!(app.tabs[app.active_tab].editor.value.contains("DELETE FROM"));
+
+    // 7. Re-verify all 8 languages render cleanly under UI smoke test.
+    for &lang in &Language::ALL {
+        app.dispatch(AppCommand::SelectLanguage(lang), &mut ctx);
+        let (nodes, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+        assert!(nodes > 50);
+    }
+
+    let _ = fs::remove_dir_all(&temp_root);
+}

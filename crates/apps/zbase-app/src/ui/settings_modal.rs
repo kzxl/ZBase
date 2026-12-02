@@ -4,7 +4,7 @@ use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use zero_ui::{
     box_el, col, row, text, z_button_ghost, z_button_secondary, z_checkbox, z_segmented_control,
-    CursorKind, Element, UiContext,
+    z_text_input_state, CursorKind, Element, UiContext,
 };
 
 pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -182,6 +182,38 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     AppCommand::CycleQueryTimeout.to_id(),
                     t,
                 )),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(
+                    text(app.tr_ext().git_repo_label)
+                        .font_size(12.5)
+                        .color(t.text_primary),
+                )
+                .child(
+                    text(app.tr_ext().git_repo_desc)
+                        .font_size(11.0)
+                        .color(t.text_muted),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .items_center()
+                        .child(box_el().flex_1().child(z_text_input_state(
+                            &app.v2.settings_git_dir,
+                            app.tr_ext().git_repo_label,
+                            AppCommand::FocusSettingsGitDir.to_id(),
+                            t,
+                        )))
+                        .child(z_button_secondary(
+                            app.tr_ext().apply,
+                            AppCommand::ApplySettingsGitDir.to_id(),
+                            t,
+                        )),
+                ),
         )
         .child(
             row()

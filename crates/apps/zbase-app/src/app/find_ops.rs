@@ -60,9 +60,7 @@ impl ZBaseApp {
             .map(|t| find_all_occurrences(&t.editor.value, needle, false).len())
             .unwrap_or(0);
         self.v2.find_replace.match_count = count;
-        if count == 0 {
-            self.v2.find_replace.active_match = 0;
-        } else if self.v2.find_replace.active_match >= count {
+        if count == 0 || self.v2.find_replace.active_match >= count {
             self.v2.find_replace.active_match = 0;
         }
     }

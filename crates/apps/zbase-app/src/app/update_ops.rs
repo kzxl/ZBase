@@ -25,7 +25,9 @@ impl ZBaseApp {
             let timeout_secs = (self.query_timeout_secs > 0).then_some(self.query_timeout_secs);
             tab.last_executed_sql = sql.clone();
             tab.exec_state = QueryExecState::Executing;
-            self.engine.dispatch_execute(tab_idx, sql, timeout_secs);
+            let override_target = self.resolve_tab_override_target(tab_idx);
+            self.engine
+                .dispatch_execute_with_target(tab_idx, sql, timeout_secs, override_target);
         } else {
             self.execute_active_tab_sync();
         }
@@ -230,7 +232,12 @@ impl ZBaseApp {
                 WorkerResponse::DbaMonitorLoaded { result, .. } => {
                     self.on_dba_monitor_loaded(*result);
                 }
-                WorkerResponse::SessionKilled { .. } | WorkerResponse::SchemaDiffReady { .. } => {}
+                WorkerResponse::SessionKilled {
+                    session_id, result, ..
+                } => self.on_session_killed(session_id, result),
+                WorkerResponse::SchemaDiffReady { result, .. } => {
+                    self.on_schema_diff_ready(*result);
+                }
             }
         }
     }
