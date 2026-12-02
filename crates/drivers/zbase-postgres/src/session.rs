@@ -1,13 +1,15 @@
 use crate::decode::{map_pg_err, ColumnarResultBuilder};
-use crate::schema::{escape_pg_literal, inspect_postgres_table};
+use crate::schema::inspect_postgres_table;
 use futures_util::TryStreamExt;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tokio_postgres::types::ToSql;
-use tokio_postgres::{Client, Config, NoTls};
+use tokio_postgres::{CancelToken, Client, Config, NoTls};
 use zbase_core::{
-    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession, EnvGuard,
-    MessageSeverity, ObjectDependency, ProgrammableExt, ProgrammableKind, ProgrammableObject,
+    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession,
+    DbaMonitorSnapshot, EnvGuard, MessageSeverity, ProgrammableExt, QueryCancelHandle,
     QueryMessage, QueryOutput, ResultSet, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
@@ -57,8 +59,11 @@ pub fn build_postgres_config(
 pub struct PostgresSession {
     pub(crate) profile: ConnectionProfile,
     pub(crate) max_rows: usize,
-    pub(crate) rt: tokio::runtime::Runtime,
+    pub(crate) rt: Arc<tokio::runtime::Runtime>,
     pub(crate) client: Mutex<Client>,
+    cancel_token: CancelToken,
+    cancel_flag: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
 }
 
 impl PostgresSession {
@@ -79,12 +84,16 @@ impl PostgresSession {
             });
             Ok::<Client, DbError>(client)
         })?;
+        let cancel_token = client.cancel_token();
 
         Ok(Self {
             profile: profile.clone(),
             max_rows: DEFAULT_MAX_ROWS,
-            rt,
+            rt: Arc::new(rt),
             client: Mutex::new(client),
+            cancel_token,
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
         })
     }
 
@@ -102,31 +111,60 @@ impl PostgresSession {
         sql: &str,
         max_rows: usize,
     ) -> Result<Vec<(ResultSet, bool)>, DbError> {
-        let client = self.client.lock().unwrap_or_else(|e| e.into_inner());
-        self.rt.block_on(async move {
-            let stmt = client.prepare(sql).await.map_err(map_pg_err)?;
-            let cols = stmt.columns();
-            if cols.is_empty() {
-                client.execute(&stmt, &[]).await.map_err(map_pg_err)?;
-                return Ok(Vec::new());
-            }
+        self.run_raw_query_with_timeout(sql, max_rows, None)
+    }
 
-            let mut builder = ColumnarResultBuilder::new(cols);
-            let mut truncated = false;
-            let empty_params: [&(dyn ToSql + Sync); 0] = [];
-            let stream = client
-                .query_raw(&stmt, empty_params)
-                .await
-                .map_err(map_pg_err)?;
-            tokio::pin!(stream);
-            while let Some(row) = stream.try_next().await.map_err(map_pg_err)? {
-                if max_rows > 0 && builder.row_count() >= max_rows {
-                    truncated = true;
-                    break;
+    pub(crate) fn run_raw_query_with_timeout(
+        &self,
+        sql: &str,
+        max_rows: usize,
+        timeout_secs: Option<u64>,
+    ) -> Result<Vec<(ResultSet, bool)>, DbError> {
+        let client = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        let cancel_notify = Arc::clone(&self.cancel_notify);
+        let cancel_token = self.cancel_token.clone();
+        self.rt.block_on(async move {
+            let fut = async {
+                let stmt = client.prepare(sql).await.map_err(map_pg_err)?;
+                let cols = stmt.columns();
+                if cols.is_empty() {
+                    client.execute(&stmt, &[]).await.map_err(map_pg_err)?;
+                    return Ok(Vec::new());
                 }
-                builder.push_row(&row);
+
+                let mut builder = ColumnarResultBuilder::new(cols);
+                let mut truncated = false;
+                let empty_params: [&(dyn ToSql + Sync); 0] = [];
+                let stream = client
+                    .query_raw(&stmt, empty_params)
+                    .await
+                    .map_err(map_pg_err)?;
+                tokio::pin!(stream);
+                while let Some(row) = stream.try_next().await.map_err(map_pg_err)? {
+                    if max_rows > 0 && builder.row_count() >= max_rows {
+                        truncated = true;
+                        break;
+                    }
+                    builder.push_row(&row);
+                }
+                Ok(vec![(builder.finish(), truncated)])
+            };
+
+            let timeout_fut = async {
+                match timeout_secs.filter(|&s| s > 0) {
+                    Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+
+            tokio::select! {
+                res = fut => res,
+                _ = cancel_notify.notified() => Err(DbError::Cancelled),
+                _ = timeout_fut => {
+                    let _ = cancel_token.cancel_query(NoTls).await;
+                    Err(DbError::Timeout(timeout_secs.unwrap_or(0)))
+                }
             }
-            Ok(vec![(builder.finish(), truncated)])
         })
     }
 }
@@ -137,16 +175,31 @@ impl DbSession for PostgresSession {
     }
 
     fn execute(&self, sql: &str) -> Result<QueryOutput, DbError> {
+        self.execute_with_timeout(sql, None)
+    }
+
+    fn execute_with_timeout(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+    ) -> Result<QueryOutput, DbError> {
         EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
         let batches = split_batches(sql, SqlDialectKind::Postgres);
         if batches.is_empty() {
             return Err(DbError::InvalidArgument("no executable PostgreSQL statements".into()));
         }
 
+        self.cancel_flag.store(false, Ordering::SeqCst);
         let started = Instant::now();
         let mut output = QueryOutput::default();
         for (idx, batch) in batches.iter().enumerate() {
-            let sets = self.run_raw_query(batch, self.max_rows)?;
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return Err(DbError::Cancelled);
+            }
+            let remaining = timeout_secs
+                .filter(|&s| s > 0)
+                .map(|s| s.saturating_sub(started.elapsed().as_secs()).max(1));
+            let sets = self.run_raw_query_with_timeout(batch, self.max_rows, remaining)?;
             if sets.is_empty() {
                 output.messages.push(QueryMessage {
                     severity: MessageSeverity::Info,
@@ -177,6 +230,25 @@ impl DbSession for PostgresSession {
         }
         output.elapsed_ms = started.elapsed().as_millis() as u64;
         Ok(output)
+    }
+
+    fn cancel_handle(&self) -> Option<QueryCancelHandle> {
+        let flag = Arc::clone(&self.cancel_flag);
+        let notify = Arc::clone(&self.cancel_notify);
+        let rt = Arc::clone(&self.rt);
+        let token = self.cancel_token.clone();
+        Some(QueryCancelHandle::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            notify.notify_waiters();
+            let tok = token.clone();
+            rt.spawn(async move {
+                let _ = tok.cancel_query(NoTls).await;
+            });
+        }))
+    }
+
+    fn monitor_snapshot(&self) -> Result<DbaMonitorSnapshot, DbError> {
+        crate::monitor::collect_postgres_monitor(self)
     }
 
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError> {
@@ -290,60 +362,6 @@ impl DbSession for PostgresSession {
 
     fn programmable(&self) -> Option<&dyn ProgrammableExt> {
         Some(self)
-    }
-}
-
-impl ProgrammableExt for PostgresSession {
-    fn list_programmables(&self) -> Result<Vec<ProgrammableObject>, DbError> {
-        let sql = "SELECT table_schema, table_name, 'VIEW' AS kind,
-                          'CREATE OR REPLACE VIEW \"' || table_schema || '\".\"' || table_name || '\" AS\n' || COALESCE(view_definition, '') AS def
-                   FROM information_schema.views
-                   WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
-                   UNION ALL
-                   SELECT n.nspname, p.proname, 'FUNCTION' AS kind,
-                          COALESCE(pg_catalog.pg_get_functiondef(p.oid), '') AS def
-                   FROM pg_catalog.pg_proc p
-                   INNER JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
-                   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-                   ORDER BY 1, 2;";
-        let sets = self.run_raw_query(sql, 0)?;
-        let Some((rs, _)) = sets.first() else {
-            return Ok(Vec::new());
-        };
-        let mut objs = Vec::with_capacity(rs.row_count());
-        for r in 0..rs.row_count() {
-            let kind_str = rs.format_cell(r, 2);
-            let kind = if kind_str == "VIEW" {
-                ProgrammableKind::View
-            } else {
-                ProgrammableKind::Function
-            };
-            objs.push(ProgrammableObject {
-                schema: rs.format_cell(r, 0).into_owned(),
-                name: rs.format_cell(r, 1).into_owned(),
-                kind,
-                definition: rs.format_cell(r, 3).into_owned(),
-                parameters: Vec::new(),
-            });
-        }
-        Ok(objs)
-    }
-
-    fn get_definition(&self, schema: &str, name: &str) -> Result<ProgrammableObject, DbError> {
-        let sch = escape_pg_literal(schema);
-        let nm = escape_pg_literal(name);
-        self.list_programmables()?
-            .into_iter()
-            .find(|p| p.schema.eq_ignore_ascii_case(&sch) && p.name.eq_ignore_ascii_case(&nm))
-            .ok_or_else(|| DbError::Query(format!("programmable '{schema}.{name}' not found")))
-    }
-
-    fn get_dependencies(&self) -> Result<Vec<ObjectDependency>, DbError> {
-        Ok(Vec::new())
-    }
-
-    fn build_deploy_sql(&self, _kind: ProgrammableKind, definition: &str) -> String {
-        definition.to_string()
     }
 }
 

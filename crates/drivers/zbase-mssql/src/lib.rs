@@ -11,6 +11,7 @@
 
 pub mod decode;
 pub mod metadata;
+pub mod monitor;
 mod plan;
 mod programmable;
 mod schema;

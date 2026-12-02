@@ -10,16 +10,18 @@
 )]
 
 mod decode;
+mod monitor;
 mod schema;
 
 use rusqlite::Connection;
 use std::path::Path;
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use zbase_core::{
-    CatalogNode, CatalogNodeKind, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvGuard,
-    MessageSeverity, ObjectDependency, ProgrammableExt, ProgrammableKind, ProgrammableObject,
-    QueryMessage, QueryOutput, RuntimeSecret, TableSchemaInfo,
+    CatalogNode, CatalogNodeKind, ConnectionProfile, DbDriver, DbError, DbKind, DbSession,
+    DbaMonitorSnapshot, MessageSeverity, ObjectDependency, ProgrammableExt, ProgrammableKind,
+    ProgrammableObject, QueryCancelHandle, QueryMessage, QueryOutput, RuntimeSecret,
+    TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -50,24 +52,32 @@ impl DbDriver for SqliteDriver {
 pub struct SqliteSession {
     profile: ConnectionProfile,
     conn: Mutex<Connection>,
+    interrupt: Arc<rusqlite::InterruptHandle>,
+    cancelled: Arc<AtomicBool>,
     max_rows: usize,
 }
 
 impl SqliteSession {
     pub fn open_in_memory(profile: ConnectionProfile) -> Result<Self, DbError> {
         let conn = Connection::open_in_memory().map_err(|e| DbError::Connection(e.to_string()))?;
+        let interrupt = Arc::new(conn.get_interrupt_handle());
         Ok(Self {
             profile,
             conn: Mutex::new(conn),
+            interrupt,
+            cancelled: Arc::new(AtomicBool::new(false)),
             max_rows: DEFAULT_MAX_ROWS,
         })
     }
 
     pub fn open_file(path: &Path, profile: ConnectionProfile) -> Result<Self, DbError> {
         let conn = Connection::open(path).map_err(|e| DbError::Connection(e.to_string()))?;
+        let interrupt = Arc::new(conn.get_interrupt_handle());
         Ok(Self {
             profile,
             conn: Mutex::new(conn),
+            interrupt,
+            cancelled: Arc::new(AtomicBool::new(false)),
             max_rows: DEFAULT_MAX_ROWS,
         })
     }
@@ -89,53 +99,37 @@ impl DbSession for SqliteSession {
     }
 
     fn execute(&self, sql: &str) -> Result<QueryOutput, DbError> {
-        EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
-        let batches = split_batches(sql, SqlDialectKind::Sqlite);
-        if batches.is_empty() {
-            return Err(DbError::InvalidArgument("no executable SQL statements".into()));
-        }
+        self.execute_with_timeout(sql, None)
+    }
 
-        let started = Instant::now();
+    fn execute_with_timeout(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+    ) -> Result<QueryOutput, DbError> {
+        monitor::execute_sqlite_batches(
+            &self.conn,
+            &self.profile,
+            self.max_rows,
+            &self.interrupt,
+            &self.cancelled,
+            sql,
+            timeout_secs,
+        )
+    }
+
+    fn cancel_handle(&self) -> Option<QueryCancelHandle> {
+        let int_handle = Arc::clone(&self.interrupt);
+        let flag = Arc::clone(&self.cancelled);
+        Some(QueryCancelHandle::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            int_handle.interrupt();
+        }))
+    }
+
+    fn monitor_snapshot(&self) -> Result<DbaMonitorSnapshot, DbError> {
         let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut output = QueryOutput::default();
-
-        for stmt_sql in batches {
-            let mut stmt = conn
-                .prepare(&stmt_sql)
-                .map_err(|e| DbError::Query(e.to_string()))?;
-            let col_count = stmt.column_count();
-            if col_count == 0 {
-                let changed = stmt.execute([]).map_err(|e| DbError::Query(e.to_string()))? as u64;
-                output.affected_rows += changed;
-                output.messages.push(QueryMessage {
-                    severity: MessageSeverity::Info,
-                    line: None,
-                    text: format!("{changed} row(s) affected."),
-                });
-            } else {
-                let (rs, truncated) = decode::collect_result_set(&mut stmt, col_count, self.max_rows)?;
-                let rows = rs.row_count();
-                output.result_sets.push(rs);
-                output.messages.push(QueryMessage {
-                    severity: MessageSeverity::Info,
-                    line: None,
-                    text: format!("{rows} row(s) returned."),
-                });
-                if truncated {
-                    output.messages.push(QueryMessage {
-                        severity: MessageSeverity::Warning,
-                        line: None,
-                        text: format!(
-                            "Result set truncated at {} row(s) to protect memory.",
-                            self.max_rows
-                        ),
-                    });
-                }
-            }
-        }
-
-        output.elapsed_ms = started.elapsed().as_millis() as u64;
-        Ok(output)
+        monitor::collect_sqlite_monitor(&conn, &self.profile)
     }
 
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError> {
@@ -398,5 +392,33 @@ mod tests {
             .expect("act plan");
         assert_eq!(act_out.result_sets[0].row_count(), 1);
         assert!(act_raw.contains("SCAN Items"));
+    }
+
+    #[test]
+    fn sqlite_cancels_long_query_and_collects_monitor_snapshot() {
+        let session = SqliteSession::open_in_memory(ConnectionProfile::sqlite_memory("mon"))
+            .expect("open");
+        session
+            .execute("CREATE TABLE T1 (Id INTEGER PRIMARY KEY); INSERT INTO T1 VALUES (1), (2), (3);")
+            .expect("seed");
+
+        let snap = session.monitor_snapshot().expect("monitor");
+        assert_eq!(snap.engine, "SQLite");
+        assert_eq!(snap.active_sessions.len(), 1);
+        assert_eq!(snap.table_storage.len(), 1);
+        assert_eq!(snap.table_storage[0].name, "T1");
+        assert_eq!(snap.table_storage[0].row_count, 3);
+
+        let cancel = session.cancel_handle().expect("cancel handle");
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            cancel.cancel();
+        });
+        let res = session.execute(
+            "WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM r WHERE x < 100000000)
+             SELECT COUNT(*) FROM r;",
+        );
+        let _ = thread.join();
+        assert!(matches!(res, Err(DbError::Cancelled)));
     }
 }

@@ -1,4 +1,5 @@
 use crate::export_cmd::apply_export_flags;
+use crate::monitor_cmd::run_and_print_monitor;
 use crate::plan_cmd::run_and_print_plan;
 use crate::print_result_set;
 use zbase_core::{AuthMode, ConnectionProfile, DbDriver, DbError, DbKind, EnvTier, RuntimeSecret};
@@ -37,6 +38,7 @@ pub fn cmd_postgres(args: &[String]) -> Result<(), DbError> {
             let actual = rest.iter().any(|a| a == "--actual");
             run_and_print_plan(session.as_ref(), sql, actual)
         }
+        "monitor" => run_and_print_monitor(session.as_ref()),
         "schema" => {
             let target = rest.first().ok_or_else(|| {
                 DbError::InvalidArgument("missing table name after 'schema'".into())

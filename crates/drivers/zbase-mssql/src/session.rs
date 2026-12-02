@@ -2,12 +2,14 @@ use crate::decode::{map_ms_err, ColumnarResultBuilder};
 use crate::metadata::{SYS_DATABASES_SQL, SYS_SERVER_VERSION_SQL, SYS_TABLES_SQL};
 use futures_util::stream::TryStreamExt;
 use mssql_rs::{AuthMethod, Client, Config, QueryItem};
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use zbase_core::{
-    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession, EnvGuard,
-    MessageSeverity, ProgrammableExt, QueryMessage, QueryOutput, ResultSet, RuntimeSecret,
-    TableSchemaInfo,
+    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession,
+    DbaMonitorSnapshot, EnvGuard, MessageSeverity, ProgrammableExt, QueryCancelHandle,
+    QueryMessage, QueryOutput, ResultSet, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -69,6 +71,8 @@ pub struct MssqlSession {
     pub(crate) max_rows: usize,
     pub(crate) rt: tokio::runtime::Runtime,
     pub(crate) client: Mutex<Client>,
+    cancel_flag: Arc<AtomicBool>,
+    cancel_notify: Arc<Notify>,
 }
 
 impl MssqlSession {
@@ -89,6 +93,8 @@ impl MssqlSession {
             max_rows: DEFAULT_MAX_ROWS,
             rt,
             client: Mutex::new(client),
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+            cancel_notify: Arc::new(Notify::new()),
         };
         if let Ok(sets) = sess.run_raw_query(SYS_SERVER_VERSION_SQL, 0) {
             if let Some((rs, _)) = sets.first() {
@@ -118,35 +124,64 @@ impl MssqlSession {
         sql: &str,
         max_rows: usize,
     ) -> Result<Vec<(ResultSet, bool)>, DbError> {
-        let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
-        self.rt.block_on(async move {
-            let mut stream = client.simple_query_compat(sql);
-            let mut builders: Vec<(ColumnarResultBuilder, bool)> = Vec::new();
+        self.run_raw_query_with_timeout(sql, max_rows, None)
+    }
 
-            while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
-                match item {
-                    QueryItem::Metadata(meta) => {
-                        builders.push((ColumnarResultBuilder::new(meta.columns()), false));
-                    }
-                    QueryItem::Row(row) => {
-                        if builders.is_empty() {
-                            builders.push((ColumnarResultBuilder::new(row.columns()), false));
+    pub(crate) fn run_raw_query_with_timeout(
+        &self,
+        sql: &str,
+        max_rows: usize,
+        timeout_secs: Option<u64>,
+    ) -> Result<Vec<(ResultSet, bool)>, DbError> {
+        let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        let cancel_flag = Arc::clone(&self.cancel_flag);
+        let cancel_notify = Arc::clone(&self.cancel_notify);
+        self.rt.block_on(async move {
+            let fut = async {
+                let mut stream = client.simple_query_compat(sql);
+                let mut builders: Vec<(ColumnarResultBuilder, bool)> = Vec::new();
+
+                while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
+                    match item {
+                        QueryItem::Metadata(meta) => {
+                            builders.push((ColumnarResultBuilder::new(meta.columns()), false));
                         }
-                        if let Some((builder, truncated)) = builders.last_mut() {
-                            if max_rows > 0 && builder.row_count() >= max_rows {
-                                *truncated = true;
-                            } else {
-                                builder.push_row(&row);
+                        QueryItem::Row(row) => {
+                            if builders.is_empty() {
+                                builders.push((ColumnarResultBuilder::new(row.columns()), false));
+                            }
+                            if let Some((builder, truncated)) = builders.last_mut() {
+                                if max_rows > 0 && builder.row_count() >= max_rows {
+                                    *truncated = true;
+                                } else {
+                                    builder.push_row(&row);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Ok(builders
-                .into_iter()
-                .map(|(b, truncated)| (b.finish(), truncated))
-                .collect())
+                Ok(builders
+                    .into_iter()
+                    .map(|(b, truncated)| (b.finish(), truncated))
+                    .collect())
+            };
+
+            let timeout_fut = async {
+                match timeout_secs.filter(|&s| s > 0) {
+                    Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+
+            tokio::select! {
+                res = fut => res,
+                _ = cancel_notify.notified() => Err(DbError::Cancelled),
+                _ = timeout_fut => {
+                    cancel_flag.store(false, Ordering::SeqCst);
+                    Err(DbError::Timeout(timeout_secs.unwrap_or(0)))
+                }
+            }
         })
     }
 }
@@ -157,17 +192,32 @@ impl DbSession for MssqlSession {
     }
 
     fn execute(&self, sql: &str) -> Result<QueryOutput, DbError> {
+        self.execute_with_timeout(sql, None)
+    }
+
+    fn execute_with_timeout(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+    ) -> Result<QueryOutput, DbError> {
         EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
         let batches = split_batches(sql, SqlDialectKind::TSql);
         if batches.is_empty() {
             return Err(DbError::InvalidArgument("no executable T-SQL batches".into()));
         }
 
+        self.cancel_flag.store(false, Ordering::SeqCst);
         let started = Instant::now();
         let mut output = QueryOutput::default();
 
         for (idx, batch) in batches.iter().enumerate() {
-            let sets = self.run_raw_query(batch, self.max_rows)?;
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return Err(DbError::Cancelled);
+            }
+            let remaining = timeout_secs
+                .filter(|&s| s > 0)
+                .map(|s| s.saturating_sub(started.elapsed().as_secs()).max(1));
+            let sets = self.run_raw_query_with_timeout(batch, self.max_rows, remaining)?;
             if sets.is_empty() {
                 output.messages.push(QueryMessage {
                     severity: MessageSeverity::Info,
@@ -199,6 +249,19 @@ impl DbSession for MssqlSession {
 
         output.elapsed_ms = started.elapsed().as_millis() as u64;
         Ok(output)
+    }
+
+    fn cancel_handle(&self) -> Option<QueryCancelHandle> {
+        let flag = Arc::clone(&self.cancel_flag);
+        let notify = Arc::clone(&self.cancel_notify);
+        Some(QueryCancelHandle::new(move || {
+            flag.store(true, Ordering::SeqCst);
+            notify.notify_waiters();
+        }))
+    }
+
+    fn monitor_snapshot(&self) -> Result<DbaMonitorSnapshot, DbError> {
+        crate::monitor::collect_mssql_monitor(self)
     }
 
     fn list_nodes(&self, parent: Option<&str>) -> Result<Vec<CatalogNode>, DbError> {

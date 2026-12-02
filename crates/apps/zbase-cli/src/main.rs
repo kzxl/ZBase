@@ -10,11 +10,13 @@
 )]
 
 mod export_cmd;
+mod monitor_cmd;
 mod mssql_cmd;
 mod pg_cmd;
 mod plan_cmd;
 
 use export_cmd::{apply_export_flags, flag_value};
+use monitor_cmd::run_and_print_monitor;
 use plan_cmd::run_and_print_plan;
 use std::fs;
 use std::path::PathBuf;
@@ -57,12 +59,17 @@ fn cmd_sqlite(args: &[String]) -> Result<(), DbError> {
     let target = args
         .first()
         .ok_or_else(|| DbError::InvalidArgument("missing sqlite path or :memory:".into()))?;
-    let sql = flag_value(args, "--query")
-        .ok_or_else(|| DbError::InvalidArgument("missing --query <sql> flag".into()))?;
 
     let mut profile = ConnectionProfile::sqlite_memory("cli");
     profile.host = target.clone();
     let session = SqliteDriver.connect(&profile)?;
+
+    if args.iter().any(|a| a == "--monitor") {
+        return run_and_print_monitor(session.as_ref());
+    }
+
+    let sql = flag_value(args, "--query")
+        .ok_or_else(|| DbError::InvalidArgument("missing --query <sql> flag".into()))?;
 
     if args.iter().any(|a| a == "--plan") {
         let actual = args.iter().any(|a| a == "--actual");

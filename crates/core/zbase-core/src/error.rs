@@ -12,6 +12,12 @@ pub enum DbError {
     #[error("blocked by environment safety guard: {0}")]
     GuardBlocked(String),
 
+    #[error("query cancelled")]
+    Cancelled,
+
+    #[error("query timed out after {0}s")]
+    Timeout(u64),
+
     #[error("unsupported operation: {0}")]
     Unsupported(String),
 

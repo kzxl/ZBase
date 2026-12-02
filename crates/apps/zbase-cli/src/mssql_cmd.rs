@@ -1,4 +1,5 @@
 use crate::export_cmd::{apply_export_flags, flag_value};
+use crate::monitor_cmd::run_and_print_monitor;
 use crate::plan_cmd::run_and_print_plan;
 use crate::print_result_set;
 use std::fs;
@@ -43,6 +44,7 @@ pub fn cmd_mssql(args: &[String]) -> Result<(), DbError> {
             let actual = rest.iter().any(|a| a == "--actual");
             run_and_print_plan(session.as_ref(), sql, actual)
         }
+        "monitor" => run_and_print_monitor(session.as_ref()),
         "sp-pull" => {
             let out_dir: PathBuf = flag_value(&rest, "--out").unwrap_or(".").into();
             let alias = flag_value(&rest, "--alias").unwrap_or(&profile.database);
