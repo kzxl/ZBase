@@ -37,6 +37,20 @@ pub struct Strings {
     pub filter_views: &'static str,
     pub filter_sps: &'static str,
     pub filter_fns: &'static str,
+    pub quick_connect: &'static str,
+    pub manage_connections: &'static str,
+    pub new_connection: &'static str,
+    pub profile_name: &'static str,
+    pub filter_connections: &'static str,
+    pub save: &'static str,
+    pub duplicate: &'static str,
+    pub delete: &'static str,
+    pub confirm_delete: &'static str,
+    pub test_conn: &'static str,
+    pub pinned_label: &'static str,
+    pub no_saved_connections: &'static str,
+    pub remember_password: &'static str,
+    pub remember_short: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -75,6 +89,20 @@ static EN: Strings = Strings {
     filter_views: "View",
     filter_sps: "SP",
     filter_fns: "Fn",
+    quick_connect: "Quick Connect (Ctrl+K)",
+    manage_connections: "Connections",
+    new_connection: "+ New",
+    profile_name: "Profile Name",
+    filter_connections: "Filter connections...",
+    save: "Save",
+    duplicate: "Duplicate",
+    delete: "Delete",
+    confirm_delete: "Confirm?",
+    test_conn: "Test",
+    pinned_label: "PIN",
+    no_saved_connections: "No saved connections yet.",
+    remember_password: "Remember password",
+    remember_short: "Remember",
 };
 
 static VI: Strings = Strings {
@@ -113,6 +141,20 @@ static VI: Strings = Strings {
     filter_views: "View",
     filter_sps: "SP",
     filter_fns: "Hàm",
+    quick_connect: "Kết Nối Nhanh (Ctrl+K)",
+    manage_connections: "Quản Lý Kết Nối",
+    new_connection: "+ Mới",
+    profile_name: "Tên Gợi Nhớ",
+    filter_connections: "Tìm kết nối...",
+    save: "Lưu",
+    duplicate: "Nhân Bản",
+    delete: "Xóa",
+    confirm_delete: "Xác nhận?",
+    test_conn: "Thử",
+    pinned_label: "GHIM",
+    no_saved_connections: "Chưa có kết nối nào được lưu.",
+    remember_password: "Nhớ mật khẩu",
+    remember_short: "Nhớ",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {

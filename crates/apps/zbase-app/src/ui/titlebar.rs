@@ -3,8 +3,9 @@ use crate::app::state::SessionState;
 use crate::app::ZBaseApp;
 use zbase_core::EnvTier;
 use zero_ui::{
-    box_el, col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_select,
-    z_status_pill, z_toggle_button, z_window_titlebar, ActionId, Element, StatusTone, UiContext,
+    box_el, col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_icon,
+    z_select, z_status_pill, z_toggle_button, z_window_titlebar, ActionId, CursorKind, Element,
+    StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -40,7 +41,20 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .items_center()
         .bg(t.bg_card)
         .border_bottom(1.0, t.border_subtle)
-        .child(z_status_pill(env_label, env_tone, t));
+        .child(
+            row()
+                .gap(4.0)
+                .px(4.0)
+                .py(2.0)
+                .rounded(6.0)
+                .items_center()
+                .hover_bg(t.bg_hover)
+                .active_bg(t.bg_active)
+                .cursor(CursorKind::Pointer)
+                .on_click(AppCommand::ToggleQuickConnect.to_id())
+                .child(z_status_pill(env_label, env_tone, t))
+                .child(z_icon(ZIcon::ChevronDown, 10.0, t.text_muted)),
+        );
 
     if !db_opts.is_empty() {
         toolbar = toolbar.child(box_el().w(150.0).child(z_select(

@@ -1,7 +1,6 @@
 use super::command::AppCommand;
 use super::state::{ActiveOverlay, NoticeBanner};
 use super::ZBaseApp;
-use zbase_core::save_profiles;
 use zero_ui::{AppEvent, KeyCode, StatusTone, UiContext};
 
 impl ZBaseApp {
@@ -82,40 +81,5 @@ impl ZBaseApp {
             return true;
         }
         false
-    }
-
-    pub(crate) fn test_connect(&mut self) {
-        let (profile, secret) = self.connect_form.build_profile_and_secret();
-        self.connect_form.test_status = None;
-        if self.engine.has_worker() {
-            self.connect_form.testing = true;
-            self.engine.dispatch_test_connection(profile, secret);
-        } else {
-            self.connect_form.testing = false;
-            let res = self.engine.test_connection_sync(&profile, &secret);
-            self.connect_form.test_status = Some(res);
-        }
-    }
-
-    pub(crate) fn save_connect_profile(&mut self) {
-        let (profile, _) = self.connect_form.build_profile_and_secret();
-        let name = profile.name.clone();
-        self.upsert_saved_profile(profile);
-        self.notice = Some(NoticeBanner {
-            message: format!("Saved connection profile: {name}"),
-            tone: StatusTone::Success,
-        });
-    }
-
-    pub(crate) fn delete_saved_profile(&mut self, idx: usize) {
-        if idx >= self.saved_profiles.len() {
-            return;
-        }
-        let removed = self.saved_profiles.remove(idx);
-        let _ = save_profiles(&self.profiles_path, &self.saved_profiles);
-        self.notice = Some(NoticeBanner {
-            message: format!("Removed profile: {}", removed.name),
-            tone: StatusTone::Info,
-        });
     }
 }

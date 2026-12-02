@@ -1,199 +1,10 @@
-use super::state::ExplorerKindFilter;
+use super::tags::*;
+use super::{AppCommand, ConnectField, DrawerKind};
+use crate::app::connect_state::ConnectEnvFilter;
+use crate::app::state::ExplorerKindFilter;
 use crate::platform::config::Language;
-use zbase_core::DbKind;
+use zbase_core::{DbKind, EnvTier};
 use zero_ui::ActionId;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DrawerKind {
-    SpInspector,
-    TableSchema,
-    DependencyGraph,
-    GitDiff,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnectField {
-    Host,
-    Port,
-    Database,
-    Username,
-    Password,
-    Instance,
-}
-
-/// Single bijective command enum mapping every UI interaction and hotkey (`A1`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppCommand {
-    RunQuery,
-    NewTab,
-    CloseTab(usize),
-    SelectTab(usize),
-    FocusEditor,
-    SelectTreeNode(usize),
-    ToggleTreeFolder(usize),
-    ToggleRightDrawer(DrawerKind),
-    ToggleQuickSearch,
-    FocusSearchInput,
-    SelectSearchHit(usize),
-    OpenConnectModal,
-    SubmitConnect,
-    SelectConnectKind(DbKind),
-    ToggleConnectWindowsAuth,
-    ToggleConnectTrustCert,
-    ToggleConnectReadOnly,
-    CycleConnectEnv,
-    FocusConnectField(ConnectField),
-    InsertSpExecToTab,
-    SelectResultSet(usize),
-    ShowMessagesTab,
-    ExportActiveCsv,
-    SelectSavedProfile(usize),
-    GitPullToWorkspace,
-    CloseOverlay,
-    ToggleTheme,
-    ToggleLanguage,
-    ToggleDryRun,
-    DismissNotice,
-    SidebarSplit,
-    DrawerSplit,
-    WindowDrag,
-    WindowMinimize,
-    WindowMaximize,
-    WindowClose,
-    ResultScrollTrack,
-    EditorSplit,
-    FocusExplorerFilter,
-    ClearExplorerFilter,
-    ToggleDbPicker,
-    ToggleConnectPasswordMask,
-    QuickSearchPrev,
-    QuickSearchNext,
-    QuickSearchConfirm,
-    ConnectNextField,
-    ConnectPrevField,
-    SelectDatabase(usize),
-    OpenSpSourceToTab,
-    FocusSpParam(usize),
-    ToggleSpParamNull(usize),
-    SelectDriftEntry(usize),
-    ExportActiveJson,
-    CopySelectedRow,
-    SortResultCol(usize),
-    SelectResultRow(usize),
-    CopySchemaColumns,
-    GenerateSelectFromSchema,
-    ToggleHistoryModal,
-    FocusHistoryInput,
-    HistoryPrev,
-    HistoryNext,
-    HistoryConfirm,
-    ClearHistory,
-    TestConnect,
-    SaveConnectProfile,
-    SelectHistoryEntry(usize),
-    DeleteSavedProfile(usize),
-    ToggleSettingsModal,
-    SelectLanguage(Language),
-    SetTheme(bool),
-    SetExplorerKindFilter(ExplorerKindFilter),
-    ExpandAllFolders,
-    CollapseAllFolders,
-    ExplorerScrollTrack,
-}
-
-const TAG_RUN_QUERY: u64 = 1;
-const TAG_NEW_TAB: u64 = 2;
-const TAG_FOCUS_EDITOR: u64 = 3;
-const TAG_TOGGLE_QUICK_SEARCH: u64 = 4;
-const TAG_FOCUS_SEARCH_INPUT: u64 = 5;
-const TAG_CLOSE_OVERLAY: u64 = 6;
-const TAG_TOGGLE_THEME: u64 = 7;
-const TAG_TOGGLE_LANGUAGE: u64 = 8;
-const TAG_TOGGLE_DRY_RUN: u64 = 9;
-const TAG_DISMISS_NOTICE: u64 = 10;
-const TAG_SIDEBAR_SPLIT: u64 = 11;
-const TAG_DRAWER_SPLIT: u64 = 12;
-const TAG_WINDOW_DRAG: u64 = 13;
-const TAG_WINDOW_MIN: u64 = 14;
-const TAG_WINDOW_MAX: u64 = 15;
-const TAG_WINDOW_CLOSE: u64 = 16;
-const TAG_RESULT_SCROLL_TRACK: u64 = 17;
-const TAG_DRAWER_SP: u64 = 18;
-const TAG_DRAWER_DEP: u64 = 19;
-const TAG_DRAWER_GIT: u64 = 20;
-const TAG_OPEN_CONNECT: u64 = 21;
-const TAG_SUBMIT_CONNECT: u64 = 22;
-const TAG_CONNECT_KIND_MSSQL: u64 = 23;
-const TAG_CONNECT_KIND_SQLITE: u64 = 24;
-const TAG_CONNECT_KIND_PG: u64 = 25;
-const TAG_CONNECT_KIND_MYSQL: u64 = 26;
-const TAG_CONNECT_WIN_AUTH: u64 = 27;
-const TAG_CONNECT_TRUST_CERT: u64 = 28;
-const TAG_CONNECT_READ_ONLY: u64 = 29;
-const TAG_CONNECT_CYCLE_ENV: u64 = 30;
-const TAG_CONNECT_FIELD_HOST: u64 = 31;
-const TAG_CONNECT_FIELD_PORT: u64 = 32;
-const TAG_CONNECT_FIELD_DB: u64 = 33;
-const TAG_CONNECT_FIELD_USER: u64 = 34;
-const TAG_CONNECT_FIELD_PASS: u64 = 35;
-const TAG_CONNECT_FIELD_INST: u64 = 36;
-const TAG_INSERT_SP_EXEC: u64 = 37;
-const TAG_SHOW_MESSAGES_TAB: u64 = 38;
-const TAG_EXPORT_ACTIVE_CSV: u64 = 39;
-const TAG_GIT_PULL_WORKSPACE: u64 = 40;
-const TAG_EDITOR_SPLIT: u64 = 41;
-const TAG_FOCUS_EXPLORER_FILTER: u64 = 42;
-const TAG_CLEAR_EXPLORER_FILTER: u64 = 43;
-const TAG_TOGGLE_DB_PICKER: u64 = 44;
-const TAG_CONNECT_PASS_MASK: u64 = 45;
-const TAG_QS_PREV: u64 = 46;
-const TAG_QS_NEXT: u64 = 47;
-const TAG_QS_CONFIRM: u64 = 48;
-const TAG_CONNECT_NEXT_FIELD: u64 = 49;
-const TAG_CONNECT_PREV_FIELD: u64 = 50;
-const TAG_OPEN_SP_SOURCE: u64 = 51;
-const TAG_EXPORT_ACTIVE_JSON: u64 = 52;
-const TAG_COPY_SELECTED_ROW: u64 = 53;
-const TAG_DRAWER_SCHEMA: u64 = 54;
-const TAG_COPY_SCHEMA_COLUMNS: u64 = 55;
-const TAG_GEN_SELECT_SCHEMA: u64 = 56;
-const TAG_TOGGLE_HISTORY: u64 = 57;
-const TAG_FOCUS_HISTORY_INPUT: u64 = 58;
-const TAG_HISTORY_PREV: u64 = 59;
-const TAG_HISTORY_NEXT: u64 = 60;
-const TAG_HISTORY_CONFIRM: u64 = 61;
-const TAG_CLEAR_HISTORY: u64 = 62;
-const TAG_TEST_CONNECT: u64 = 63;
-const TAG_SAVE_CONNECT_PROFILE: u64 = 64;
-const TAG_TOGGLE_SETTINGS: u64 = 65;
-const TAG_THEME_DARK: u64 = 68;
-const TAG_THEME_LIGHT: u64 = 69;
-const TAG_EXPLORER_FILTER_ALL: u64 = 70;
-const TAG_EXPLORER_FILTER_TABLES: u64 = 71;
-const TAG_EXPLORER_FILTER_VIEWS: u64 = 72;
-const TAG_EXPLORER_FILTER_SPS: u64 = 73;
-const TAG_EXPLORER_FILTER_FNS: u64 = 74;
-const TAG_EXPLORER_EXPAND_ALL: u64 = 75;
-const TAG_EXPLORER_COLLAPSE_ALL: u64 = 76;
-const TAG_EXPLORER_SCROLL_TRACK: u64 = 77;
-
-const BASE_CLOSE_TAB: u64 = 1_000;
-const BASE_SELECT_TAB: u64 = 2_000;
-const BASE_SELECT_NODE: u64 = 3_000;
-const BASE_TOGGLE_FOLDER: u64 = 4_000;
-const BASE_SELECT_SEARCH_HIT: u64 = 5_000;
-const BASE_SELECT_RESULT_SET: u64 = 6_000;
-const BASE_SELECT_SAVED_PROFILE: u64 = 7_000;
-const BASE_SELECT_DATABASE: u64 = 8_000;
-const BASE_FOCUS_SP_PARAM: u64 = 9_000;
-const BASE_TOGGLE_SP_PARAM_NULL: u64 = 10_000;
-const BASE_SELECT_DRIFT: u64 = 11_000;
-const BASE_SORT_RESULT_COL: u64 = 12_000;
-const BASE_SELECT_RESULT_ROW: u64 = 13_000;
-const BASE_SELECT_HISTORY: u64 = 14_000;
-const BASE_DELETE_PROFILE: u64 = 15_000;
-const BASE_SELECT_LANGUAGE: u64 = 16_000;
-const RANGE_LEN: u64 = 1_000;
 
 impl AppCommand {
     pub const fn to_id(self) -> ActionId {
@@ -229,6 +40,8 @@ impl AppCommand {
             Self::ToggleConnectTrustCert => TAG_CONNECT_TRUST_CERT,
             Self::ToggleConnectReadOnly => TAG_CONNECT_READ_ONLY,
             Self::CycleConnectEnv => TAG_CONNECT_CYCLE_ENV,
+            Self::FocusConnectField(ConnectField::Name) => TAG_CONNECT_FIELD_NAME,
+            Self::FocusConnectField(ConnectField::Filter) => TAG_CONNECT_FIELD_FILTER,
             Self::FocusConnectField(ConnectField::Host) => TAG_CONNECT_FIELD_HOST,
             Self::FocusConnectField(ConnectField::Port) => TAG_CONNECT_FIELD_PORT,
             Self::FocusConnectField(ConnectField::Database) => TAG_CONNECT_FIELD_DB,
@@ -274,6 +87,27 @@ impl AppCommand {
             Self::ExpandAllFolders => TAG_EXPLORER_EXPAND_ALL,
             Self::CollapseAllFolders => TAG_EXPLORER_COLLAPSE_ALL,
             Self::ExplorerScrollTrack => TAG_EXPLORER_SCROLL_TRACK,
+            Self::ToggleQuickConnect => TAG_TOGGLE_QUICK_CONNECT,
+            Self::FocusQuickConnectInput => TAG_FOCUS_QUICK_CONNECT_INPUT,
+            Self::QuickConnectPrev => TAG_QC_PREV,
+            Self::QuickConnectNext => TAG_QC_NEXT,
+            Self::QuickConnectConfirm => TAG_QC_CONFIRM,
+            Self::FocusQuickConnectPassword => TAG_FOCUS_QC_PASSWORD,
+            Self::SubmitQuickConnectPassword => TAG_SUBMIT_QC_PASSWORD,
+            Self::CancelQuickConnectPassword => TAG_CANCEL_QC_PASSWORD,
+            Self::NewConnectProfile => TAG_NEW_CONNECT_PROFILE,
+            Self::DuplicateConnectProfile => TAG_DUPLICATE_CONNECT_PROFILE,
+            Self::SetConnectEnv(EnvTier::Dev) => TAG_SET_ENV_DEV,
+            Self::SetConnectEnv(EnvTier::Staging) => TAG_SET_ENV_STAGING,
+            Self::SetConnectEnv(EnvTier::Prod) => TAG_SET_ENV_PROD,
+            Self::SetConnectEnvFilter(ConnectEnvFilter::All) => TAG_ENV_FILTER_ALL,
+            Self::SetConnectEnvFilter(ConnectEnvFilter::Pinned) => TAG_ENV_FILTER_PINNED,
+            Self::SetConnectEnvFilter(ConnectEnvFilter::Dev) => TAG_ENV_FILTER_DEV,
+            Self::SetConnectEnvFilter(ConnectEnvFilter::Staging) => TAG_ENV_FILTER_STAGING,
+            Self::SetConnectEnvFilter(ConnectEnvFilter::Prod) => TAG_ENV_FILTER_PROD,
+            Self::CancelDeleteProfile => TAG_CANCEL_DELETE_PROFILE,
+            Self::ToggleSaveOnConnect => TAG_TOGGLE_SAVE_ON_CONNECT,
+            Self::ConnectListScrollTrack => TAG_CONNECT_LIST_SCROLL_TRACK,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -289,6 +123,23 @@ impl AppCommand {
             Self::SelectResultRow(idx) => BASE_SELECT_RESULT_ROW + (idx as u64),
             Self::SelectHistoryEntry(idx) => BASE_SELECT_HISTORY + (idx as u64),
             Self::DeleteSavedProfile(idx) => BASE_DELETE_PROFILE + (idx as u64),
+            Self::QuickConnectSelect(idx) => BASE_QUICK_CONNECT_SELECT + (idx as u64),
+            Self::TogglePinProfile(idx) => BASE_TOGGLE_PIN_PROFILE + (idx as u64),
+            Self::ArmDeleteProfile(idx) => BASE_ARM_DELETE_PROFILE + (idx as u64),
+            Self::CopySelectedCell => TAG_COPY_SELECTED_CELL,
+            Self::CopySelectedRowWithHeaders => TAG_COPY_ROW_WITH_HEADERS,
+            Self::ResultHScrollTrack => TAG_RESULT_HSCROLL_TRACK,
+            Self::ResultHScrollLeft => TAG_RESULT_HSCROLL_LEFT,
+            Self::ResultHScrollRight => TAG_RESULT_HSCROLL_RIGHT,
+            Self::SelectResultCell(r, c) => {
+                let rr = if r > 31 { 31 } else { r };
+                let cc = if c > 31 { 31 } else { c };
+                BASE_SELECT_RESULT_CELL + (rr as u64) * 32 + (cc as u64)
+            }
+            Self::ResizeResultCol(idx) => BASE_RESIZE_RESULT_COL + (idx as u64),
+            Self::ToggleRememberPassword => TAG_TOGGLE_REMEMBER_PASSWORD,
+            Self::ClearSavedPassword => TAG_CLEAR_SAVED_PASSWORD,
+            Self::ToggleQuickConnectRemember => TAG_TOGGLE_QC_REMEMBER,
         }
     }
 
@@ -325,6 +176,8 @@ impl AppCommand {
             TAG_CONNECT_TRUST_CERT => Some(Self::ToggleConnectTrustCert),
             TAG_CONNECT_READ_ONLY => Some(Self::ToggleConnectReadOnly),
             TAG_CONNECT_CYCLE_ENV => Some(Self::CycleConnectEnv),
+            TAG_CONNECT_FIELD_NAME => Some(Self::FocusConnectField(ConnectField::Name)),
+            TAG_CONNECT_FIELD_FILTER => Some(Self::FocusConnectField(ConnectField::Filter)),
             TAG_CONNECT_FIELD_HOST => Some(Self::FocusConnectField(ConnectField::Host)),
             TAG_CONNECT_FIELD_PORT => Some(Self::FocusConnectField(ConnectField::Port)),
             TAG_CONNECT_FIELD_DB => Some(Self::FocusConnectField(ConnectField::Database)),
@@ -377,6 +230,27 @@ impl AppCommand {
             TAG_EXPLORER_EXPAND_ALL => Some(Self::ExpandAllFolders),
             TAG_EXPLORER_COLLAPSE_ALL => Some(Self::CollapseAllFolders),
             TAG_EXPLORER_SCROLL_TRACK => Some(Self::ExplorerScrollTrack),
+            TAG_TOGGLE_QUICK_CONNECT => Some(Self::ToggleQuickConnect),
+            TAG_FOCUS_QUICK_CONNECT_INPUT => Some(Self::FocusQuickConnectInput),
+            TAG_QC_PREV => Some(Self::QuickConnectPrev),
+            TAG_QC_NEXT => Some(Self::QuickConnectNext),
+            TAG_QC_CONFIRM => Some(Self::QuickConnectConfirm),
+            TAG_FOCUS_QC_PASSWORD => Some(Self::FocusQuickConnectPassword),
+            TAG_SUBMIT_QC_PASSWORD => Some(Self::SubmitQuickConnectPassword),
+            TAG_CANCEL_QC_PASSWORD => Some(Self::CancelQuickConnectPassword),
+            TAG_NEW_CONNECT_PROFILE => Some(Self::NewConnectProfile),
+            TAG_DUPLICATE_CONNECT_PROFILE => Some(Self::DuplicateConnectProfile),
+            TAG_SET_ENV_DEV => Some(Self::SetConnectEnv(EnvTier::Dev)),
+            TAG_SET_ENV_STAGING => Some(Self::SetConnectEnv(EnvTier::Staging)),
+            TAG_SET_ENV_PROD => Some(Self::SetConnectEnv(EnvTier::Prod)),
+            TAG_ENV_FILTER_ALL => Some(Self::SetConnectEnvFilter(ConnectEnvFilter::All)),
+            TAG_ENV_FILTER_PINNED => Some(Self::SetConnectEnvFilter(ConnectEnvFilter::Pinned)),
+            TAG_ENV_FILTER_DEV => Some(Self::SetConnectEnvFilter(ConnectEnvFilter::Dev)),
+            TAG_ENV_FILTER_STAGING => Some(Self::SetConnectEnvFilter(ConnectEnvFilter::Staging)),
+            TAG_ENV_FILTER_PROD => Some(Self::SetConnectEnvFilter(ConnectEnvFilter::Prod)),
+            TAG_CANCEL_DELETE_PROFILE => Some(Self::CancelDeleteProfile),
+            TAG_TOGGLE_SAVE_ON_CONNECT => Some(Self::ToggleSaveOnConnect),
+            TAG_CONNECT_LIST_SCROLL_TRACK => Some(Self::ConnectListScrollTrack),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }
@@ -428,6 +302,30 @@ impl AppCommand {
                     None => None,
                 }
             }
+            x if x >= BASE_QUICK_CONNECT_SELECT && x < BASE_QUICK_CONNECT_SELECT + RANGE_LEN => {
+                Some(Self::QuickConnectSelect((x - BASE_QUICK_CONNECT_SELECT) as usize))
+            }
+            x if x >= BASE_TOGGLE_PIN_PROFILE && x < BASE_TOGGLE_PIN_PROFILE + RANGE_LEN => {
+                Some(Self::TogglePinProfile((x - BASE_TOGGLE_PIN_PROFILE) as usize))
+            }
+            x if x >= BASE_ARM_DELETE_PROFILE && x < BASE_ARM_DELETE_PROFILE + RANGE_LEN => {
+                Some(Self::ArmDeleteProfile((x - BASE_ARM_DELETE_PROFILE) as usize))
+            }
+            TAG_COPY_SELECTED_CELL => Some(Self::CopySelectedCell),
+            TAG_COPY_ROW_WITH_HEADERS => Some(Self::CopySelectedRowWithHeaders),
+            TAG_RESULT_HSCROLL_TRACK => Some(Self::ResultHScrollTrack),
+            TAG_RESULT_HSCROLL_LEFT => Some(Self::ResultHScrollLeft),
+            TAG_RESULT_HSCROLL_RIGHT => Some(Self::ResultHScrollRight),
+            x if x >= BASE_SELECT_RESULT_CELL && x < BASE_SELECT_RESULT_CELL + CELL_RANGE_LEN => {
+                let off = (x - BASE_SELECT_RESULT_CELL) as usize;
+                Some(Self::SelectResultCell(off / 32, off % 32))
+            }
+            x if x >= BASE_RESIZE_RESULT_COL && x < BASE_RESIZE_RESULT_COL + RANGE_LEN => {
+                Some(Self::ResizeResultCol((x - BASE_RESIZE_RESULT_COL) as usize))
+            }
+            TAG_TOGGLE_REMEMBER_PASSWORD => Some(Self::ToggleRememberPassword),
+            TAG_CLEAR_SAVED_PASSWORD => Some(Self::ClearSavedPassword),
+            TAG_TOGGLE_QC_REMEMBER => Some(Self::ToggleQuickConnectRemember),
             _ => None,
         }
     }

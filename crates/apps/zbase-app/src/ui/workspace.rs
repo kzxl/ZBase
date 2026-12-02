@@ -1,12 +1,11 @@
 use crate::app::command::AppCommand;
 use crate::app::state::{compute_result_visible_rows, QueryExecState, QueryTabState, ResultTabView};
 use crate::app::ZBaseApp;
-use zbase_core::{ColumnType, MessageSeverity, QueryOutput};
+use zbase_core::{MessageSeverity, QueryOutput};
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_data_grid,
-    z_data_grid_row, z_empty_state, z_error_state, z_icon, z_skeleton_rows, z_splitter_h,
-    z_status_pill, z_textarea, z_toggle_button, Color, CursorKind, DataGridColumn, DataGridConfig,
-    Element, StatusTone, TextAlign, UiContext, ZIcon,
+    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_empty_state,
+    z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_textarea,
+    z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -159,8 +158,18 @@ fn view_ready_output(
         ))
         .child(spacer())
         .child(z_button_secondary(
+            "Copy Cell",
+            AppCommand::CopySelectedCell.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
             s.copy_row,
             AppCommand::CopySelectedRow.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            "Copy w/ Hdr",
+            AppCommand::CopySelectedRowWithHeaders.to_id(),
             t,
         ))
         .child(z_button_secondary(
@@ -200,60 +209,7 @@ fn view_ready_output(
         }
         ResultTabView::ResultSet(idx) => {
             if let Some(rs) = output.result_sets.get(idx).or_else(|| output.result_sets.first()) {
-                let cols: Vec<DataGridColumn<'_>> = rs
-                    .columns
-                    .iter()
-                    .enumerate()
-                    .map(|(col_idx, c)| {
-                        let numeric = matches!(c.col_type, ColumnType::Int64 | ColumnType::Float64);
-                        DataGridColumn {
-                            title: &c.name,
-                            width: if numeric { Some(96.0) } else { None },
-                            mono: numeric,
-                            align: if numeric {
-                                TextAlign::Right
-                            } else {
-                                TextAlign::Left
-                            },
-                            sort_action: Some(AppCommand::SortResultCol(col_idx).to_id()),
-                        }
-                    })
-                    .collect();
-                let cfg = DataGridConfig {
-                    total_rows: rs.row_count(),
-                    scroll_row: active.scroll_row,
-                    visible_rows: vis_rows,
-                    row_height: 26.0,
-                    sort_col: active.sort_col,
-                    zebra: true,
-                    scroll_track_action: Some(AppCommand::ResultScrollTrack.to_id()),
-                };
-
-                z_data_grid(&cols, &cfg, t, |display_idx, striped| {
-                    let actual_idx = active
-                        .sorted_indices
-                        .as_deref()
-                        .and_then(|map| map.get(display_idx).copied())
-                        .unwrap_or(display_idx);
-                    let formatted: Vec<std::borrow::Cow<'_, str>> = (0..rs.column_count())
-                        .map(|col_idx| rs.format_cell(actual_idx, col_idx))
-                        .collect();
-                    let cells: Vec<(&str, Option<f32>, bool, TextAlign)> = formatted
-                        .iter()
-                        .zip(cols.iter())
-                        .map(|(val, col_def)| {
-                            (val.as_ref(), col_def.width, col_def.mono, col_def.align)
-                        })
-                        .collect();
-                    z_data_grid_row(
-                        &cells,
-                        active.selected_row == Some(actual_idx),
-                        striped,
-                        26.0,
-                        Some(AppCommand::SelectResultRow(actual_idx).to_id()),
-                        t,
-                    )
-                })
+                crate::ui::result_grid::view_result_grid(rs, active, vis_rows, ctx, app)
             } else {
                 z_empty_state(
                     "Batch Completed",

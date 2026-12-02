@@ -1,47 +1,14 @@
 use super::drawer_state::sanitize_db_alias;
-use super::state::{
-    ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState,
-};
+use super::state::{NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState};
 use super::ZBaseApp;
 use crate::engine::worker::WorkerResponse;
 use std::path::Path;
-use zbase_core::{
-    export_csv_file, export_json_file, save_profiles, ConnectionProfile, DbError, DbKind,
-    ResultSet,
-};
+use zbase_core::{export_csv_file, export_json_file, DbError, DbKind, ResultSet};
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, pull_objects_to_dir};
-use zero_ui::{StatusTone, UiContext};
+use zero_ui::StatusTone;
 
 impl ZBaseApp {
-    pub(crate) fn submit_connect(&mut self, _ctx: &mut UiContext) {
-        let (profile, secret) = self.connect_form.build_profile_and_secret();
-        let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
-        self.upsert_saved_profile(profile.clone());
-        self.overlay = ActiveOverlay::None;
-        self.connect_form.clear_all_focus();
-
-        if !self.engine.has_worker() {
-            self.engine.start_worker(None);
-        }
-        self.session_state = SessionState::Connecting {
-            label: label.clone(),
-        };
-        self.engine.dispatch_connect(profile, secret);
-        self.notice = Some(NoticeBanner {
-            message: format!("Connecting to {label}..."),
-            tone: StatusTone::Info,
-        });
-    }
-
-    pub(crate) fn upsert_saved_profile(&mut self, profile: ConnectionProfile) {
-        if let Some(existing) = self.saved_profiles.iter_mut().find(|p| p.id == profile.id) {
-            *existing = profile;
-        } else {
-            self.saved_profiles.push(profile);
-        }
-        let _ = save_profiles(&self.profiles_path, &self.saved_profiles);
-    }
 
     pub fn trigger_run_query(&mut self) {
         if self.engine.has_worker() {
@@ -128,6 +95,7 @@ impl ZBaseApp {
         for resp in self.engine.poll_worker() {
             match resp {
                 WorkerResponse::Connected {
+                    profile_id,
                     label,
                     env,
                     kind,
@@ -137,6 +105,9 @@ impl ZBaseApp {
                     nodes,
                     ..
                 } => {
+                    self.active_profile_id = Some(profile_id.clone());
+                    self.commit_pending_vault_on_connected(&profile_id);
+                    self.touch_profile_last_used(&profile_id);
                     self.session_state = SessionState::Ready {
                         label: label.clone(),
                         env,
@@ -178,7 +149,9 @@ impl ZBaseApp {
                     }
                 }
                 WorkerResponse::ConnectFailed { error, .. } => {
+                    self.handle_connect_failed_vault(&error);
                     self.session_state = SessionState::Error(error.clone());
+                    self.connect_form.test_status = Some((false, error.clone()));
                     self.notice = Some(NoticeBanner {
                         message: error,
                         tone: StatusTone::Danger,

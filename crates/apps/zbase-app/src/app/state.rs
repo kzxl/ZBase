@@ -1,9 +1,7 @@
-use super::command::{ConnectField, DrawerKind};
+use super::command::DrawerKind;
+pub use super::connect_state::{ConnectFormState, QuickConnectState};
 use zbase_catalog::{HistoryEntry, SearchHit};
-use zbase_core::{
-    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbKind, EnvTier, QueryOutput,
-    ResultSet, RuntimeSecret,
-};
+use zbase_core::{CatalogNode, CatalogNodeKind, ColumnType, EnvTier, QueryOutput, ResultSet};
 use zero_ui::{SortDirection, StatusTone, TextAreaState, TextInputState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +54,7 @@ impl RightDrawer {
 pub enum ActiveOverlay {
     None,
     QuickSearch,
+    QuickConnect,
     HistoryModal,
     ConnectModal,
     SettingsModal,
@@ -82,9 +81,12 @@ pub struct QueryTabState {
     pub exec_state: QueryExecState,
     pub result_view: ResultTabView,
     pub scroll_row: usize,
+    pub scroll_col: usize,
     pub sort_col: Option<(usize, SortDirection)>,
     pub sorted_indices: Option<Vec<usize>>,
     pub selected_row: Option<usize>,
+    pub selected_cell: Option<(usize, usize)>,
+    pub col_widths: Vec<f32>,
     pub last_executed_sql: String,
 }
 
@@ -101,18 +103,36 @@ impl QueryTabState {
             exec_state: QueryExecState::Idle,
             result_view: ResultTabView::ResultSet(0),
             scroll_row: 0,
+            scroll_col: 0,
             sort_col: None,
             sorted_indices: None,
             selected_row: None,
+            selected_cell: None,
+            col_widths: Vec::new(),
             last_executed_sql: String::new(),
         }
     }
 
     pub fn reset_result_view_state(&mut self) {
         self.scroll_row = 0;
+        self.scroll_col = 0;
         self.sort_col = None;
         self.sorted_indices = None;
         self.selected_row = None;
+        self.selected_cell = None;
+        self.col_widths = self
+            .active_result_set()
+            .map(compute_default_col_widths)
+            .unwrap_or_default();
+    }
+
+    pub fn ensure_col_widths(&mut self) {
+        let Some(rs) = self.active_result_set() else {
+            return;
+        };
+        if self.col_widths.len() != rs.column_count() {
+            self.col_widths = compute_default_col_widths(rs);
+        }
     }
 
     pub fn toggle_sort_col(&mut self, col_idx: usize) {
@@ -196,203 +216,46 @@ pub struct HistoryModalState {
     pub selected: usize,
 }
 
+pub fn compute_default_col_widths(rs: &ResultSet) -> Vec<f32> {
+    let sample_rows = rs.row_count().min(50);
+    (0..rs.column_count())
+        .map(|col_idx| {
+            let schema = &rs.columns[col_idx];
+            let mut max_chars = schema.name.chars().count();
+            let mut looks_timestamp = false;
+            for r in 0..sample_rows {
+                let s = rs.format_cell_single_line(r, col_idx, 44);
+                let len = s.chars().count();
+                if len > max_chars {
+                    max_chars = len;
+                }
+                if !looks_timestamp
+                    && matches!(schema.col_type, ColumnType::Text)
+                    && len >= 19
+                    && s.contains('-')
+                    && s.contains(':')
+                {
+                    looks_timestamp = true;
+                }
+            }
+            let raw = (max_chars as f32) * 7.6 + 26.0;
+            match schema.col_type {
+                ColumnType::Int64 | ColumnType::Float64 | ColumnType::Bool => {
+                    raw.clamp(68.0, 150.0)
+                }
+                _ if looks_timestamp => raw.clamp(168.0, 210.0),
+                _ => raw.clamp(96.0, 280.0),
+            }
+        })
+        .collect()
+}
+
 pub fn compute_result_visible_rows(window_h: f32, editor_rows: usize) -> usize {
-    let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 28.0 + 34.0 + 48.0;
+    let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 28.0 + 34.0 + 82.0;
     let editor_h = (editor_rows as f32) * 18.0 + 18.0;
-    ((window_h - chrome - editor_h) / 26.0)
+    ((window_h - chrome - editor_h) / 24.0)
         .floor()
-        .clamp(5.0, 32.0) as usize
-}
-
-pub struct ConnectFormState {
-    pub db_kind: DbKind,
-    pub host: TextInputState,
-    pub port: TextInputState,
-    pub database: TextInputState,
-    pub username: TextInputState,
-    pub password: TextInputState,
-    pub instance_name: TextInputState,
-    pub windows_auth: bool,
-    pub trust_cert: bool,
-    pub read_only: bool,
-    pub env: EnvTier,
-    pub focused_field: ConnectField,
-    pub testing: bool,
-    pub test_status: Option<(bool, String)>,
-}
-
-impl Default for ConnectFormState {
-    fn default() -> Self {
-        let mut form = Self {
-            db_kind: DbKind::Mssql,
-            host: input_with("127.0.0.1", false),
-            port: input_with("1433", false),
-            database: input_with("master", false),
-            username: input_with("sa", false),
-            password: input_with("", true),
-            instance_name: input_with("", false),
-            windows_auth: false,
-            trust_cert: true,
-            read_only: false,
-            env: EnvTier::Dev,
-            focused_field: ConnectField::Host,
-            testing: false,
-            test_status: None,
-        };
-        form.focus_field(ConnectField::Host);
-        form
-    }
-}
-
-impl ConnectFormState {
-    pub fn focus_field(&mut self, field: ConnectField) {
-        self.focused_field = field;
-        self.host.set_focused(field == ConnectField::Host);
-        self.port.set_focused(field == ConnectField::Port);
-        self.database.set_focused(field == ConnectField::Database);
-        self.username.set_focused(field == ConnectField::Username);
-        self.password.set_focused(field == ConnectField::Password);
-        self.instance_name
-            .set_focused(field == ConnectField::Instance);
-    }
-
-    pub fn clear_all_focus(&mut self) {
-        self.host.set_focused(false);
-        self.port.set_focused(false);
-        self.database.set_focused(false);
-        self.username.set_focused(false);
-        self.password.set_focused(false);
-        self.instance_name.set_focused(false);
-    }
-
-    pub fn active_input_mut(&mut self) -> (&mut TextInputState, ConnectField) {
-        let f = self.focused_field;
-        let state = match f {
-            ConnectField::Host => &mut self.host,
-            ConnectField::Port => &mut self.port,
-            ConnectField::Database => &mut self.database,
-            ConnectField::Username => &mut self.username,
-            ConnectField::Password => &mut self.password,
-            ConnectField::Instance => &mut self.instance_name,
-        };
-        (state, f)
-    }
-
-    pub fn step_field(&mut self, forward: bool) {
-        let fields: &[ConnectField] = if self.db_kind == DbKind::Sqlite {
-            &[ConnectField::Host]
-        } else if self.windows_auth {
-            &[
-                ConnectField::Host,
-                ConnectField::Port,
-                ConnectField::Database,
-                ConnectField::Instance,
-            ]
-        } else {
-            &[
-                ConnectField::Host,
-                ConnectField::Port,
-                ConnectField::Database,
-                ConnectField::Instance,
-                ConnectField::Username,
-                ConnectField::Password,
-            ]
-        };
-        let pos = fields
-            .iter()
-            .position(|&f| f == self.focused_field)
-            .unwrap_or(0);
-        let next = if forward {
-            (pos + 1) % fields.len()
-        } else {
-            (pos + fields.len() - 1) % fields.len()
-        };
-        self.focus_field(fields[next]);
-    }
-
-    pub fn apply_profile(&mut self, profile: &ConnectionProfile) {
-        self.db_kind = profile.kind;
-        self.host = input_with(&profile.host, false);
-        let port_str = if profile.port == 0 {
-            "1433".to_string()
-        } else {
-            profile.port.to_string()
-        };
-        self.port = input_with(&port_str, false);
-        self.database = input_with(&profile.database, false);
-        self.instance_name = input_with(profile.instance_name.as_deref().unwrap_or(""), false);
-        self.trust_cert = profile.trust_cert;
-        self.read_only = profile.read_only;
-        self.env = profile.env;
-        match &profile.auth {
-            AuthMode::WindowsIntegrated => {
-                self.windows_auth = true;
-            }
-            AuthMode::SqlPassword { username } => {
-                self.windows_auth = false;
-                self.username = input_with(username, false);
-            }
-            AuthMode::None => {
-                self.windows_auth = false;
-            }
-        }
-        self.password = input_with("", true);
-        self.testing = false;
-        self.test_status = None;
-        self.focus_field(ConnectField::Host);
-    }
-
-    pub fn build_profile_and_secret(&self) -> (ConnectionProfile, RuntimeSecret) {
-        if self.db_kind == DbKind::Sqlite {
-            let mut p = ConnectionProfile::sqlite_memory(
-                if self.host.value.trim().is_empty() {
-                    "local"
-                } else {
-                    self.host.value.trim()
-                },
-            );
-            p.host = self.host.value.trim().to_string();
-            p.env = self.env;
-            p.read_only = self.read_only;
-            return (p, RuntimeSecret::empty());
-        }
-
-        let port = self.port.value.trim().parse::<u16>().unwrap_or(1433);
-        let (auth, secret) = if self.windows_auth {
-            (AuthMode::WindowsIntegrated, RuntimeSecret::empty())
-        } else {
-            (
-                AuthMode::SqlPassword {
-                    username: self.username.value.trim().to_string(),
-                },
-                RuntimeSecret::with_password(self.password.value.clone()),
-            )
-        };
-        let host = self.host.value.trim().to_string();
-        let db = self.database.value.trim().to_string();
-        let mut profile = ConnectionProfile::mssql(
-            format!("{host}/{db}"),
-            host,
-            port,
-            db,
-            self.env,
-            auth,
-            self.trust_cert,
-        );
-        profile.read_only = self.read_only;
-        if !self.instance_name.value.trim().is_empty() {
-            profile.instance_name = Some(self.instance_name.value.trim().to_string());
-        }
-        (profile, secret)
-    }
-}
-
-fn input_with(val: &str, password: bool) -> TextInputState {
-    let mut s = TextInputState::default();
-    s.value = val.to_string();
-    s.cursor = s.value.len();
-    s.password = password;
-    s
+        .clamp(4.0, 30.0) as usize
 }
 
 pub struct NoticeBanner {

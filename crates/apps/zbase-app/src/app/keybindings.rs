@@ -20,7 +20,11 @@ pub fn map_key_to_command(
         return Some(AppCommand::ToggleHistoryModal);
     }
     if modifiers.ctrl && key == KeyCode::KeyK {
-        return Some(AppCommand::OpenConnectModal);
+        return Some(if modifiers.shift {
+            AppCommand::OpenConnectModal
+        } else {
+            AppCommand::ToggleQuickConnect
+        });
     }
     if modifiers.ctrl && key == KeyCode::KeyT {
         return Some(AppCommand::NewTab);

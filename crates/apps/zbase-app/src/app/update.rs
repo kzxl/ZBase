@@ -1,10 +1,11 @@
-use super::command::{AppCommand, ConnectField};
+use super::command::AppCommand;
+use super::grid_ops::GRID_ROW_H;
 use super::state::{
     compute_result_visible_rows, ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState,
     ResultTabView, SessionState,
 };
 use super::ZBaseApp;
-use zbase_core::{load_profiles, CatalogNodeKind, DbKind, EnvTier};
+use zbase_core::{load_profiles, CatalogNodeKind, EnvTier};
 use zero_ui::{scroll_offset_from_pointer, splitter_size_from_pointer, StatusTone, UiContext, ZTheme};
 
 impl ZBaseApp {
@@ -49,6 +50,44 @@ impl ZBaseApp {
 
     pub fn dispatch(&mut self, cmd: AppCommand, ctx: &mut UiContext) {
         match cmd {
+            cmd @ (AppCommand::OpenConnectModal
+            | AppCommand::SubmitConnect
+            | AppCommand::SelectConnectKind(_)
+            | AppCommand::ToggleConnectWindowsAuth
+            | AppCommand::ToggleConnectTrustCert
+            | AppCommand::ToggleConnectReadOnly
+            | AppCommand::CycleConnectEnv
+            | AppCommand::FocusConnectField(_)
+            | AppCommand::SelectSavedProfile(_)
+            | AppCommand::ToggleConnectPasswordMask
+            | AppCommand::ConnectNextField
+            | AppCommand::ConnectPrevField
+            | AppCommand::TestConnect
+            | AppCommand::SaveConnectProfile
+            | AppCommand::DeleteSavedProfile(_)
+            | AppCommand::ToggleQuickConnect
+            | AppCommand::FocusQuickConnectInput
+            | AppCommand::QuickConnectPrev
+            | AppCommand::QuickConnectNext
+            | AppCommand::QuickConnectConfirm
+            | AppCommand::QuickConnectSelect(_)
+            | AppCommand::FocusQuickConnectPassword
+            | AppCommand::SubmitQuickConnectPassword
+            | AppCommand::CancelQuickConnectPassword
+            | AppCommand::NewConnectProfile
+            | AppCommand::DuplicateConnectProfile
+            | AppCommand::SetConnectEnv(_)
+            | AppCommand::SetConnectEnvFilter(_)
+            | AppCommand::TogglePinProfile(_)
+            | AppCommand::ArmDeleteProfile(_)
+            | AppCommand::CancelDeleteProfile
+            | AppCommand::ToggleSaveOnConnect
+            | AppCommand::ToggleRememberPassword
+            | AppCommand::ClearSavedPassword
+            | AppCommand::ToggleQuickConnectRemember
+            | AppCommand::ConnectListScrollTrack) => {
+                self.dispatch_connect_command(cmd, ctx);
+            }
             AppCommand::RunQuery => self.trigger_run_query(),
             AppCommand::NewTab => {
                 let n = self.tabs.len() + 1;
@@ -154,18 +193,6 @@ impl ZBaseApp {
                     self.quick_search.input.set_focused(false);
                 }
             }
-            AppCommand::OpenConnectModal => {
-                self.quick_search.input.set_focused(false);
-                self.history.input.set_focused(false);
-                self.explorer_filter.set_focused(false);
-                self.drawer.clear_param_focus();
-                self.db_picker_open = false;
-                self.connect_form.testing = false;
-                self.connect_form.test_status = None;
-                self.overlay = ActiveOverlay::ConnectModal;
-                self.connect_form.focus_field(ConnectField::Host);
-                ctx.set_focus(Some(AppCommand::FocusConnectField(ConnectField::Host).to_id()));
-            }
             AppCommand::ToggleHistoryModal => self.toggle_history_modal(ctx),
             AppCommand::FocusHistoryInput => {
                 self.history.input.set_focused(true);
@@ -183,59 +210,6 @@ impl ZBaseApp {
             AppCommand::HistoryConfirm => self.select_history_entry(self.history.selected),
             AppCommand::SelectHistoryEntry(idx) => self.select_history_entry(idx),
             AppCommand::ClearHistory => self.clear_history(),
-            AppCommand::TestConnect => self.test_connect(),
-            AppCommand::SaveConnectProfile => self.save_connect_profile(),
-            AppCommand::DeleteSavedProfile(idx) => self.delete_saved_profile(idx),
-            AppCommand::ToggleConnectPasswordMask => {
-                self.connect_form.password.password = !self.connect_form.password.password;
-            }
-            AppCommand::ConnectNextField => {
-                self.connect_form.step_field(true);
-                let field = self.connect_form.focused_field;
-                ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
-            }
-            AppCommand::ConnectPrevField => {
-                self.connect_form.step_field(false);
-                let field = self.connect_form.focused_field;
-                ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
-            }
-            AppCommand::SelectConnectKind(kind) => {
-                self.connect_form.db_kind = kind;
-                if kind == DbKind::Sqlite && self.connect_form.host.value == "127.0.0.1" {
-                    self.connect_form.host.value = ":memory:".into();
-                    self.connect_form.host.cursor = self.connect_form.host.value.len();
-                } else if kind == DbKind::Mssql && self.connect_form.host.value == ":memory:" {
-                    self.connect_form.host.value = "127.0.0.1".into();
-                    self.connect_form.host.cursor = self.connect_form.host.value.len();
-                }
-            }
-            AppCommand::ToggleConnectWindowsAuth => {
-                self.connect_form.windows_auth = !self.connect_form.windows_auth;
-            }
-            AppCommand::ToggleConnectTrustCert => {
-                self.connect_form.trust_cert = !self.connect_form.trust_cert;
-            }
-            AppCommand::ToggleConnectReadOnly => {
-                self.connect_form.read_only = !self.connect_form.read_only;
-            }
-            AppCommand::CycleConnectEnv => {
-                self.connect_form.env = match self.connect_form.env {
-                    EnvTier::Dev => EnvTier::Staging,
-                    EnvTier::Staging => EnvTier::Prod,
-                    EnvTier::Prod => EnvTier::Dev,
-                };
-            }
-            AppCommand::FocusConnectField(field) => {
-                self.connect_form.focus_field(field);
-                ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
-            }
-            AppCommand::SelectSavedProfile(idx) => {
-                if let Some(profile) = self.saved_profiles.get(idx).cloned() {
-                    self.connect_form.apply_profile(&profile);
-                    ctx.set_focus(Some(AppCommand::FocusConnectField(ConnectField::Host).to_id()));
-                }
-            }
-            AppCommand::SubmitConnect => self.submit_connect(ctx),
             AppCommand::InsertSpExecToTab => {
                 let harness = self.drawer.sp_exec_preview.clone();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
@@ -285,19 +259,31 @@ impl ZBaseApp {
             AppCommand::SelectResultRow(row_idx) => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     tab.selected_row = Some(row_idx);
+                    tab.selected_cell = None;
                 }
+            }
+            AppCommand::SelectResultCell(vis_row, vis_col) => {
+                self.select_result_cell(vis_row, vis_col);
             }
             AppCommand::ExportActiveCsv => self.export_active_csv(),
             AppCommand::ExportActiveJson => self.export_active_json(),
             AppCommand::CopySelectedRow => self.copy_selected_row(),
+            AppCommand::CopySelectedCell => self.copy_selected_cell(),
+            AppCommand::CopySelectedRowWithHeaders => self.copy_selected_row_with_headers(),
+            AppCommand::ResultHScrollLeft => self.scroll_result_h(-1),
+            AppCommand::ResultHScrollRight => self.scroll_result_h(1),
             AppCommand::CopySchemaColumns => self.copy_schema_columns(),
             AppCommand::GenerateSelectFromSchema => self.generate_select_from_schema(),
             AppCommand::GitPullToWorkspace => self.git_pull_to_workspace(),
             AppCommand::CloseOverlay => {
                 self.overlay = ActiveOverlay::None;
                 self.quick_search.input.set_focused(false);
+                self.quick_connect.input.set_focused(false);
+                self.quick_connect.password_input.set_focused(false);
+                self.quick_connect.password_prompt = None;
                 self.history.input.set_focused(false);
                 self.connect_form.clear_all_focus();
+                self.connect_form.pending_delete = None;
             }
             AppCommand::ToggleTheme => {
                 self.dispatch(AppCommand::SetTheme(!self.dark_theme), ctx);
@@ -355,6 +341,8 @@ impl ZBaseApp {
             | AppCommand::DrawerSplit
             | AppCommand::EditorSplit
             | AppCommand::ResultScrollTrack
+            | AppCommand::ResultHScrollTrack
+            | AppCommand::ResizeResultCol(_)
             | AppCommand::ExplorerScrollTrack => {}
         }
     }
@@ -377,7 +365,7 @@ impl ZBaseApp {
                         .active_result_set()
                         .map(|rs| rs.row_count())
                         .unwrap_or(0);
-                    let row_h = 26.0;
+                    let row_h = GRID_ROW_H;
                     let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                     let offset = scroll_offset_from_pointer(
                         y,
@@ -388,7 +376,10 @@ impl ZBaseApp {
                     tab.scroll_row = (offset / row_h).round() as usize;
                 }
             }
+            AppCommand::ResultHScrollTrack => self.drag_result_h_scroll(x, rect),
+            AppCommand::ResizeResultCol(col_idx) => self.drag_resize_result_col(col_idx, x),
             AppCommand::ExplorerScrollTrack => self.drag_explorer_scroll(y, rect, ctx),
+            AppCommand::ConnectListScrollTrack => self.drag_connect_list_scroll(y, rect),
             _ => {}
         }
     }

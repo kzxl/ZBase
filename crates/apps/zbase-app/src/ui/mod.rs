@@ -1,7 +1,9 @@
-mod connect_modal;
+pub(crate) mod connect_modal;
 mod drawer;
 mod history_modal;
+mod quick_connect;
 mod quick_search;
+mod result_grid;
 mod settings_modal;
 mod sidebar;
 mod statusbar;
@@ -38,6 +40,9 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::None => {}
         ActiveOverlay::QuickSearch => {
             root = root.child(quick_search::view_quick_search(app, ctx));
+        }
+        ActiveOverlay::QuickConnect => {
+            root = root.child(quick_connect::view_quick_connect(app, ctx));
         }
         ActiveOverlay::HistoryModal => {
             root = root.child(history_modal::view_history_modal(app, ctx));

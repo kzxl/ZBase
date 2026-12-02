@@ -126,6 +126,10 @@ pub fn profiles_path() -> PathBuf {
     zbase_data_dir().join("connections.json")
 }
 
+pub fn vault_path() -> PathBuf {
+    zbase_data_dir().join("secrets.vault")
+}
+
 pub fn history_path() -> PathBuf {
     zbase_data_dir().join("history.db")
 }

@@ -39,6 +39,7 @@ pub enum WorkerRequest {
 pub enum WorkerResponse {
     Connected {
         gen_token: u64,
+        profile_id: String,
         label: String,
         env: EnvTier,
         kind: DbKind,
@@ -308,6 +309,7 @@ fn handle_connect(
 
     WorkerResponse::Connected {
         gen_token,
+        profile_id: profile.id.clone(),
         label,
         env,
         kind: profile.kind,

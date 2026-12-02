@@ -1,4 +1,7 @@
+mod connect_tests;
+mod grid_tests;
 mod ux_tests;
+mod vault_tests;
 
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{
@@ -153,7 +156,10 @@ fn algebraic_drawers_and_overlays_enforce_mutual_exclusion() {
 
 #[test]
 fn connect_modal_insert_sp_exec_and_async_worker_roundtrip() {
+    let prof_file = std::env::temp_dir().join(format!("zbase_mod_rt_{}.json", std::process::id()));
+    let _ = fs::remove_file(&prof_file);
     let mut app = ZBaseApp::new();
+    app.profiles_path = prof_file.clone();
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     app.bootstrap(&mut ctx);
     app.engine.start_worker(None);
@@ -197,6 +203,7 @@ fn connect_modal_insert_sp_exec_and_async_worker_roundtrip() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(app.active_row_count(), 1);
+    let _ = fs::remove_file(&prof_file);
 }
 
 #[test]
@@ -354,7 +361,10 @@ fn explorer_filter_modal_tab_cycle_password_mask_quick_search_and_editor_split()
 
 #[test]
 fn worker_connect_populates_database_switcher_and_switches_database() {
+    let prof_file = std::env::temp_dir().join(format!("zbase_mod_sw_{}.json", std::process::id()));
+    let _ = fs::remove_file(&prof_file);
     let mut app = ZBaseApp::new();
+    app.profiles_path = prof_file.clone();
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     app.bootstrap(&mut ctx);
     app.engine.start_worker(None);
@@ -391,6 +401,7 @@ fn worker_connect_populates_database_switcher_and_switches_database() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(app.active_db, "temp_db");
+    let _ = fs::remove_file(&prof_file);
 }
 
 #[test]

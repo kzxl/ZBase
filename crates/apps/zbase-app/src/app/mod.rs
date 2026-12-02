@@ -1,16 +1,21 @@
 pub mod command;
+mod connect_ops;
+pub mod connect_state;
 pub mod drawer_state;
 mod explorer_ops;
+pub(crate) mod grid_ops;
 mod history_ops;
 pub mod keybindings;
+mod quick_connect_ops;
 pub mod state;
 mod update;
 mod update_ops;
+pub mod vault_ops;
 
 use crate::engine::WorkbenchEngine;
 use crate::platform::config::{
     config_path, default_export_dir, default_git_workspace_dir, history_path, load_config,
-    profiles_path, save_config, AppConfig, Language,
+    profiles_path, save_config, vault_path, AppConfig, Language,
 };
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
@@ -19,10 +24,12 @@ use keybindings::map_key_to_command;
 use state::{
     compute_explorer_visible_rows, compute_result_visible_rows, ActiveOverlay, ConnectFormState,
     ExplorerItem, ExplorerKindFilter, HistoryModalState, NoticeBanner, QueryTabState,
-    QuickSearchState, RightDrawer, SessionState,
+    QuickConnectState, QuickSearchState, RightDrawer, SessionState,
 };
+use std::collections::HashMap;
 use std::path::PathBuf;
-use zbase_core::{ConnectionProfile, DbKind};
+use vault_ops::PendingVaultOp;
+use zbase_core::{ConnectionProfile, DbKind, RuntimeSecret};
 use zbase_git::DriftEntry;
 use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplication, ZTheme};
 
@@ -53,13 +60,18 @@ pub struct ZBaseApp {
     pub available_databases: Vec<String>,
     pub db_picker_open: bool,
     pub quick_search: QuickSearchState,
+    pub quick_connect: QuickConnectState,
     pub history: HistoryModalState,
     pub connect_form: ConnectFormState,
     pub saved_profiles: Vec<ConnectionProfile>,
+    pub active_profile_id: Option<String>,
+    pub session_secrets: HashMap<String, RuntimeSecret>,
+    pub pending_vault_op: Option<PendingVaultOp>,
     pub git_repo_dir: PathBuf,
     pub export_dir: PathBuf,
     pub config_path: PathBuf,
     pub profiles_path: PathBuf,
+    pub vault_path: PathBuf,
     pub history_path: PathBuf,
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
@@ -106,13 +118,18 @@ impl ZBaseApp {
             available_databases: vec!["ERP_DEV".into()],
             db_picker_open: false,
             quick_search: QuickSearchState::default(),
+            quick_connect: QuickConnectState::default(),
             history: HistoryModalState::default(),
             connect_form: ConnectFormState::default(),
             saved_profiles: Vec::new(),
+            active_profile_id: None,
+            session_secrets: HashMap::new(),
+            pending_vault_op: None,
             git_repo_dir: default_git_workspace_dir(),
             export_dir: default_export_dir(),
             config_path: config_path(),
             profiles_path: profiles_path(),
+            vault_path: vault_path(),
             history_path: history_path(),
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
@@ -205,32 +222,15 @@ impl ZApplication for ZBaseApp {
             }
         }
 
-        if matches!(self.overlay, ActiveOverlay::ConnectModal) {
-            match event {
-                AppEvent::KeyPress(KeyCode::Escape) => {
-                    self.dispatch(AppCommand::CloseOverlay, ctx);
-                    return;
-                }
-                AppEvent::KeyPress(KeyCode::Enter) => {
-                    self.dispatch(AppCommand::SubmitConnect, ctx);
-                    return;
-                }
-                AppEvent::KeyPress(KeyCode::Tab) => {
-                    let cmd = if ctx.modifiers.shift {
-                        AppCommand::ConnectPrevField
-                    } else {
-                        AppCommand::ConnectNextField
-                    };
-                    self.dispatch(cmd, ctx);
-                    return;
-                }
-                _ => {}
-            }
-            let (input, field) = self.connect_form.active_input_mut();
-            let action = AppCommand::FocusConnectField(field).to_id();
-            if input.handle_event_for_action(action, &event, ctx.modifiers) {
-                return;
-            }
+        if matches!(self.overlay, ActiveOverlay::QuickConnect)
+            && self.handle_quick_connect_event(&event, ctx)
+        {
+            return;
+        }
+        if matches!(self.overlay, ActiveOverlay::ConnectModal)
+            && self.handle_connect_modal_event(&event, ctx)
+        {
+            return;
         }
 
         if self.explorer_filter.focused {
@@ -337,6 +337,17 @@ impl ZApplication for ZBaseApp {
                         self.explorer_scroll = (self.explorer_scroll + 2).min(max_scroll);
                     } else if delta_y > 0.0 {
                         self.explorer_scroll = self.explorer_scroll.saturating_sub(2);
+                    }
+                } else if ctx.modifiers.shift {
+                    let delta = if delta_y < 0.0 {
+                        1
+                    } else if delta_y > 0.0 {
+                        -1
+                    } else {
+                        0
+                    };
+                    if delta != 0 {
+                        self.scroll_result_h(delta);
                     }
                 } else {
                     let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
