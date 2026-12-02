@@ -141,6 +141,7 @@ fn render_header(
         let title_el = text(&schema.name)
             .font_size(11.5)
             .bold()
+            .h(16.0)
             .truncate()
             .flex_1()
             .min_w(0.0)
@@ -228,7 +229,7 @@ fn render_data_row(
     let gutter = row()
         .w(ROW_GUTTER_W)
         .h_full()
-        .px(6.0)
+        .px(5.0)
         .no_shrink()
         .border_right(1.0, t.border_default)
         .bg(if row_selected {
@@ -245,6 +246,9 @@ fn render_data_row(
                 .font_size(11.0)
                 .mono()
                 .w_full()
+                .min_w(0.0)
+                .h(15.0)
+                .truncate()
                 .text_right()
                 .color(if row_selected {
                     t.primary_accent
@@ -300,6 +304,8 @@ fn render_data_row(
         let label = text(cell_text)
             .font_size(11.5)
             .w_full()
+            .min_w(0.0)
+            .h(16.0)
             .truncate()
             .when(is_mono, |el| el.mono())
             .when(numeric, |el| el.text_right())

@@ -3,7 +3,7 @@ use super::ZBaseApp;
 use zbase_core::ResultSet;
 use zero_ui::{Rect, StatusTone};
 
-pub(crate) const ROW_GUTTER_W: f32 = 44.0;
+pub(crate) const ROW_GUTTER_W: f32 = 50.0;
 pub(crate) const GRID_ROW_H: f32 = 24.0;
 pub(crate) const VSCROLL_W: f32 = 10.0;
 pub(crate) const MIN_COL_W: f32 = 52.0;

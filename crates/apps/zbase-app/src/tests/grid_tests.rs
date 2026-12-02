@@ -1,9 +1,12 @@
 use crate::app::command::AppCommand;
 use crate::app::grid_ops::{MAX_COL_W, MIN_COL_W};
-use crate::app::state::{QueryExecState, ResultTabView};
+use crate::app::state::{ExplorerItem, QueryExecState, ResultTabView};
 use crate::app::ZBaseApp;
-use zbase_core::{ColumnData, ColumnSchema, ColumnType, QueryOutput, ResultSet};
-use zero_ui::{run_headless_smoke_test, Rect, StatusTone, UiContext, ZTheme};
+use zbase_core::{CatalogNode, CatalogNodeKind, ColumnData, ColumnSchema, ColumnType, QueryOutput, ResultSet};
+use zero_ui::{
+    run_headless_smoke_test, DrawList, Rect, StatusTone, TextMeasurer, TextOverflow, UiContext,
+    UiTree, ZApplication, ZTheme,
+};
 
 fn wide_sample_output() -> QueryOutput {
     let mut columns = Vec::new();
@@ -137,4 +140,165 @@ fn ssms_grid_autofit_resize_hscroll_cell_copy_and_headless_render() {
     app.dispatch(AppCommand::SelectResultRow(1), &mut ctx);
     assert_eq!(app.tabs[0].selected_row, Some(1));
     assert_eq!(app.tabs[0].selected_cell, None);
+}
+
+struct WrapMeasurer;
+
+impl TextMeasurer for WrapMeasurer {
+    fn measure(
+        &mut self,
+        txt: &str,
+        font_size: f32,
+        _bold: bool,
+        _mono: bool,
+        max_width: Option<f32>,
+    ) -> (f32, f32) {
+        let char_w = (font_size * 0.62).max(5.5);
+        let line_h = (font_size * 1.35).ceil();
+        let raw_w = (txt.chars().count() as f32 * char_w).max(char_w);
+        match max_width {
+            Some(mw) if raw_w > mw && mw > 4.0 => {
+                let lines = (raw_w / mw).ceil();
+                (mw, lines * line_h)
+            }
+            _ => (raw_w, line_h),
+        }
+    }
+}
+
+#[test]
+fn sidebar_long_table_names_stay_inside_list_and_never_overlap_scrollbar() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    ctx.window_size = (1280.0, 720.0);
+    app.bootstrap(&mut ctx);
+
+    let mut nodes = vec![CatalogNode {
+        id: "folder:tables".into(),
+        parent_id: None,
+        label: "Tables".into(),
+        kind: CatalogNodeKind::Folder,
+        badge: None,
+        has_children: true,
+    }];
+    for i in 0..30usize {
+        let label = if i % 2 == 0 {
+            "tbAST_Equipment".to_string()
+        } else {
+            format!("tbAST_Equipment_Maintenance_Detail_VeryLongName_{i:02}")
+        };
+        nodes.push(CatalogNode {
+            id: format!("tbl:{i}"),
+            parent_id: Some("folder:tables".into()),
+            label,
+            kind: CatalogNodeKind::Table,
+            badge: Some("dbo".into()),
+            has_children: false,
+        });
+    }
+    app.rebuild_explorer_nodes(&nodes);
+
+    let mut tree = UiTree::new();
+    let mut measurer = WrapMeasurer;
+    tree.build_and_layout(app.view(&ctx), 1280.0, 720.0, &mut measurer);
+    let mut dl = DrawList::default();
+    tree.collect_draw_list(Rect::new(0.0, 0.0, 1280.0, 720.0), None, false, &mut dl);
+
+    let scroll_track = tree
+        .action_rect(AppCommand::ExplorerScrollTrack.to_id())
+        .expect("explorer scrollbar track present");
+
+    let table_labels: Vec<_> = dl
+        .texts
+        .iter()
+        .filter(|t| t.text.starts_with("tbAST_Equipment"))
+        .collect();
+    assert!(!table_labels.is_empty());
+    for lbl in &table_labels {
+        assert_eq!(lbl.text_overflow, TextOverflow::Ellipsis);
+        assert!(
+            lbl.rect.x + lbl.rect.w <= scroll_track.x + 0.5,
+            "table label '{}' overlapped scrollbar: right={} track_x={}",
+            lbl.text,
+            lbl.rect.x + lbl.rect.w,
+            scroll_track.x
+        );
+        assert!(lbl.rect.h <= 17.0, "label wrapped to h={}", lbl.rect.h);
+    }
+
+    let t_pills: Vec<_> = dl.texts.iter().filter(|t| t.text == "T").collect();
+    assert!(t_pills.len() >= 4);
+    let first_x = t_pills[0].rect.x;
+    for pill in &t_pills {
+        assert!(
+            (pill.rect.x - first_x).abs() < 0.5,
+            "T pill shifted horizontally: {} vs {first_x}",
+            pill.rect.x
+        );
+    }
+    let _ = std::mem::size_of::<ExplorerItem>();
+}
+
+#[test]
+fn result_grid_long_cells_stay_single_line_and_vertically_aligned() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    ctx.window_size = (1280.0, 720.0);
+    app.bootstrap(&mut ctx);
+
+    let out = QueryOutput {
+        result_sets: vec![ResultSet {
+            columns: vec![
+                ColumnSchema {
+                    name: "DocId".into(),
+                    col_type: ColumnType::Int64,
+                },
+                ColumnSchema {
+                    name: "Title".into(),
+                    col_type: ColumnType::Text,
+                },
+            ],
+            data: vec![
+                ColumnData::Int64(vec![Some(10), Some(10)]),
+                ColumnData::Text(vec![
+                    Some("short.pdf".into()),
+                    Some("MDS.PPE.WI386 v1.4_HDCV_Dam bao chat luong tai lieu kiem tra dai nhieu ky tu.pdf".into()),
+                ]),
+            ],
+        }],
+        messages: Vec::new(),
+        affected_rows: 2,
+        elapsed_ms: 5,
+    };
+    app.tabs[0].exec_state = QueryExecState::Ready(out);
+    app.tabs[0].result_view = ResultTabView::ResultSet(0);
+    app.tabs[0].reset_result_view_state();
+    app.tabs[0].col_widths = vec![64.0, 210.0];
+
+    let mut tree = UiTree::new();
+    let mut measurer = WrapMeasurer;
+    tree.build_and_layout(app.view(&ctx), 1280.0, 720.0, &mut measurer);
+    let mut dl = DrawList::default();
+    tree.collect_draw_list(Rect::new(0.0, 0.0, 1280.0, 720.0), None, false, &mut dl);
+
+    let r0 = dl
+        .texts
+        .iter()
+        .find(|t| t.text == "short.pdf")
+        .expect("row 0 cell");
+    let r1 = dl
+        .texts
+        .iter()
+        .find(|t| t.text.starts_with("MDS.PPE.WI386"))
+        .expect("row 1 cell");
+
+    assert!((r0.rect.h - 16.0).abs() < 0.5, "row 0 height {}", r0.rect.h);
+    assert!((r1.rect.h - 16.0).abs() < 0.5, "row 1 height {}", r1.rect.h);
+    let dy = r1.rect.y - r0.rect.y;
+    assert!(
+        (dy - 24.0).abs() < 0.5,
+        "long cell misaligned vertically: expected dy=24.0, got {dy} (r0.y={}, r1.y={})",
+        r0.rect.y,
+        r1.rect.y
+    );
 }

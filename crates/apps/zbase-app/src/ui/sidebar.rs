@@ -34,6 +34,8 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     text(s.explorer)
                         .font_size(12.0)
                         .bold()
+                        .min_w(0.0)
+                        .h(16.0)
                         .truncate()
                         .color(t.text_primary),
                 )
@@ -132,7 +134,7 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 t,
             ))
     } else {
-        let mut list_col = col().flex_1().min_w(0.0).gap(1.0);
+        let mut list_col = col().flex_1().min_w(0.0).gap(1.0).clip();
         for &idx in &visible_indices[start..end] {
             let item = &app.explorer[idx];
             let selected = app.selected_node == Some(idx);
@@ -161,6 +163,7 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             let mut track = col()
                 .w(10.0)
                 .h_full()
+                .no_shrink()
                 .p(2.0)
                 .bg(t.bg_input)
                 .border_left(1.0, t.border_subtle)
@@ -254,12 +257,13 @@ fn render_folder_row(
         .px(4.0)
         .gap(5.0)
         .rounded(4.0)
+        .clip()
         .hover_bg(t.bg_hover)
         .active_bg(t.bg_active)
         .cursor(CursorKind::Pointer)
         .items_center()
         .on_click(AppCommand::ToggleTreeFolder(idx).to_id())
-        .child(z_icon(
+        .child(box_el().no_shrink().child(z_icon(
             if expanded {
                 ZIcon::ChevronDown
             } else {
@@ -267,13 +271,15 @@ fn render_folder_row(
             },
             10.5,
             t.text_muted,
-        ))
-        .child(z_icon(ZIcon::Folder, 12.0, t.primary_accent))
+        )))
+        .child(box_el().no_shrink().child(z_icon(ZIcon::Folder, 12.0, t.primary_accent)))
         .child(
             text(&item.node.label)
                 .font_size(11.5)
                 .bold()
                 .flex_1()
+                .min_w(0.0)
+                .h(16.0)
                 .truncate()
                 .color(t.text_secondary),
         )
@@ -282,6 +288,7 @@ fn render_folder_row(
                 .px(5.0)
                 .py(1.0)
                 .rounded(4.0)
+                .no_shrink()
                 .bg(t.bg_input)
                 .child(text(count_badge).font_size(10.0).mono().color(t.text_muted)),
         )
@@ -301,6 +308,7 @@ fn render_leaf_row(
         .px(4.0)
         .gap(5.0)
         .rounded(4.0)
+        .clip()
         .bg(if selected { t.selection_bg } else { Color::TRANSPARENT })
         .hover_bg(t.bg_hover)
         .active_bg(t.bg_active)
@@ -312,6 +320,7 @@ fn render_leaf_row(
                 .w(2.0)
                 .h(14.0)
                 .rounded(1.0)
+                .no_shrink()
                 .bg(if selected { t.primary_accent } else { Color::TRANSPARENT }),
         )
         .when(item.depth > 0, |el| {
@@ -332,6 +341,8 @@ fn render_leaf_row(
             text(&item.node.label)
                 .font_size(12.0)
                 .flex_1()
+                .min_w(0.0)
+                .h(16.0)
                 .truncate()
                 .when(selected, |el| el.bold().color(t.primary_accent))
                 .when(!selected, |el| el.color(t.text_primary)),
@@ -339,7 +350,14 @@ fn render_leaf_row(
 
     if show_schema {
         if let Some(badge) = item.node.badge.as_deref() {
-            r = r.child(text(badge).font_size(10.0).mono().color(t.text_muted));
+            r = r.child(
+                text(badge)
+                    .font_size(10.0)
+                    .mono()
+                    .h(14.0)
+                    .no_shrink()
+                    .color(t.text_muted),
+            );
         }
     }
     r

@@ -26,6 +26,7 @@ pub(super) fn render_vscroll(
     let mut track = col()
         .w(VSCROLL_W)
         .h_full()
+        .no_shrink()
         .p(2.0)
         .bg(t.bg_input)
         .border_left(1.0, t.border_subtle)
@@ -135,6 +136,7 @@ pub(super) fn render_cell_preview(
                 .mono()
                 .flex_1()
                 .min_w(0.0)
+                .h(15.0)
                 .truncate()
                 .color(t.text_primary),
         )
