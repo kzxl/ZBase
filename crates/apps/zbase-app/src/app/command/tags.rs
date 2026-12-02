@@ -104,6 +104,15 @@ pub(super) const TAG_RESULT_HSCROLL_RIGHT: u64 = 105;
 pub(super) const TAG_TOGGLE_REMEMBER_PASSWORD: u64 = 106;
 pub(super) const TAG_CLEAR_SAVED_PASSWORD: u64 = 107;
 pub(super) const TAG_TOGGLE_QC_REMEMBER: u64 = 108;
+pub(super) const TAG_REFRESH_EXPLORER: u64 = 109;
+pub(super) const TAG_EXPLORER_QUICK_SELECT: u64 = 110;
+pub(super) const TAG_EXPLORER_QUICK_COUNT: u64 = 111;
+pub(super) const TAG_EXPLORER_COPY_NAME: u64 = 112;
+pub(super) const TAG_EXPLORER_OPEN_SOURCE: u64 = 113;
+pub(super) const TAG_FOCUS_GRID_FILTER: u64 = 114;
+pub(super) const TAG_CLEAR_GRID_FILTER: u64 = 115;
+pub(super) const TAG_TOGGLE_AUTO_RECONNECT: u64 = 116;
+pub(super) const TAG_SAVE_WORKSPACE: u64 = 117;
 
 pub(super) const BASE_CLOSE_TAB: u64 = 1_000;
 pub(super) const BASE_SELECT_TAB: u64 = 2_000;

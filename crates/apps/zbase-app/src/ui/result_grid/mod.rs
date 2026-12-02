@@ -20,11 +20,13 @@ pub fn view_result_grid(
 ) -> Element {
     let t = &ctx.theme;
     let total_rows = rs.row_count();
+    let visible_total = active.effective_row_count();
+    let is_filtered = active.filtered_indices.is_some();
     let total_cols = rs.column_count();
-    let max_start_row = total_rows.saturating_sub(vis_rows);
+    let max_start_row = visible_total.saturating_sub(vis_rows);
     let start_row = active.scroll_row.min(max_start_row);
-    let end_row = (start_row + vis_rows).min(total_rows);
-    let has_vscroll = total_rows > vis_rows && vis_rows > 0;
+    let end_row = (start_row + vis_rows).min(visible_total);
+    let has_vscroll = visible_total > vis_rows && vis_rows > 0;
 
     let widths = effective_col_widths(rs, active);
     let (start_col, end_col) =
@@ -41,11 +43,17 @@ pub fn view_result_grid(
             None,
             t,
         ));
+    } else if visible_total == 0 {
+        body = body.p(12.0).child(z_empty_state(
+            "No matching rows",
+            "No rows match the current filter.",
+            Some((app.tr().clear_filter, AppCommand::ClearGridFilter.to_id())),
+            t,
+        ));
     } else {
         for (vis_row, display_idx) in (start_row..end_row).enumerate() {
             let actual_idx = active
-                .sorted_indices
-                .as_deref()
+                .effective_row_indices()
                 .and_then(|m| m.get(display_idx).copied())
                 .unwrap_or(display_idx);
             body = body.child(render_data_row(
@@ -64,7 +72,8 @@ pub fn view_result_grid(
 
     let mut body_wrap = row().w_full().flex_1().min_h(0.0).clip().child(body);
     if has_vscroll {
-        body_wrap = body_wrap.child(render_vscroll(total_rows, vis_rows, start_row, max_start_row, t));
+        body_wrap =
+            body_wrap.child(render_vscroll(visible_total, vis_rows, start_row, max_start_row, t));
     }
 
     let mut grid = col()
@@ -96,6 +105,8 @@ pub fn view_result_grid(
 
     grid.child(render_footer(
         total_rows,
+        visible_total,
+        is_filtered,
         start_row,
         end_row,
         total_cols,

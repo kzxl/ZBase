@@ -223,6 +223,7 @@ impl ZBaseApp {
 }
 
 fn profile_matches_query(p: &ConnectionProfile, needle: &str) -> bool {
+    use super::state::contains_ascii_ci;
     if needle.is_empty() {
         return true;
     }
@@ -239,19 +240,6 @@ fn profile_matches_query(p: &ConnectionProfile, needle: &str) -> bool {
             AuthMode::WindowsIntegrated => contains_ascii_ci("sspi", needle),
             AuthMode::None => false,
         }
-}
-
-fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
-    let h = haystack.as_bytes();
-    let n = needle_lower.as_bytes();
-    if n.is_empty() {
-        return true;
-    }
-    if n.len() > h.len() {
-        return false;
-    }
-    h.windows(n.len())
-        .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }
 
 fn cmp_ascii_ci(a: &str, b: &str) -> std::cmp::Ordering {

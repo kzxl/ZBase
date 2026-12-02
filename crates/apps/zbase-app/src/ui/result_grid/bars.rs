@@ -150,6 +150,8 @@ pub(super) fn render_cell_preview(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_footer(
     total_rows: usize,
+    visible_total: usize,
+    is_filtered: bool,
     start_row: usize,
     end_row: usize,
     total_cols: usize,
@@ -160,6 +162,14 @@ pub(super) fn render_footer(
 ) -> Element {
     let rows_label = if total_rows == 0 {
         "0 rows".to_string()
+    } else if is_filtered && visible_total == 0 {
+        format!("Matched 0 of {total_rows} rows")
+    } else if is_filtered {
+        format!(
+            "Matched {visible_total} of {total_rows} · {}..{}",
+            start_row + 1,
+            end_row
+        )
     } else {
         format!("Showing rows {}..{} of {total_rows}", start_row + 1, end_row)
     };

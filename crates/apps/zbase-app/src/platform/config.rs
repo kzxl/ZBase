@@ -101,6 +101,12 @@ pub struct AppConfig {
     pub drawer_width: f32,
     pub editor_rows: usize,
     pub language: Language,
+    #[serde(default = "default_true")]
+    pub auto_reconnect_last: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 impl Default for AppConfig {
@@ -111,8 +117,21 @@ impl Default for AppConfig {
             drawer_width: 340.0,
             editor_rows: 9,
             language: Language::En,
+            auto_reconnect_last: true,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TabDraft {
+    pub title: String,
+    pub sql: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceDraft {
+    pub active_tab: usize,
+    pub tabs: Vec<TabDraft>,
 }
 
 pub fn zbase_data_dir() -> PathBuf {
@@ -140,6 +159,44 @@ pub fn default_git_workspace_dir() -> PathBuf {
 
 pub fn config_path() -> PathBuf {
     zbase_data_dir().join("config.json")
+}
+
+pub fn workspace_path() -> PathBuf {
+    zbase_data_dir().join("workspace.json")
+}
+
+pub fn load_workspace(path: &Path) -> Option<WorkspaceDraft> {
+    let raw = fs::read_to_string(path).ok()?;
+    let mut draft: WorkspaceDraft = serde_json::from_str(&raw).ok()?;
+    if draft.tabs.is_empty() {
+        return None;
+    }
+    if draft.tabs.len() > 24 {
+        draft.tabs.truncate(24);
+    }
+    draft.active_tab = draft.active_tab.min(draft.tabs.len().saturating_sub(1));
+    Some(draft)
+}
+
+pub fn save_workspace(path: &Path, draft: &WorkspaceDraft) -> Result<(), String> {
+    if draft.tabs.is_empty() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let capped = WorkspaceDraft {
+        active_tab: draft.active_tab.min(draft.tabs.len().saturating_sub(1)),
+        tabs: draft.tabs.iter().take(24).cloned().collect(),
+    };
+    let json = serde_json::to_string_pretty(&capped).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &json).map_err(|e| e.to_string())?;
+    if fs::rename(&tmp, path).is_err() {
+        fs::write(path, json).map_err(|e| e.to_string())?;
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(())
 }
 
 pub fn load_config(path: &Path) -> AppConfig {

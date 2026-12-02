@@ -1,8 +1,8 @@
 use super::command::AppCommand;
 use super::grid_ops::GRID_ROW_H;
 use super::state::{
-    compute_result_visible_rows, ActiveOverlay, NoticeBanner, QueryExecState, QueryTabState,
-    ResultTabView, SessionState,
+    compute_result_visible_rows, ActiveOverlay, NoticeBanner, QueryExecState, ResultTabView,
+    SessionState,
 };
 use super::ZBaseApp;
 use zbase_core::{load_profiles, CatalogNodeKind, EnvTier};
@@ -88,26 +88,24 @@ impl ZBaseApp {
             | AppCommand::ConnectListScrollTrack) => {
                 self.dispatch_connect_command(cmd, ctx);
             }
-            AppCommand::RunQuery => self.trigger_run_query(),
-            AppCommand::NewTab => {
-                let n = self.tabs.len() + 1;
-                self.tabs
-                    .push(QueryTabState::new(format!("Query {n}"), "SELECT 1 AS ok;"));
-                self.active_tab = self.tabs.len().saturating_sub(1);
+            cmd @ (AppCommand::RefreshExplorer
+            | AppCommand::ExplorerQuickSelect
+            | AppCommand::ExplorerQuickCount
+            | AppCommand::ExplorerQuickCopyName
+            | AppCommand::ExplorerQuickOpenSource
+            | AppCommand::FocusGridFilter
+            | AppCommand::ClearGridFilter
+            | AppCommand::ToggleAutoReconnect
+            | AppCommand::SaveWorkspaceNow) => {
+                self.dispatch_workspace_command(cmd, ctx);
             }
-            AppCommand::CloseTab(idx) => {
-                if self.tabs.len() > 1 && idx < self.tabs.len() {
-                    self.tabs.remove(idx);
-                    if self.active_tab >= self.tabs.len() {
-                        self.active_tab = self.tabs.len().saturating_sub(1);
-                    }
-                }
+            AppCommand::RunQuery => {
+                self.trigger_run_query();
+                self.save_workspace_draft();
             }
-            AppCommand::SelectTab(idx) => {
-                if idx < self.tabs.len() {
-                    self.active_tab = idx;
-                }
-            }
+            AppCommand::NewTab => self.new_query_tab(),
+            AppCommand::CloseTab(idx) => self.close_query_tab(idx),
+            AppCommand::SelectTab(idx) => self.select_query_tab(idx),
             AppCommand::FocusEditor => {
                 self.quick_search.input.set_focused(false);
                 self.explorer_filter.set_focused(false);
@@ -115,6 +113,7 @@ impl ZBaseApp {
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.grid_filter.set_focused(false);
                     tab.editor.set_focused(true);
                 }
                 ctx.set_focus(Some(AppCommand::FocusEditor.to_id()));
@@ -125,6 +124,7 @@ impl ZBaseApp {
                 self.connect_form.clear_all_focus();
                 self.db_picker_open = false;
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.grid_filter.set_focused(false);
                     tab.editor.set_focused(false);
                 }
                 self.explorer_filter.set_focused(true);
@@ -335,6 +335,7 @@ impl ZBaseApp {
             AppCommand::WindowMaximize => ctx.toggle_maximized(),
             AppCommand::WindowClose => {
                 self.save_persisted_config();
+                self.save_workspace_draft();
                 ctx.request_exit();
             }
             AppCommand::SidebarSplit
@@ -361,10 +362,7 @@ impl ZBaseApp {
             }
             AppCommand::ResultScrollTrack => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    let total = tab
-                        .active_result_set()
-                        .map(|rs| rs.row_count())
-                        .unwrap_or(0);
+                    let total = tab.effective_row_count();
                     let row_h = GRID_ROW_H;
                     let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                     let offset = scroll_offset_from_pointer(

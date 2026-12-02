@@ -3,7 +3,8 @@ use crate::app::state::ActiveOverlay;
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use zero_ui::{
-    box_el, col, row, text, z_button_ghost, z_segmented_control, CursorKind, Element, UiContext,
+    box_el, col, row, text, z_button_ghost, z_checkbox, z_segmented_control, CursorKind, Element,
+    UiContext,
 };
 
 pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -122,6 +123,35 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                         (s.theme_light, AppCommand::SetTheme(false).to_id()),
                     ],
                     theme_idx,
+                    t,
+                )),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(12.0)
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(
+                            text(s.startup_reconnect_label)
+                                .font_size(12.5)
+                                .color(t.text_primary),
+                        )
+                        .child(
+                            text(s.startup_reconnect_desc)
+                                .font_size(11.0)
+                                .color(t.text_muted),
+                        ),
+                )
+                .child(z_checkbox(
+                    "",
+                    app.auto_reconnect_last,
+                    AppCommand::ToggleAutoReconnect.to_id(),
                     t,
                 )),
         )

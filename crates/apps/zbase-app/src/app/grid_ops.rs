@@ -65,18 +65,17 @@ impl ZBaseApp {
         let Some(rs) = tab.active_result_set() else {
             return;
         };
-        let total_rows = rs.row_count();
+        let vis_total = tab.effective_row_count();
         let total_cols = rs.column_count();
-        if total_rows == 0 || total_cols == 0 {
+        if vis_total == 0 || total_cols == 0 {
             return;
         }
-        let display_row = (tab.scroll_row + vis_row).min(total_rows - 1);
+        let display_row = (tab.scroll_row + vis_row).min(vis_total - 1);
         let actual_row = tab
-            .sorted_indices
-            .as_deref()
+            .effective_row_indices()
             .and_then(|m| m.get(display_row).copied())
             .unwrap_or(display_row)
-            .min(total_rows - 1);
+            .min(rs.row_count().saturating_sub(1));
         let col_idx = (tab.scroll_col + vis_col).min(total_cols - 1);
         tab.selected_row = Some(actual_row);
         tab.selected_cell = Some((actual_row, col_idx));

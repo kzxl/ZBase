@@ -51,6 +51,9 @@ pub struct Strings {
     pub no_saved_connections: &'static str,
     pub remember_password: &'static str,
     pub remember_short: &'static str,
+    pub filter_results: &'static str,
+    pub startup_reconnect_label: &'static str,
+    pub startup_reconnect_desc: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -103,6 +106,9 @@ static EN: Strings = Strings {
     no_saved_connections: "No saved connections yet.",
     remember_password: "Remember password",
     remember_short: "Remember",
+    filter_results: "Filter rows...",
+    startup_reconnect_label: "Auto-reconnect",
+    startup_reconnect_desc: "Restore last non-PROD connection on launch",
 };
 
 static VI: Strings = Strings {
@@ -155,6 +161,9 @@ static VI: Strings = Strings {
     no_saved_connections: "Chưa có kết nối nào được lưu.",
     remember_password: "Nhớ mật khẩu",
     remember_short: "Nhớ",
+    filter_results: "Lọc dữ liệu...",
+    startup_reconnect_label: "Tự kết nối lại",
+    startup_reconnect_desc: "Tự mở lại kết nối gần nhất (trừ PROD) khi khởi động",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {

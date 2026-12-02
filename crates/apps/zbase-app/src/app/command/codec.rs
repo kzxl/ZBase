@@ -140,6 +140,15 @@ impl AppCommand {
             Self::ToggleRememberPassword => TAG_TOGGLE_REMEMBER_PASSWORD,
             Self::ClearSavedPassword => TAG_CLEAR_SAVED_PASSWORD,
             Self::ToggleQuickConnectRemember => TAG_TOGGLE_QC_REMEMBER,
+            Self::RefreshExplorer => TAG_REFRESH_EXPLORER,
+            Self::ExplorerQuickSelect => TAG_EXPLORER_QUICK_SELECT,
+            Self::ExplorerQuickCount => TAG_EXPLORER_QUICK_COUNT,
+            Self::ExplorerQuickCopyName => TAG_EXPLORER_COPY_NAME,
+            Self::ExplorerQuickOpenSource => TAG_EXPLORER_OPEN_SOURCE,
+            Self::FocusGridFilter => TAG_FOCUS_GRID_FILTER,
+            Self::ClearGridFilter => TAG_CLEAR_GRID_FILTER,
+            Self::ToggleAutoReconnect => TAG_TOGGLE_AUTO_RECONNECT,
+            Self::SaveWorkspaceNow => TAG_SAVE_WORKSPACE,
         }
     }
 
@@ -326,6 +335,15 @@ impl AppCommand {
             TAG_TOGGLE_REMEMBER_PASSWORD => Some(Self::ToggleRememberPassword),
             TAG_CLEAR_SAVED_PASSWORD => Some(Self::ClearSavedPassword),
             TAG_TOGGLE_QC_REMEMBER => Some(Self::ToggleQuickConnectRemember),
+            TAG_REFRESH_EXPLORER => Some(Self::RefreshExplorer),
+            TAG_EXPLORER_QUICK_SELECT => Some(Self::ExplorerQuickSelect),
+            TAG_EXPLORER_QUICK_COUNT => Some(Self::ExplorerQuickCount),
+            TAG_EXPLORER_COPY_NAME => Some(Self::ExplorerQuickCopyName),
+            TAG_EXPLORER_OPEN_SOURCE => Some(Self::ExplorerQuickOpenSource),
+            TAG_FOCUS_GRID_FILTER => Some(Self::FocusGridFilter),
+            TAG_CLEAR_GRID_FILTER => Some(Self::ClearGridFilter),
+            TAG_TOGGLE_AUTO_RECONNECT => Some(Self::ToggleAutoReconnect),
+            TAG_SAVE_WORKSPACE => Some(Self::SaveWorkspaceNow),
             _ => None,
         }
     }

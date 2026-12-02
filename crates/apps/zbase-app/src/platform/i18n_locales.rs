@@ -50,6 +50,9 @@ pub(super) static JA: Strings = Strings {
     no_saved_connections: "保存された接続はありません。",
     remember_password: "パスワードを記憶",
     remember_short: "記憶",
+    filter_results: "行を絞り込み...",
+    startup_reconnect_label: "自動再接続",
+    startup_reconnect_desc: "起動時に前回の非PROD接続を復元",
 };
 
 pub(super) static ZH: Strings = Strings {
@@ -102,6 +105,9 @@ pub(super) static ZH: Strings = Strings {
     no_saved_connections: "暂无保存的连接。",
     remember_password: "记住密码",
     remember_short: "记住",
+    filter_results: "筛选结果...",
+    startup_reconnect_label: "自动重连",
+    startup_reconnect_desc: "启动时恢复上次非生产连接",
 };
 
 pub(super) static KO: Strings = Strings {
@@ -154,6 +160,9 @@ pub(super) static KO: Strings = Strings {
     no_saved_connections: "저장된 연결이 없습니다.",
     remember_password: "비밀번호 저장",
     remember_short: "저장",
+    filter_results: "행 필터...",
+    startup_reconnect_label: "자동 재연결",
+    startup_reconnect_desc: "시작 시 마지막 비운영 연결 복원",
 };
 
 pub(super) static FR: Strings = Strings {
@@ -206,6 +215,9 @@ pub(super) static FR: Strings = Strings {
     no_saved_connections: "Aucune connexion enregistrée.",
     remember_password: "Mémoriser le mot de passe",
     remember_short: "Mémoriser",
+    filter_results: "Filtrer lignes...",
+    startup_reconnect_label: "Reconnexion auto",
+    startup_reconnect_desc: "Restaurer la dernière connexion hors PROD",
 };
 
 pub(super) static DE: Strings = Strings {
@@ -258,6 +270,9 @@ pub(super) static DE: Strings = Strings {
     no_saved_connections: "Noch keine Verbindungen gespeichert.",
     remember_password: "Passwort speichern",
     remember_short: "Merken",
+    filter_results: "Zeilen filtern...",
+    startup_reconnect_label: "Auto-Verbinden",
+    startup_reconnect_desc: "Letzte Nicht-PROD-Verbindung beim Start laden",
 };
 
 pub(super) static ES: Strings = Strings {
@@ -310,4 +325,7 @@ pub(super) static ES: Strings = Strings {
     no_saved_connections: "No hay conexiones guardadas.",
     remember_password: "Recordar contraseña",
     remember_short: "Recordar",
+    filter_results: "Filtrar filas...",
+    startup_reconnect_label: "Reconexión auto",
+    startup_reconnect_desc: "Restaurar última conexión no PROD al iniciar",
 };

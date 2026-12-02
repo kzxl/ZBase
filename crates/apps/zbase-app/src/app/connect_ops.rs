@@ -431,6 +431,7 @@ impl ZBaseApp {
         self.connect_form.clear_all_focus();
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             tab.editor.set_focused(false);
+            tab.grid_filter.set_focused(false);
         }
         self.db_picker_open = false;
     }

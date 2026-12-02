@@ -84,6 +84,8 @@ pub struct QueryTabState {
     pub scroll_col: usize,
     pub sort_col: Option<(usize, SortDirection)>,
     pub sorted_indices: Option<Vec<usize>>,
+    pub grid_filter: TextInputState,
+    pub filtered_indices: Option<Vec<usize>>,
     pub selected_row: Option<usize>,
     pub selected_cell: Option<(usize, usize)>,
     pub col_widths: Vec<f32>,
@@ -106,6 +108,8 @@ impl QueryTabState {
             scroll_col: 0,
             sort_col: None,
             sorted_indices: None,
+            grid_filter: TextInputState::default(),
+            filtered_indices: None,
             selected_row: None,
             selected_cell: None,
             col_widths: Vec::new(),
@@ -118,6 +122,8 @@ impl QueryTabState {
         self.scroll_col = 0;
         self.sort_col = None;
         self.sorted_indices = None;
+        self.grid_filter.clear();
+        self.filtered_indices = None;
         self.selected_row = None;
         self.selected_cell = None;
         self.col_widths = self
@@ -146,7 +152,50 @@ impl QueryTabState {
             self.active_result_set()
                 .map(|rs| rs.sorted_row_indices(c, dir == SortDirection::Asc))
         });
+        self.rebuild_grid_view_indices();
+    }
+
+    pub fn effective_row_indices(&self) -> Option<&[usize]> {
+        self.filtered_indices
+            .as_deref()
+            .or(self.sorted_indices.as_deref())
+    }
+
+    pub fn effective_row_count(&self) -> usize {
+        if let Some(ref f) = self.filtered_indices {
+            f.len()
+        } else {
+            self.active_result_set().map(|r| r.row_count()).unwrap_or(0)
+        }
+    }
+
+    pub fn rebuild_grid_view_indices(&mut self) {
         self.scroll_row = 0;
+        let needle = self.grid_filter.value.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            self.filtered_indices = None;
+            return;
+        }
+        let Some(rs) = self.active_result_set() else {
+            self.filtered_indices = None;
+            return;
+        };
+        let row_matches = |r: usize| -> bool {
+            (0..rs.column_count()).any(|c| {
+                if rs.is_null(r, c) {
+                    "null".contains(&needle)
+                } else {
+                    let s = rs.format_cell_single_line(r, c, 240);
+                    contains_ascii_ci(&s, &needle)
+                }
+            })
+        };
+        let matched: Vec<usize> = if let Some(ref sorted) = self.sorted_indices {
+            sorted.iter().copied().filter(|&r| row_matches(r)).collect()
+        } else {
+            (0..rs.row_count()).filter(|&r| row_matches(r)).collect()
+        };
+        self.filtered_indices = Some(matched);
     }
 
     pub fn output(&self) -> Option<&QueryOutput> {
@@ -261,4 +310,17 @@ pub fn compute_result_visible_rows(window_h: f32, editor_rows: usize) -> usize {
 pub struct NoticeBanner {
     pub message: String,
     pub tone: StatusTone,
+}
+
+pub(crate) fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    h.windows(n.len())
+        .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }

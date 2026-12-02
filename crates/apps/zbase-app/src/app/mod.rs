@@ -11,11 +11,12 @@ pub mod state;
 mod update;
 mod update_ops;
 pub mod vault_ops;
+mod workspace_ops;
 
 use crate::engine::WorkbenchEngine;
 use crate::platform::config::{
     config_path, default_export_dir, default_git_workspace_dir, history_path, load_config,
-    profiles_path, save_config, vault_path, AppConfig, Language,
+    profiles_path, save_config, vault_path, workspace_path, AppConfig, Language,
 };
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
@@ -36,6 +37,7 @@ use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplicatio
 pub struct ZBaseApp {
     pub dark_theme: bool,
     pub language: Language,
+    pub auto_reconnect_last: bool,
     pub sidebar_width: f32,
     pub drawer_width: f32,
     pub editor_rows: usize,
@@ -70,6 +72,8 @@ pub struct ZBaseApp {
     pub git_repo_dir: PathBuf,
     pub export_dir: PathBuf,
     pub config_path: PathBuf,
+    pub workspace_path: PathBuf,
+    pub workspace_persist_enabled: bool,
     pub profiles_path: PathBuf,
     pub vault_path: PathBuf,
     pub history_path: PathBuf,
@@ -91,6 +95,7 @@ impl ZBaseApp {
         Self {
             dark_theme: cfg.dark_theme,
             language: cfg.language,
+            auto_reconnect_last: cfg.auto_reconnect_last,
             sidebar_width: cfg.sidebar_width,
             drawer_width: cfg.drawer_width,
             editor_rows: cfg.editor_rows,
@@ -128,6 +133,8 @@ impl ZBaseApp {
             git_repo_dir: default_git_workspace_dir(),
             export_dir: default_export_dir(),
             config_path: config_path(),
+            workspace_path: workspace_path(),
+            workspace_persist_enabled: false,
             profiles_path: profiles_path(),
             vault_path: vault_path(),
             history_path: history_path(),
@@ -146,6 +153,7 @@ impl ZBaseApp {
         let cfg = load_config(&self.config_path);
         self.dark_theme = cfg.dark_theme;
         self.language = cfg.language;
+        self.auto_reconnect_last = cfg.auto_reconnect_last;
         self.sidebar_width = cfg.sidebar_width.clamp(180.0, 420.0);
         self.drawer_width = cfg.drawer_width.clamp(240.0, 560.0);
         self.editor_rows = cfg.editor_rows.clamp(4, 24);
@@ -163,6 +171,7 @@ impl ZBaseApp {
             drawer_width: self.drawer_width,
             editor_rows: self.editor_rows,
             language: self.language,
+            auto_reconnect_last: self.auto_reconnect_last,
         };
         let _ = save_config(&self.config_path, &cfg);
     }
@@ -170,8 +179,7 @@ impl ZBaseApp {
     pub fn active_row_count(&self) -> usize {
         self.tabs
             .get(self.active_tab)
-            .and_then(|t| t.active_result_set())
-            .map(|r| r.row_count())
+            .map(|t| t.effective_row_count())
             .unwrap_or(0)
     }
 }
@@ -182,6 +190,9 @@ impl ZApplication for ZBaseApp {
         self.bootstrap(ctx);
         self.load_persisted_config(ctx);
         self.engine.start_worker(Some(ctx.waker()));
+        self.workspace_persist_enabled = true;
+        self.restore_workspace_draft();
+        self.try_auto_reconnect_last();
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
@@ -254,6 +265,11 @@ impl ZApplication for ZBaseApp {
                 self.rebuild_visible_explorer();
                 return;
             }
+        }
+        if matches!(self.overlay, ActiveOverlay::None)
+            && self.handle_grid_filter_event(&event, ctx)
+        {
+            return;
         }
 
         if matches!(self.overlay, ActiveOverlay::None) && self.drawer.focused_param.is_some() {
@@ -352,10 +368,7 @@ impl ZApplication for ZBaseApp {
                 } else {
                     let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                        let max_scroll = tab
-                            .active_result_set()
-                            .map(|r| r.row_count().saturating_sub(vis_rows))
-                            .unwrap_or(0);
+                        let max_scroll = tab.effective_row_count().saturating_sub(vis_rows);
                         if delta_y < 0.0 {
                             tab.scroll_row = (tab.scroll_row + 2).min(max_scroll);
                         } else if delta_y > 0.0 {

@@ -132,4 +132,13 @@ pub enum AppCommand {
     ToggleRememberPassword,
     ClearSavedPassword,
     ToggleQuickConnectRemember,
+    RefreshExplorer,
+    ExplorerQuickSelect,
+    ExplorerQuickCount,
+    ExplorerQuickCopyName,
+    ExplorerQuickOpenSource,
+    FocusGridFilter,
+    ClearGridFilter,
+    ToggleAutoReconnect,
+    SaveWorkspaceNow,
 }

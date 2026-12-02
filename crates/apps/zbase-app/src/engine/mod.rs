@@ -159,6 +159,22 @@ impl WorkbenchEngine {
         }
     }
 
+    pub fn dispatch_refresh_catalog(&self) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_refresh_catalog();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn refresh_catalog_sync(&self) -> Vec<CatalogNode> {
+        self.demo_session
+            .as_deref()
+            .map(collect_catalog_nodes)
+            .unwrap_or_default()
+    }
+
     pub fn poll_worker(&self) -> Vec<WorkerResponse> {
         let Some(ref worker) = self.worker else {
             return Vec::new();
@@ -175,7 +191,8 @@ impl WorkbenchEngine {
                 | WorkerResponse::QueryFailed { gen_token, .. }
                 | WorkerResponse::TableSchemaLoaded { gen_token, .. }
                 | WorkerResponse::TableSchemaFailed { gen_token, .. }
-                | WorkerResponse::TestConnectionResult { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::TestConnectionResult { gen_token, .. }
+                | WorkerResponse::CatalogRefreshed { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }

@@ -34,6 +34,9 @@ pub enum WorkerRequest {
         schema: String,
         table: String,
     },
+    RefreshCatalog {
+        gen_token: u64,
+    },
 }
 
 pub enum WorkerResponse {
@@ -79,6 +82,11 @@ pub enum WorkerResponse {
         gen_token: u64,
         ok: bool,
         message: String,
+    },
+    CatalogRefreshed {
+        gen_token: u64,
+        databases: Vec<String>,
+        nodes: Vec<CatalogNode>,
     },
 }
 
@@ -148,6 +156,23 @@ impl DbWorkerHandle {
                     schema,
                     table,
                 } => handle_inspect_table(gen_token, &schema, &table, session.as_deref()),
+                WorkerRequest::RefreshCatalog { gen_token } => {
+                    let (databases, nodes) = match session.as_deref() {
+                        Some(sess) => {
+                            sync_gen = Some(gen_token);
+                            (
+                                sess.list_databases().unwrap_or_default(),
+                                collect_catalog_nodes(sess),
+                            )
+                        }
+                        None => (Vec::new(), Vec::new()),
+                    };
+                    WorkerResponse::CatalogRefreshed {
+                        gen_token,
+                        databases,
+                        nodes,
+                    }
+                }
             };
             let _ = tx.send(resp);
             wake_ui(&waker_bg);
@@ -225,6 +250,12 @@ impl DbWorkerHandle {
             schema,
             table,
         });
+        gen_token
+    }
+
+    pub fn send_refresh_catalog(&self) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::RefreshCatalog { gen_token });
         gen_token
     }
 

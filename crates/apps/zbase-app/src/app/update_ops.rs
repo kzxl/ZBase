@@ -206,6 +206,20 @@ impl ZBaseApp {
                     self.connect_form.testing = false;
                     self.connect_form.test_status = Some((ok, message));
                 }
+                WorkerResponse::CatalogRefreshed {
+                    databases, nodes, ..
+                } => {
+                    if !databases.is_empty() {
+                        self.available_databases = databases;
+                    }
+                    self.selected_node = None;
+                    self.rebuild_explorer_nodes(&nodes);
+                    let total = self.explorer_leaf_total;
+                    self.notice = Some(NoticeBanner {
+                        message: format!("Refreshed Object Explorer ({total} objects)"),
+                        tone: StatusTone::Info,
+                    });
+                }
             }
         }
     }

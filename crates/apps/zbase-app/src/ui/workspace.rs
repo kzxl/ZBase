@@ -4,8 +4,8 @@ use crate::app::ZBaseApp;
 use zbase_core::{MessageSeverity, QueryOutput};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_empty_state,
-    z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_textarea,
-    z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
+    z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state,
+    z_textarea, z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -98,6 +98,49 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         QueryExecState::Ready(output) => view_ready_output(output, active, vis_rows, ctx, app),
     };
 
+    let mut info_row = row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(
+            text(format!("Active SP: {}", app.selected_sp_key))
+                .font_size(11.5)
+                .mono()
+                .color(t.text_muted),
+        )
+        .child(spacer());
+
+    if active.active_result_set().is_some() {
+        info_row = info_row.child(box_el().w(170.0).child(z_text_input_state(
+            &active.grid_filter,
+            s.filter_results,
+            AppCommand::FocusGridFilter.to_id(),
+            t,
+        )));
+        if !active.grid_filter.value.is_empty() {
+            info_row = info_row.child(
+                box_el()
+                    .w(22.0)
+                    .h(22.0)
+                    .rounded(4.0)
+                    .bg(t.bg_input)
+                    .hover_bg(t.bg_hover)
+                    .items_center()
+                    .justify_center()
+                    .cursor(CursorKind::Pointer)
+                    .on_click(AppCommand::ClearGridFilter.to_id())
+                    .child(z_icon(ZIcon::Close, 10.0, t.text_muted)),
+            );
+        }
+    }
+
+    info_row = info_row.child(
+        text(format!("Rows: {}", app.active_row_count()))
+            .font_size(11.5)
+            .mono()
+            .color(t.text_secondary),
+    );
+
     col()
         .flex_1()
         .min_w(0.0)
@@ -107,23 +150,7 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(tab_bar)
         .child(editor_el)
         .child(z_splitter_h(AppCommand::EditorSplit.to_id(), t))
-        .child(
-            row()
-                .w_full()
-                .justify_between()
-                .child(
-                    text(format!("Active SP: {}", app.selected_sp_key))
-                        .font_size(11.5)
-                        .mono()
-                        .color(t.text_muted),
-                )
-                .child(
-                    text(format!("Rows: {}", app.active_row_count()))
-                        .font_size(11.5)
-                        .mono()
-                        .color(t.text_secondary),
-                ),
-        )
+        .child(info_row)
         .child(result_el)
 }
 

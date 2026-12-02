@@ -1,8 +1,8 @@
 mod connect_tests;
 mod grid_tests;
+mod management_tests;
 mod ux_tests;
 mod vault_tests;
-
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{
     ActiveOverlay, ExplorerKindFilter, QueryExecState, ResultTabView, RightDrawer, SessionState,
@@ -14,7 +14,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zbase_core::{ConnectionProfile, DbKind};
 use zbase_git::DriftKind;
 use zero_ui::{run_headless_smoke_test, Rect, UiContext, ZTheme};
-
 #[test]
 fn app_command_action_id_roundtrip_is_bijective() {
     let all = [

@@ -1,10 +1,10 @@
+use super::sidebar_rows::{render_folder_row, render_leaf_row, render_selected_quick_actions};
 use crate::app::command::AppCommand;
 use crate::app::state::{compute_explorer_visible_rows, ExplorerKindFilter, SessionState};
 use crate::app::ZBaseApp;
-use zbase_core::CatalogNodeKind;
 use zero_ui::{
     box_el, col, row, spacer, text, z_badge, z_button_secondary, z_icon, z_skeleton_rows,
-    z_text_input_state, Color, CursorKind, Element, UiContext, ZIcon, ZTheme,
+    z_text_input_state, CursorKind, Element, UiContext, ZIcon, ZTheme,
 };
 
 pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -45,6 +45,20 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             row()
                 .gap(2.0)
                 .items_center()
+                .child(
+                    box_el()
+                        .w(22.0)
+                        .h(22.0)
+                        .rounded(4.0)
+                        .items_center()
+                        .justify_center()
+                        .bg(t.bg_input)
+                        .hover_bg(t.bg_hover)
+                        .active_bg(t.bg_active)
+                        .cursor(CursorKind::Pointer)
+                        .on_click(AppCommand::RefreshExplorer.to_id())
+                        .child(text("\u{21BB}").font_size(12.0).color(t.text_secondary)),
+                )
                 .child(header_icon_btn(
                     ZIcon::Plus,
                     AppCommand::ExpandAllFolders.to_id(),
@@ -209,7 +223,7 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         );
     }
 
-    col()
+    let mut sidebar = col()
         .w(app.sidebar_width)
         .h_full()
         .no_shrink()
@@ -219,8 +233,13 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(header)
         .child(filter_row)
         .child(chip_row)
-        .child(body)
-        .child(footer)
+        .child(body);
+
+    if let Some(qa) = render_selected_quick_actions(app, t) {
+        sidebar = sidebar.child(qa);
+    }
+
+    sidebar.child(footer)
 }
 
 fn header_icon_btn(icon: ZIcon, action: u64, t: &ZTheme) -> Element {
@@ -236,142 +255,4 @@ fn header_icon_btn(icon: ZIcon, action: u64, t: &ZTheme) -> Element {
         .cursor(CursorKind::Pointer)
         .on_click(action)
         .child(z_icon(icon, 11.0, t.text_secondary))
-}
-
-fn render_folder_row(
-    idx: usize,
-    item: &crate::app::state::ExplorerItem,
-    filtering: bool,
-    t: &ZTheme,
-) -> Element {
-    let expanded = if filtering { true } else { item.expanded };
-    let count_badge = if filtering {
-        format!("{}/{}", item.matched_count, item.child_count)
-    } else {
-        item.child_count.to_string()
-    };
-
-    row()
-        .w_full()
-        .h(26.0)
-        .px(4.0)
-        .gap(5.0)
-        .rounded(4.0)
-        .clip()
-        .hover_bg(t.bg_hover)
-        .active_bg(t.bg_active)
-        .cursor(CursorKind::Pointer)
-        .items_center()
-        .on_click(AppCommand::ToggleTreeFolder(idx).to_id())
-        .child(box_el().no_shrink().child(z_icon(
-            if expanded {
-                ZIcon::ChevronDown
-            } else {
-                ZIcon::ChevronRight
-            },
-            10.5,
-            t.text_muted,
-        )))
-        .child(box_el().no_shrink().child(z_icon(ZIcon::Folder, 12.0, t.primary_accent)))
-        .child(
-            text(&item.node.label)
-                .font_size(11.5)
-                .bold()
-                .flex_1()
-                .min_w(0.0)
-                .h(16.0)
-                .truncate()
-                .color(t.text_secondary),
-        )
-        .child(
-            box_el()
-                .px(5.0)
-                .py(1.0)
-                .rounded(4.0)
-                .no_shrink()
-                .bg(t.bg_input)
-                .child(text(count_badge).font_size(10.0).mono().color(t.text_muted)),
-        )
-}
-
-fn render_leaf_row(
-    idx: usize,
-    item: &crate::app::state::ExplorerItem,
-    selected: bool,
-    show_schema: bool,
-    t: &ZTheme,
-) -> Element {
-    let (tag, fg, bg) = kind_pill_style(item.node.kind, t);
-    let mut r = row()
-        .w_full()
-        .h(26.0)
-        .px(4.0)
-        .gap(5.0)
-        .rounded(4.0)
-        .clip()
-        .bg(if selected { t.selection_bg } else { Color::TRANSPARENT })
-        .hover_bg(t.bg_hover)
-        .active_bg(t.bg_active)
-        .cursor(CursorKind::Pointer)
-        .items_center()
-        .on_click(AppCommand::SelectTreeNode(idx).to_id())
-        .child(
-            box_el()
-                .w(2.0)
-                .h(14.0)
-                .rounded(1.0)
-                .no_shrink()
-                .bg(if selected { t.primary_accent } else { Color::TRANSPARENT }),
-        )
-        .when(item.depth > 0, |el| {
-            el.child(box_el().w((item.depth as f32) * 8.0).no_shrink())
-        })
-        .child(
-            box_el()
-                .w(22.0)
-                .h(16.0)
-                .rounded(3.0)
-                .bg(bg)
-                .items_center()
-                .justify_center()
-                .no_shrink()
-                .child(text(tag).font_size(9.5).bold().mono().color(fg)),
-        )
-        .child(
-            text(&item.node.label)
-                .font_size(12.0)
-                .flex_1()
-                .min_w(0.0)
-                .h(16.0)
-                .truncate()
-                .when(selected, |el| el.bold().color(t.primary_accent))
-                .when(!selected, |el| el.color(t.text_primary)),
-        );
-
-    if show_schema {
-        if let Some(badge) = item.node.badge.as_deref() {
-            r = r.child(
-                text(badge)
-                    .font_size(10.0)
-                    .mono()
-                    .h(14.0)
-                    .no_shrink()
-                    .color(t.text_muted),
-            );
-        }
-    }
-    r
-}
-
-fn kind_pill_style(kind: CatalogNodeKind, t: &ZTheme) -> (&'static str, Color, Color) {
-    match kind {
-        CatalogNodeKind::Table => ("T", t.primary_accent, t.primary_accent.with_alpha(0.14)),
-        CatalogNodeKind::View => ("V", t.text_primary, t.bg_hover),
-        CatalogNodeKind::Procedure => ("SP", t.success, t.success.with_alpha(0.14)),
-        CatalogNodeKind::Function => ("FN", t.warning, t.warning.with_alpha(0.14)),
-        CatalogNodeKind::Trigger => ("TR", t.danger, t.danger.with_alpha(0.14)),
-        CatalogNodeKind::Database | CatalogNodeKind::Schema | CatalogNodeKind::Folder => {
-            ("DB", t.text_muted, t.bg_input)
-        }
-    }
 }

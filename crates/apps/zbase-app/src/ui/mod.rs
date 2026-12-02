@@ -6,6 +6,7 @@ mod quick_search;
 mod result_grid;
 mod settings_modal;
 mod sidebar;
+mod sidebar_rows;
 mod statusbar;
 mod titlebar;
 mod workspace;

@@ -1,8 +1,8 @@
-use super::state::{compute_explorer_visible_rows, ExplorerItem, ExplorerKindFilter};
+use super::state::{compute_explorer_visible_rows, ExplorerItem, ExplorerKindFilter, NoticeBanner};
 use super::ZBaseApp;
 use std::collections::HashMap;
-use zbase_core::CatalogNode;
-use zero_ui::{scroll_offset_from_pointer, Rect, UiContext};
+use zbase_core::{CatalogNode, CatalogNodeKind};
+use zero_ui::{scroll_offset_from_pointer, Rect, StatusTone, UiContext};
 
 impl ZBaseApp {
     pub(crate) fn rebuild_explorer_nodes(&mut self, raw: &[CatalogNode]) {
@@ -147,6 +147,99 @@ impl ZBaseApp {
         );
         let max_scroll = total.saturating_sub(vis_rows);
         self.explorer_scroll = ((offset / row_h).round() as usize).min(max_scroll);
+    }
+
+    pub(crate) fn refresh_explorer(&mut self) {
+        if self.engine.has_worker() {
+            self.engine.dispatch_refresh_catalog();
+            self.notice = Some(NoticeBanner {
+                message: "Refreshing Object Explorer...".into(),
+                tone: StatusTone::Info,
+            });
+        } else {
+            let nodes = self.engine.refresh_catalog_sync();
+            self.selected_node = None;
+            self.rebuild_explorer_nodes(&nodes);
+            let total = self.explorer_leaf_total;
+            self.notice = Some(NoticeBanner {
+                message: format!("Refreshed Object Explorer ({total} objects)"),
+                tone: StatusTone::Info,
+            });
+        }
+    }
+
+    fn selected_leaf_info(&self) -> Option<(String, String, CatalogNodeKind)> {
+        let idx = self.selected_node?;
+        let item = self.explorer.get(idx)?;
+        item.node.parent_id.as_ref()?;
+        let schema = item
+            .node
+            .badge
+            .clone()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "dbo".into());
+        Some((schema, item.node.label.clone(), item.node.kind))
+    }
+
+    pub(crate) fn explorer_quick_select(&mut self) {
+        let Some((schema, label, kind)) = self.selected_leaf_info() else {
+            return;
+        };
+        if !matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
+            return;
+        }
+        let sql = if schema == "main" {
+            format!("SELECT * FROM \"{label}\" LIMIT 100;")
+        } else {
+            format!("SELECT TOP 100 * FROM [{schema}].[{label}];")
+        };
+        self.open_or_replace_tab(format!("{label} (Preview)"), sql);
+        self.trigger_run_query();
+        self.inspect_table(&schema, &label);
+    }
+
+    pub(crate) fn explorer_quick_count(&mut self) {
+        let Some((schema, label, kind)) = self.selected_leaf_info() else {
+            return;
+        };
+        if !matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
+            return;
+        }
+        let sql = if schema == "main" {
+            format!("SELECT COUNT(*) AS TotalRows FROM \"{label}\";")
+        } else {
+            format!("SELECT COUNT(*) AS TotalRows FROM [{schema}].[{label}];")
+        };
+        self.open_or_replace_tab(format!("{label} (Count)"), sql);
+        self.trigger_run_query();
+    }
+
+    pub(crate) fn explorer_quick_copy_name(&mut self) {
+        let Some((schema, label, _)) = self.selected_leaf_info() else {
+            return;
+        };
+        let qualified = if schema == "main" {
+            label
+        } else {
+            format!("[{schema}].[{label}]")
+        };
+        let _ = zero_ui::clipboard::set_text(&qualified);
+        self.notice = Some(NoticeBanner {
+            message: format!("Copied {qualified}"),
+            tone: StatusTone::Success,
+        });
+    }
+
+    pub(crate) fn explorer_quick_open_source(&mut self) {
+        let Some((schema, label, kind)) = self.selected_leaf_info() else {
+            return;
+        };
+        if matches!(
+            kind,
+            CatalogNodeKind::Procedure | CatalogNodeKind::Function | CatalogNodeKind::Trigger
+        ) {
+            self.open_explorer_sp_source(&schema, &label);
+        }
     }
 }
 
