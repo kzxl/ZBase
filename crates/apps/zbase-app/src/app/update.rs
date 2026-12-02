@@ -358,6 +358,9 @@ impl ZBaseApp {
             | AppCommand::ResultHScrollTrack
             | AppCommand::ResizeResultCol(_)
             | AppCommand::ExplorerScrollTrack => {}
+            other if other.is_v2_command() => {
+                self.dispatch_v2_command(other, ctx);
+            }
             other if other.is_advanced_command() => {
                 self.dispatch_advanced_command(other, ctx);
             }

@@ -13,6 +13,8 @@ mod snippet_ops;
 pub mod state;
 mod update;
 mod update_ops;
+mod v2_ops;
+pub mod v2_state;
 pub mod vault_ops;
 mod workspace_ops;
 
@@ -23,6 +25,7 @@ use crate::platform::config::{
     Language,
 };
 use crate::platform::i18n::{self, Strings};
+use crate::platform::i18n_ext::{self, ExtStrings};
 use command::AppCommand;
 use drawer_state::DrawerCache;
 use keybindings::map_key_to_command;
@@ -90,6 +93,7 @@ pub struct ZBaseApp {
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
+    pub v2: v2_state::V2UiState,
     pub engine: WorkbenchEngine,
 }
 
@@ -156,12 +160,17 @@ impl ZBaseApp {
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
             notice: None,
+            v2: v2_state::V2UiState::default(),
             engine: WorkbenchEngine::default(),
         }
     }
 
     pub fn tr(&self) -> &'static Strings {
         i18n::strings(self.language)
+    }
+
+    pub fn tr_ext(&self) -> &'static ExtStrings {
+        i18n_ext::ext_strings(self.language)
     }
 
     pub fn load_persisted_config(&mut self, ctx: &mut UiContext) {
@@ -173,6 +182,10 @@ impl ZBaseApp {
         self.sidebar_width = cfg.sidebar_width.clamp(180.0, 420.0);
         self.drawer_width = cfg.drawer_width.clamp(240.0, 560.0);
         self.editor_rows = cfg.editor_rows.clamp(4, 24);
+        if let Some(dir) = cfg.git_repo_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            self.git_repo_dir = PathBuf::from(dir);
+        }
+        self.v2.settings_git_dir.value = self.git_repo_dir.display().to_string();
         ctx.theme = if self.dark_theme {
             ZTheme::obsidian_dark()
         } else {
@@ -189,6 +202,7 @@ impl ZBaseApp {
             language: self.language,
             auto_reconnect_last: self.auto_reconnect_last,
             query_timeout_secs: self.query_timeout_secs,
+            git_repo_dir: Some(self.git_repo_dir.display().to_string()),
         };
         let _ = save_config(&self.config_path, &cfg);
     }

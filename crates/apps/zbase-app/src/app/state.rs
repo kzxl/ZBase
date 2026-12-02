@@ -1,7 +1,10 @@
 use super::command::DrawerKind;
 pub use super::connect_state::{ConnectFormState, QuickConnectState};
 use zbase_catalog::{HistoryEntry, SearchHit};
-use zbase_core::{CatalogNode, CatalogNodeKind, ColumnType, EnvTier, QueryOutput, ResultSet};
+use zbase_core::{
+    CatalogNode, CatalogNodeKind, ColumnType, EnvTier, QueryOutput, ResultSet, StagedCellEdit,
+    StagedRowDelete,
+};
 use zbase_plan::{ExecutionPlanReport, PlanMetricAxis};
 use zero_ui::{SortDirection, StatusTone, TextAreaState, TextInputState};
 
@@ -63,6 +66,13 @@ pub enum ActiveOverlay {
     ConnectModal,
     SettingsModal,
     SnippetsModal,
+    CellInspector,
+    CommandPalette,
+    RenameTab,
+    SqlFileModal,
+    SchemaDiffModal,
+    ImportDataModal,
+    GridEditModal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +108,10 @@ pub struct QueryTabState {
     pub last_executed_sql: String,
     pub execution_plan: Option<ExecutionPlanReport>,
     pub plan_axis: PlanMetricAxis,
+    pub bound_profile_id: Option<String>,
+    pub bound_database: Option<String>,
+    pub staged_edits: Vec<StagedCellEdit>,
+    pub staged_deletes: Vec<StagedRowDelete>,
 }
 
 impl QueryTabState {
@@ -124,6 +138,10 @@ impl QueryTabState {
             last_executed_sql: String::new(),
             execution_plan: None,
             plan_axis: PlanMetricAxis::default(),
+            bound_profile_id: None,
+            bound_database: None,
+            staged_edits: Vec::new(),
+            staged_deletes: Vec::new(),
         }
     }
 

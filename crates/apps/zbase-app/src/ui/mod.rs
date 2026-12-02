@@ -61,6 +61,7 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::SnippetsModal => {
             root = root.child(snippets_modal::view_snippets_modal(app, ctx));
         }
+        _ => {}
     }
 
     if let Some(ref notice) = app.notice {

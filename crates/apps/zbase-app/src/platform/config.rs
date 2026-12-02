@@ -105,6 +105,8 @@ pub struct AppConfig {
     pub auto_reconnect_last: bool,
     #[serde(default = "default_timeout_secs")]
     pub query_timeout_secs: u64,
+    #[serde(default)]
+    pub git_repo_dir: Option<String>,
 }
 
 const fn default_true() -> bool {
@@ -125,6 +127,7 @@ impl Default for AppConfig {
             language: Language::En,
             auto_reconnect_last: true,
             query_timeout_secs: 30,
+            git_repo_dir: None,
         }
     }
 }
@@ -133,6 +136,10 @@ impl Default for AppConfig {
 pub struct TabDraft {
     pub title: String,
     pub sql: String,
+    #[serde(default)]
+    pub bound_profile_id: Option<String>,
+    #[serde(default)]
+    pub bound_database: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

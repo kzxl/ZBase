@@ -19,6 +19,8 @@ impl ZBaseApp {
                 .map(|t| TabDraft {
                     title: t.title.clone(),
                     sql: t.editor.value.clone(),
+                    bound_profile_id: t.bound_profile_id.clone(),
+                    bound_database: t.bound_database.clone(),
                 })
                 .collect(),
         };
@@ -32,7 +34,12 @@ impl ZBaseApp {
         let restored: Vec<QueryTabState> = draft
             .tabs
             .into_iter()
-            .map(|t| QueryTabState::new(t.title, t.sql))
+            .map(|t| {
+                let mut q = QueryTabState::new(t.title, t.sql);
+                q.bound_profile_id = t.bound_profile_id;
+                q.bound_database = t.bound_database;
+                q
+            })
             .collect();
         if restored.is_empty() {
             return false;
@@ -134,6 +141,8 @@ impl ZBaseApp {
                         .map(|t| TabDraft {
                             title: t.title.clone(),
                             sql: t.editor.value.clone(),
+                            bound_profile_id: t.bound_profile_id.clone(),
+                            bound_database: t.bound_database.clone(),
                         })
                         .collect(),
                 };

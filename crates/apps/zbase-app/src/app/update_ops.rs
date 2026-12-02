@@ -230,6 +230,7 @@ impl ZBaseApp {
                 WorkerResponse::DbaMonitorLoaded { result, .. } => {
                     self.on_dba_monitor_loaded(*result);
                 }
+                WorkerResponse::SessionKilled { .. } | WorkerResponse::SchemaDiffReady { .. } => {}
             }
         }
     }

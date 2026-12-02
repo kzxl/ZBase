@@ -1,19 +1,16 @@
-use super::plan_worker::{
-    collect_catalog_nodes, handle_execute_with_cancel, handle_fetch_dba_monitor,
-    handle_inspect_table,
+use super::diff_worker::{
+    handle_compare_profiles, handle_connect, handle_execute_maybe_override, handle_kill_session,
+    ExecDispatchParams,
 };
+use super::plan_worker::{collect_catalog_nodes, handle_fetch_dba_monitor, handle_inspect_table};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use zbase_core::{
-    CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, DbaMonitorSnapshot,
-    EnvTier, ObjectDependency, ProgrammableObject, QueryCancelHandle, QueryOutput, RuntimeSecret,
-    TableSchemaInfo,
+    CatalogNode, ConnectionProfile, DbKind, DbSession, DbaMonitorSnapshot, EnvTier,
+    ObjectDependency, ProgrammableObject, QueryCancelHandle, QueryOutput, RuntimeSecret,
+    SchemaDiffReport, TableSchemaInfo,
 };
-use zbase_mssql::MssqlDriver;
-use zbase_mysql::MysqlDriver;
 use zbase_plan::ExecutionPlanReport;
-use zbase_postgres::PostgresDriver;
-use zbase_sqlite::SqliteDriver;
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_ui::UiWaker;
 
@@ -37,6 +34,7 @@ pub enum WorkerRequest {
         tab_idx: usize,
         sql: String,
         timeout_secs: Option<u64>,
+        override_target: Option<(ConnectionProfile, RuntimeSecret)>,
     },
     InspectTable {
         gen_token: u64,
@@ -54,6 +52,16 @@ pub enum WorkerRequest {
     },
     FetchDbaMonitor {
         gen_token: u64,
+    },
+    KillSession {
+        gen_token: u64,
+        session_id: String,
+    },
+    CompareProfiles {
+        gen_token: u64,
+        target_profile: ConnectionProfile,
+        target_secret: RuntimeSecret,
+        dialect_mssql: bool,
     },
 }
 
@@ -116,6 +124,15 @@ pub enum WorkerResponse {
         gen_token: u64,
         result: Box<Result<DbaMonitorSnapshot, String>>,
     },
+    SessionKilled {
+        gen_token: u64,
+        session_id: String,
+        result: Result<String, String>,
+    },
+    SchemaDiffReady {
+        gen_token: u64,
+        result: Box<Result<SchemaDiffReport, String>>,
+    },
 }
 
 /// Non-blocking DB background worker (`A4`): owns the active session off the UI thread.
@@ -136,6 +153,7 @@ impl DbWorkerHandle {
         let cancel_bg = Arc::clone(&active_cancel);
         let mut session = initial_session;
         let mut last_auth: Option<(ConnectionProfile, RuntimeSecret)> = None;
+        let mut tab_sessions: HashMap<(String, String), Box<dyn DbSession>> = HashMap::new();
 
         let worker = DedicatedWorker::spawn("zbase-db-worker", 32, WorkerMode::Fifo, move |req| {
             let mut sync_gen: Option<u64> = None;
@@ -182,12 +200,17 @@ impl DbWorkerHandle {
                     tab_idx,
                     sql,
                     timeout_secs,
-                } => handle_execute_with_cancel(
-                    gen_token,
-                    tab_idx,
-                    &sql,
-                    timeout_secs,
+                    override_target,
+                } => handle_execute_maybe_override(
+                    ExecDispatchParams {
+                        gen_token,
+                        tab_idx,
+                        sql,
+                        timeout_secs,
+                        override_target,
+                    },
                     session.as_deref(),
+                    &mut tab_sessions,
                     &cancel_bg,
                 ),
                 WorkerRequest::InspectTable {
@@ -227,6 +250,22 @@ impl DbWorkerHandle {
                 WorkerRequest::FetchDbaMonitor { gen_token } => {
                     handle_fetch_dba_monitor(gen_token, session.as_deref())
                 }
+                WorkerRequest::KillSession {
+                    gen_token,
+                    session_id,
+                } => handle_kill_session(gen_token, session_id, session.as_deref()),
+                WorkerRequest::CompareProfiles {
+                    gen_token,
+                    target_profile,
+                    target_secret,
+                    dialect_mssql,
+                } => handle_compare_profiles(
+                    gen_token,
+                    session.as_deref(),
+                    target_profile,
+                    target_secret,
+                    dialect_mssql,
+                ),
             };
             let _ = tx.send(resp);
             wake_ui(&waker_bg);
@@ -298,13 +337,45 @@ impl DbWorkerHandle {
         gen_token
     }
 
-    pub fn send_execute(&self, tab_idx: usize, sql: String, timeout_secs: Option<u64>) -> u64 {
+    pub fn send_execute(
+        &self,
+        tab_idx: usize,
+        sql: String,
+        timeout_secs: Option<u64>,
+        override_target: Option<(ConnectionProfile, RuntimeSecret)>,
+    ) -> u64 {
         let gen_token = self.gate.current();
         let _ = self.worker.send(WorkerRequest::ExecuteSql {
             gen_token,
             tab_idx,
             sql,
             timeout_secs,
+            override_target,
+        });
+        gen_token
+    }
+
+    pub fn send_kill_session(&self, session_id: String) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::KillSession {
+            gen_token,
+            session_id,
+        });
+        gen_token
+    }
+
+    pub fn send_compare_profiles(
+        &self,
+        target_profile: ConnectionProfile,
+        target_secret: RuntimeSecret,
+        dialect_mssql: bool,
+    ) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::CompareProfiles {
+            gen_token,
+            target_profile,
+            target_secret,
+            dialect_mssql,
         });
         gen_token
     }
@@ -351,84 +422,16 @@ impl DbWorkerHandle {
     }
 }
 
-fn open_session(
-    profile: &ConnectionProfile,
-    secret: &RuntimeSecret,
-) -> Result<Box<dyn DbSession>, DbError> {
-    match profile.kind {
-        DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
-        DbKind::Mysql => MysqlDriver.connect_with_secret(profile, secret),
-        DbKind::Postgres => PostgresDriver.connect_with_secret(profile, secret),
-        DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
-    }
-}
-
-pub(crate) fn test_connection_probe(
-    profile: &ConnectionProfile,
-    secret: &RuntimeSecret,
-) -> (bool, String) {
-    let started = Instant::now();
-    match open_session(profile, secret) {
-        Ok(sess) => {
-            let db_count = sess.list_databases().map(|d| d.len()).unwrap_or(0);
-            let elapsed = started.elapsed().as_millis();
-            (
-                true,
-                format!("Connection OK ({db_count} db) in {elapsed} ms"),
-            )
-        }
-        Err(err) => (false, err.to_string()),
-    }
-}
-
 fn handle_test_connection(
     gen_token: u64,
     profile: &ConnectionProfile,
     secret: &RuntimeSecret,
 ) -> WorkerResponse {
-    let (ok, message) = test_connection_probe(profile, secret);
+    let (ok, message) = super::diff_worker::test_connection_probe(profile, secret);
     WorkerResponse::TestConnectionResult {
         gen_token,
         ok,
         message,
-    }
-}
-
-fn handle_connect(
-    gen_token: u64,
-    profile: &ConnectionProfile,
-    secret: &RuntimeSecret,
-    session_slot: &mut Option<Box<dyn DbSession>>,
-) -> WorkerResponse {
-    let sess = match open_session(profile, secret) {
-        Ok(s) => s,
-        Err(err) => {
-            return WorkerResponse::ConnectFailed {
-                gen_token,
-                error: err.to_string(),
-            };
-        }
-    };
-
-    let nodes = collect_catalog_nodes(sess.as_ref());
-    let databases = sess
-        .list_databases()
-        .unwrap_or_else(|_| vec![profile.database.clone()]);
-
-    let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
-    let env = profile.env;
-    *session_slot = Some(sess);
-
-    WorkerResponse::Connected {
-        gen_token,
-        profile_id: profile.id.clone(),
-        label,
-        env,
-        kind: profile.kind,
-        database: profile.database.clone(),
-        read_only: profile.read_only,
-        databases,
-        nodes,
     }
 }
 

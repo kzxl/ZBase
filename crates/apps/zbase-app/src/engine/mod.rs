@@ -1,18 +1,20 @@
+pub mod diff_worker;
 pub mod plan_worker;
 pub mod worker;
 
 use std::path::Path;
 use std::sync::Arc;
+use diff_worker::{
+    create_demo_sqlite_session, sample_dependencies, sample_mssql_sps, test_connection_probe,
+};
 use plan_worker::collect_catalog_nodes;
-use worker::{test_connection_probe, DbWorkerHandle, WorkerResponse};
+use worker::{DbWorkerHandle, WorkerResponse};
 use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit, SnippetStore, SqlSnippet};
 use zbase_core::{
-    CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, DbaMonitorSnapshot,
-    ObjectDependency, ParameterDef, ParameterDirection, ProgrammableKind, ProgrammableObject,
-    QueryOutput, RuntimeSecret, TableSchemaInfo,
+    CatalogNode, ConnectionProfile, DbError, DbSession, DbaMonitorSnapshot, ObjectDependency,
+    ProgrammableObject, QueryOutput, RuntimeSecret, SchemaDiffReport, TableSchemaInfo,
 };
 use zbase_plan::ExecutionPlanReport;
-use zbase_sqlite::SqliteDriver;
 use zero_concurrency::GenerationGate;
 use zero_ui::UiWaker;
 
@@ -181,12 +183,60 @@ impl WorkbenchEngine {
     }
 
     pub fn dispatch_execute(&self, tab_idx: usize, sql: String, timeout_secs: Option<u64>) -> bool {
+        self.dispatch_execute_with_target(tab_idx, sql, timeout_secs, None)
+    }
+
+    pub fn dispatch_execute_with_target(
+        &self,
+        tab_idx: usize,
+        sql: String,
+        timeout_secs: Option<u64>,
+        override_target: Option<(ConnectionProfile, RuntimeSecret)>,
+    ) -> bool {
         if let Some(ref worker) = self.worker {
-            worker.send_execute(tab_idx, sql, timeout_secs);
+            worker.send_execute(tab_idx, sql, timeout_secs, override_target);
             true
         } else {
             false
         }
+    }
+
+    pub fn dispatch_kill_session(&self, session_id: String) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_kill_session(session_id);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn dispatch_compare_profiles(
+        &self,
+        target_profile: ConnectionProfile,
+        target_secret: RuntimeSecret,
+        dialect_mssql: bool,
+    ) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_compare_profiles(target_profile, target_secret, dialect_mssql);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn kill_session_sync(&self, session_id: &str) -> Result<String, DbError> {
+        let Some(ref session) = self.demo_session else {
+            return Err(DbError::Connection("no active database session".into()));
+        };
+        session.kill_session(session_id)
+    }
+
+    pub fn compare_demo_schemas_sync(&self, dialect_mssql: bool) -> Result<SchemaDiffReport, DbError> {
+        let Some(ref session) = self.demo_session else {
+            return Err(DbError::Connection("no active database session".into()));
+        };
+        let (tables, progs) = diff_worker::collect_full_schema(session.as_ref());
+        Ok(zbase_core::diff_schemas(&tables, &tables, &progs, &progs, dialect_mssql))
     }
 
     pub fn cancel_active_query(&self) -> bool {
@@ -264,7 +314,9 @@ impl WorkbenchEngine {
                 | WorkerResponse::TestConnectionResult { gen_token, .. }
                 | WorkerResponse::CatalogRefreshed { gen_token, .. }
                 | WorkerResponse::PlanDone { gen_token, .. }
-                | WorkerResponse::DbaMonitorLoaded { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::DbaMonitorLoaded { gen_token, .. }
+                | WorkerResponse::SessionKilled { gen_token, .. }
+                | WorkerResponse::SchemaDiffReady { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }
@@ -339,77 +391,4 @@ impl WorkbenchEngine {
             .position(|sp| sp.key().eq_ignore_ascii_case(key))
             .unwrap_or(0)
     }
-}
-
-pub(crate) fn create_demo_sqlite_session() -> Result<Box<dyn DbSession>, DbError> {
-    let profile = ConnectionProfile::sqlite_memory("ERP_DEV (Sample)");
-    let session = SqliteDriver.connect(&profile)?;
-    session.execute(
-        "CREATE TABLE Invoices (Id INTEGER PRIMARY KEY, Code TEXT, Branch TEXT, Amount REAL, Status TEXT);
-         INSERT INTO Invoices VALUES
-           (1, 'INV-2026-001', 'HCM-01', 1450.00, 'POSTED'),
-           (2, 'INV-2026-002', 'HN-02', 820.50, 'PENDING'),
-           (3, 'INV-2026-003', 'HCM-01', 3190.25, 'POSTED'),
-           (4, 'INV-2026-004', 'DN-01', 540.00, 'DRAFT');
-         CREATE TABLE StockLedger (Id INTEGER PRIMARY KEY, InvoiceId INTEGER, Sku TEXT, Qty INTEGER);
-         INSERT INTO StockLedger VALUES
-           (10, 1, 'SKU-SERVO-A1', -4),
-           (11, 3, 'SKU-PLC-M4', -2);
-         CREATE VIEW vw_PostedInvoices AS SELECT Id, Code, Branch, Amount FROM Invoices WHERE Status = 'POSTED';",
-    )?;
-    Ok(session)
-}
-
-fn sample_mssql_sps() -> Vec<ProgrammableObject> {
-    vec![
-        ProgrammableObject {
-            schema: "dbo".into(),
-            name: "usp_PostInvoice".into(),
-            kind: ProgrammableKind::Procedure,
-            definition: "CREATE PROCEDURE dbo.usp_PostInvoice\n    @InvoiceId INT,\n    @OutStatus NVARCHAR(64) OUTPUT\nAS\nBEGIN\n    INSERT INTO dbo.StockLedger (InvoiceId, Qty)\n    SELECT Id, Qty FROM dbo.InvoiceLines WHERE InvoiceId = @InvoiceId;\n    SET @OutStatus = N'POSTED';\nEND;\n".into(),
-            parameters: vec![
-                ParameterDef {
-                    name: "@InvoiceId".into(),
-                    sql_type: "INT".into(),
-                    direction: ParameterDirection::In,
-                    has_default: false,
-                    default_expr: Some("1001".into()),
-                },
-                ParameterDef {
-                    name: "@OutStatus".into(),
-                    sql_type: "NVARCHAR(64)".into(),
-                    direction: ParameterDirection::Out,
-                    has_default: false,
-                    default_expr: None,
-                },
-            ],
-        },
-        ProgrammableObject {
-            schema: "dbo".into(),
-            name: "vw_PostedInvoices".into(),
-            kind: ProgrammableKind::View,
-            definition: "CREATE VIEW dbo.vw_PostedInvoices AS\nSELECT Id, Code, Branch, Amount FROM dbo.Invoices WHERE Status = 'POSTED';\n".into(),
-            parameters: Vec::new(),
-        },
-    ]
-}
-
-fn sample_dependencies() -> Vec<ObjectDependency> {
-    vec![
-        ObjectDependency {
-            caller_key: "dbo.usp_PostInvoice".into(),
-            callee_key: "dbo.StockLedger".into(),
-            relation: "WRITE".into(),
-        },
-        ObjectDependency {
-            caller_key: "dbo.usp_PostInvoice".into(),
-            callee_key: "dbo.InvoiceLines".into(),
-            relation: "READ".into(),
-        },
-        ObjectDependency {
-            caller_key: "dbo.vw_PostedInvoices".into(),
-            callee_key: "dbo.Invoices".into(),
-            relation: "READ".into(),
-        },
-    ]
 }

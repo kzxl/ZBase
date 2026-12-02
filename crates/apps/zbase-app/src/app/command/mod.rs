@@ -1,6 +1,8 @@
 mod codec;
 mod codec_ext;
+mod codec_ext2;
 mod tags;
+mod tags_ext;
 
 use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
@@ -173,9 +175,64 @@ pub enum AppCommand {
     NavigateDepTarget(usize),
     NavigateDepCaller(usize),
     RefreshDbaMonitor,
+    DismissContextMenu,
+    InspectSelectedCell,
+    CopyInspectorText(bool),
+    FilterGridBySelectedCell,
+    CopyRowAsSqlInsert,
+    CopyRowAsMarkdown,
+    CopyAllFilteredRows,
+    ClearResultSort,
+    CopyActiveColumnName,
+    ToggleCommandPalette,
+    FocusPaletteInput,
+    PalettePrev,
+    PaletteNext,
+    PaletteConfirm,
+    SelectPaletteCommand(usize),
+    ToggleLineComment,
+    OpenFindReplace(bool),
+    CloseFindReplace,
+    FocusFindInput,
+    FocusReplaceInput,
+    FindNextInTab,
+    ReplaceOneInTab,
+    ReplaceAllInTab,
+    OpenRenameTabModal(usize),
+    ConfirmRenameTab,
+    DuplicateTab(usize),
+    CloseOtherTabs(usize),
+    OpenSqlFileModal(bool),
+    SubmitSqlFileModal,
+    SelectScriptFile(usize),
+    ExportActiveXlsx,
+    OpenImportDataModal,
+    FocusImportPath,
+    FocusImportTable,
+    SubmitImportData,
+    OpenSchemaDiffModal,
+    SelectDiffTargetProfile(usize),
+    RunSchemaDiff,
+    OpenDiffMigrationTab,
+    FocusSettingsGitDir,
+    ApplySettingsGitDir,
+    KillRemoteSession(usize),
+    BindTabToCurrentDb(usize),
+    ClearTabDbBinding(usize),
+    OpenGridEditModal,
+    FocusGridEditValue,
+    ToggleGridEditNull,
+    SubmitGridEditModal,
+    StageDeleteSelectedRow,
+    PreviewStagedDml,
+    ClearStagedGridEdits,
 }
 
 impl AppCommand {
+    pub const fn is_v2_command(self) -> bool {
+        codec_ext2::to_id_ext2(self).is_some()
+    }
+
     pub const fn is_advanced_command(self) -> bool {
         matches!(
             self,

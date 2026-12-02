@@ -1,8 +1,12 @@
+use super::codec_ext2::{from_id_ext2, to_id_ext2};
 use super::tags::*;
 use super::{AppCommand, DrawerKind};
 use zero_ui::ActionId;
 
 pub(super) const fn to_id_ext(cmd: AppCommand) -> Option<ActionId> {
+    if let Some(id) = to_id_ext2(cmd) {
+        return Some(id);
+    }
     match cmd {
         AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor) => Some(TAG_DRAWER_MONITOR),
         AppCommand::FormatActiveSql => Some(TAG_FORMAT_SQL),
@@ -78,6 +82,6 @@ pub(super) const fn from_id_ext(id: ActionId) -> Option<AppCommand> {
                 (x - BASE_NAV_DEP_CALLER) as usize,
             ))
         }
-        _ => None,
+        other => from_id_ext2(other),
     }
 }
