@@ -5,6 +5,7 @@ use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
 use crate::platform::config::Language;
 use zbase_core::{DbKind, EnvTier};
+use zbase_plan::PlanMetricAxis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrawerKind {
@@ -141,4 +142,9 @@ pub enum AppCommand {
     ClearGridFilter,
     ToggleAutoReconnect,
     SaveWorkspaceNow,
+    RunEstimatedPlan,
+    RunActualPlan,
+    ShowPlanTab,
+    SetPlanMetricAxis(PlanMetricAxis),
+    CopyMissingIndexDdl(usize),
 }

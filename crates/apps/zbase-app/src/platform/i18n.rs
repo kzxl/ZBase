@@ -54,6 +54,8 @@ pub struct Strings {
     pub filter_results: &'static str,
     pub startup_reconnect_label: &'static str,
     pub startup_reconnect_desc: &'static str,
+    pub est_plan: &'static str,
+    pub act_plan: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -109,6 +111,8 @@ static EN: Strings = Strings {
     filter_results: "Filter rows...",
     startup_reconnect_label: "Auto-reconnect",
     startup_reconnect_desc: "Restore last non-PROD connection on launch",
+    est_plan: "Est. Plan",
+    act_plan: "Act. Plan",
 };
 
 static VI: Strings = Strings {
@@ -164,6 +168,8 @@ static VI: Strings = Strings {
     filter_results: "Lọc dữ liệu...",
     startup_reconnect_label: "Tự kết nối lại",
     startup_reconnect_desc: "Tự mở lại kết nối gần nhất (trừ PROD) khi khởi động",
+    est_plan: "Plan (Ước)",
+    act_plan: "Plan (Thực)",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {

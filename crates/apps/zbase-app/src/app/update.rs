@@ -99,6 +99,13 @@ impl ZBaseApp {
             | AppCommand::SaveWorkspaceNow) => {
                 self.dispatch_workspace_command(cmd, ctx);
             }
+            cmd @ (AppCommand::RunEstimatedPlan
+            | AppCommand::RunActualPlan
+            | AppCommand::ShowPlanTab
+            | AppCommand::SetPlanMetricAxis(_)
+            | AppCommand::CopyMissingIndexDdl(_)) => {
+                self.dispatch_plan_command(cmd);
+            }
             AppCommand::RunQuery => {
                 self.trigger_run_query();
                 self.save_workspace_draft();

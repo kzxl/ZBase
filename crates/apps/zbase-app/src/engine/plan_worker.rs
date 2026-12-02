@@ -1,0 +1,110 @@
+use super::worker::WorkerResponse;
+use zbase_core::{CatalogNode, DbError, DbSession, QueryOutput};
+use zbase_plan::{parse_mssql_showplan, parse_sqlite_eqp_raw, ExecutionPlanReport, PlanMode};
+
+/// Runs `session.explain_plan` and parses XML Showplan / SQLite EQP off the UI thread.
+pub fn analyze_session_plan(
+    sess: &dyn DbSession,
+    sql: &str,
+    actual: bool,
+) -> Result<(QueryOutput, ExecutionPlanReport), DbError> {
+    let (output, raw_plan) = sess.explain_plan(sql, actual)?;
+    let mode = if actual {
+        PlanMode::Actual
+    } else {
+        PlanMode::Estimated
+    };
+    let report = if raw_plan.trim_start().starts_with('<') {
+        parse_mssql_showplan(&raw_plan, mode)?
+    } else {
+        let elapsed = (actual && output.elapsed_ms > 0).then_some(output.elapsed_ms);
+        parse_sqlite_eqp_raw(sql, &raw_plan, elapsed, mode)?
+    };
+    Ok((output, report))
+}
+
+pub(crate) fn handle_explain_plan(
+    gen_token: u64,
+    tab_idx: usize,
+    sql: &str,
+    actual: bool,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let result = match session {
+        Some(sess) => analyze_session_plan(sess, sql, actual).map_err(|e| e.to_string()),
+        None => Err("no active database session".into()),
+    };
+    WorkerResponse::PlanDone {
+        gen_token,
+        tab_idx,
+        actual,
+        result: Box::new(result),
+    }
+}
+
+pub(crate) fn handle_execute(
+    gen_token: u64,
+    tab_idx: usize,
+    sql: &str,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let Some(sess) = session else {
+        return WorkerResponse::QueryFailed {
+            gen_token,
+            tab_idx,
+            error: "no active database session".into(),
+        };
+    };
+
+    match sess.execute(sql) {
+        Ok(output) => WorkerResponse::QueryDone {
+            gen_token,
+            tab_idx,
+            output,
+        },
+        Err(err) => WorkerResponse::QueryFailed {
+            gen_token,
+            tab_idx,
+            error: err.to_string(),
+        },
+    }
+}
+
+pub(crate) fn handle_inspect_table(
+    gen_token: u64,
+    schema: &str,
+    table: &str,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let Some(sess) = session else {
+        return WorkerResponse::TableSchemaFailed {
+            gen_token,
+            error: "no active database session".into(),
+        };
+    };
+    match sess.inspect_table(schema, table) {
+        Ok(info) => WorkerResponse::TableSchemaLoaded {
+            gen_token,
+            schema: info,
+        },
+        Err(err) => WorkerResponse::TableSchemaFailed {
+            gen_token,
+            error: err.to_string(),
+        },
+    }
+}
+
+pub(crate) fn collect_catalog_nodes(sess: &dyn DbSession) -> Vec<CatalogNode> {
+    let Ok(roots) = sess.list_nodes(None) else {
+        return Vec::new();
+    };
+    let mut nodes = Vec::with_capacity(roots.len() * 4);
+    for folder in roots {
+        let folder_id = folder.id.clone();
+        nodes.push(folder);
+        if let Ok(children) = sess.list_nodes(Some(&folder_id)) {
+            nodes.extend(children);
+        }
+    }
+    nodes
+}

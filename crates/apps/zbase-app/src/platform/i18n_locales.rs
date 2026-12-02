@@ -53,6 +53,8 @@ pub(super) static JA: Strings = Strings {
     filter_results: "行を絞り込み...",
     startup_reconnect_label: "自動再接続",
     startup_reconnect_desc: "起動時に前回の非PROD接続を復元",
+    est_plan: "推定プラン",
+    act_plan: "実プラン",
 };
 
 pub(super) static ZH: Strings = Strings {
@@ -108,6 +110,8 @@ pub(super) static ZH: Strings = Strings {
     filter_results: "筛选结果...",
     startup_reconnect_label: "自动重连",
     startup_reconnect_desc: "启动时恢复上次非生产连接",
+    est_plan: "预估计划",
+    act_plan: "实际计划",
 };
 
 pub(super) static KO: Strings = Strings {
@@ -163,6 +167,8 @@ pub(super) static KO: Strings = Strings {
     filter_results: "행 필터...",
     startup_reconnect_label: "자동 재연결",
     startup_reconnect_desc: "시작 시 마지막 비운영 연결 복원",
+    est_plan: "예상 계획",
+    act_plan: "실제 계획",
 };
 
 pub(super) static FR: Strings = Strings {
@@ -218,6 +224,8 @@ pub(super) static FR: Strings = Strings {
     filter_results: "Filtrer lignes...",
     startup_reconnect_label: "Reconnexion auto",
     startup_reconnect_desc: "Restaurer la dernière connexion hors PROD",
+    est_plan: "Plan Est.",
+    act_plan: "Plan Réel",
 };
 
 pub(super) static DE: Strings = Strings {
@@ -273,6 +281,8 @@ pub(super) static DE: Strings = Strings {
     filter_results: "Zeilen filtern...",
     startup_reconnect_label: "Auto-Verbinden",
     startup_reconnect_desc: "Letzte Nicht-PROD-Verbindung beim Start laden",
+    est_plan: "Schätzplan",
+    act_plan: "Ist-Plan",
 };
 
 pub(super) static ES: Strings = Strings {
@@ -328,4 +338,6 @@ pub(super) static ES: Strings = Strings {
     filter_results: "Filtrar filas...",
     startup_reconnect_label: "Reconexión auto",
     startup_reconnect_desc: "Restaurar última conexión no PROD al iniciar",
+    est_plan: "Plan Est.",
+    act_plan: "Plan Real",
 };

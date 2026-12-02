@@ -35,6 +35,12 @@ pub fn map_key_to_command(
     if modifiers.ctrl && key == KeyCode::KeyS {
         return Some(AppCommand::SaveWorkspaceNow);
     }
+    if modifiers.ctrl && key == KeyCode::KeyL {
+        return Some(AppCommand::RunEstimatedPlan);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyM {
+        return Some(AppCommand::RunActualPlan);
+    }
     if key == KeyCode::F5 {
         return Some(AppCommand::RunQuery);
     }

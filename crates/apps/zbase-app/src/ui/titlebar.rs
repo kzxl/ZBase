@@ -79,6 +79,16 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_button_secondary(
+            s.est_plan,
+            AppCommand::RunEstimatedPlan.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            s.act_plan,
+            AppCommand::RunActualPlan.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
             s.quick_search,
             AppCommand::ToggleQuickSearch.to_id(),
             t,

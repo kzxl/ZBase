@@ -1,14 +1,17 @@
+pub mod plan_worker;
 pub mod worker;
 
 use std::path::Path;
 use std::sync::Arc;
-use worker::{collect_catalog_nodes, test_connection_probe, DbWorkerHandle, WorkerResponse};
+use plan_worker::collect_catalog_nodes;
+use worker::{test_connection_probe, DbWorkerHandle, WorkerResponse};
 use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
     TableSchemaInfo,
 };
+use zbase_plan::ExecutionPlanReport;
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::GenerationGate;
 use zero_ui::UiWaker;
@@ -168,6 +171,15 @@ impl WorkbenchEngine {
         }
     }
 
+    pub fn dispatch_explain_plan(&self, tab_idx: usize, sql: String, actual: bool) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_explain_plan(tab_idx, sql, actual);
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn refresh_catalog_sync(&self) -> Vec<CatalogNode> {
         self.demo_session
             .as_deref()
@@ -192,7 +204,8 @@ impl WorkbenchEngine {
                 | WorkerResponse::TableSchemaLoaded { gen_token, .. }
                 | WorkerResponse::TableSchemaFailed { gen_token, .. }
                 | WorkerResponse::TestConnectionResult { gen_token, .. }
-                | WorkerResponse::CatalogRefreshed { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::CatalogRefreshed { gen_token, .. }
+                | WorkerResponse::PlanDone { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }
@@ -217,6 +230,17 @@ impl WorkbenchEngine {
             return Err(DbError::Connection("no active database session".into()));
         };
         session.execute(sql)
+    }
+
+    pub fn explain_plan_sync(
+        &self,
+        sql: &str,
+        actual: bool,
+    ) -> Result<(QueryOutput, ExecutionPlanReport), DbError> {
+        let Some(ref session) = self.demo_session else {
+            return Err(DbError::Connection("no active database session".into()));
+        };
+        plan_worker::analyze_session_plan(session.as_ref(), sql, actual)
     }
 
     pub fn inspect_table_sync(&self, schema: &str, table: &str) -> Result<TableSchemaInfo, DbError> {

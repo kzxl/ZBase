@@ -4,6 +4,7 @@ use crate::app::connect_state::ConnectEnvFilter;
 use crate::app::state::ExplorerKindFilter;
 use crate::platform::config::Language;
 use zbase_core::{DbKind, EnvTier};
+use zbase_plan::PlanMetricAxis;
 use zero_ui::ActionId;
 
 impl AppCommand {
@@ -149,6 +150,14 @@ impl AppCommand {
             Self::ClearGridFilter => TAG_CLEAR_GRID_FILTER,
             Self::ToggleAutoReconnect => TAG_TOGGLE_AUTO_RECONNECT,
             Self::SaveWorkspaceNow => TAG_SAVE_WORKSPACE,
+            Self::RunEstimatedPlan => TAG_RUN_EST_PLAN,
+            Self::RunActualPlan => TAG_RUN_ACT_PLAN,
+            Self::ShowPlanTab => TAG_SHOW_PLAN_TAB,
+            Self::SetPlanMetricAxis(PlanMetricAxis::CostPct) => TAG_PLAN_AXIS_COST,
+            Self::SetPlanMetricAxis(PlanMetricAxis::ExclusiveTimeMs) => TAG_PLAN_AXIS_TIME,
+            Self::SetPlanMetricAxis(PlanMetricAxis::LogicalReads) => TAG_PLAN_AXIS_READS,
+            Self::SetPlanMetricAxis(PlanMetricAxis::RowMismatch) => TAG_PLAN_AXIS_MISMATCH,
+            Self::CopyMissingIndexDdl(i) => BASE_COPY_MISSING_INDEX + i as u64,
         }
     }
 
@@ -344,6 +353,16 @@ impl AppCommand {
             TAG_CLEAR_GRID_FILTER => Some(Self::ClearGridFilter),
             TAG_TOGGLE_AUTO_RECONNECT => Some(Self::ToggleAutoReconnect),
             TAG_SAVE_WORKSPACE => Some(Self::SaveWorkspaceNow),
+            TAG_RUN_EST_PLAN => Some(Self::RunEstimatedPlan),
+            TAG_RUN_ACT_PLAN => Some(Self::RunActualPlan),
+            TAG_SHOW_PLAN_TAB => Some(Self::ShowPlanTab),
+            TAG_PLAN_AXIS_COST => Some(Self::SetPlanMetricAxis(PlanMetricAxis::CostPct)),
+            TAG_PLAN_AXIS_TIME => Some(Self::SetPlanMetricAxis(PlanMetricAxis::ExclusiveTimeMs)),
+            TAG_PLAN_AXIS_READS => Some(Self::SetPlanMetricAxis(PlanMetricAxis::LogicalReads)),
+            TAG_PLAN_AXIS_MISMATCH => Some(Self::SetPlanMetricAxis(PlanMetricAxis::RowMismatch)),
+            x if x >= BASE_COPY_MISSING_INDEX && x < BASE_COPY_MISSING_INDEX + RANGE_LEN => {
+                Some(Self::CopyMissingIndexDdl((x - BASE_COPY_MISSING_INDEX) as usize))
+            }
             _ => None,
         }
     }

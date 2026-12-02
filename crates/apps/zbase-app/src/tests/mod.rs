@@ -1,6 +1,7 @@
 mod connect_tests;
 mod grid_tests;
 mod management_tests;
+mod plan_tests;
 mod ux_tests;
 mod vault_tests;
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
@@ -443,6 +444,5 @@ fn interactive_sp_params_open_source_and_real_git_diff_drawer() {
     assert_eq!(app.drawer.selected_drift, 1);
     app.dispatch(AppCommand::GitPullToWorkspace, &mut ctx);
     assert!(app.drawer.git_diff_title.contains("[IN_SYNC]"));
-
     let _ = fs::remove_dir_all(&temp_root);
 }

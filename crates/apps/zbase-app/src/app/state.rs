@@ -2,6 +2,7 @@ use super::command::DrawerKind;
 pub use super::connect_state::{ConnectFormState, QuickConnectState};
 use zbase_catalog::{HistoryEntry, SearchHit};
 use zbase_core::{CatalogNode, CatalogNodeKind, ColumnType, EnvTier, QueryOutput, ResultSet};
+use zbase_plan::{ExecutionPlanReport, PlanMetricAxis};
 use zero_ui::{SortDirection, StatusTone, TextAreaState, TextInputState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +65,7 @@ pub enum ActiveOverlay {
 pub enum ResultTabView {
     ResultSet(usize),
     Messages,
+    ExecutionPlan,
 }
 
 /// 4-State algebraic query execution lifecycle (`R_UX_MATRIX` / `A3`).
@@ -90,6 +92,8 @@ pub struct QueryTabState {
     pub selected_cell: Option<(usize, usize)>,
     pub col_widths: Vec<f32>,
     pub last_executed_sql: String,
+    pub execution_plan: Option<ExecutionPlanReport>,
+    pub plan_axis: PlanMetricAxis,
 }
 
 impl QueryTabState {
@@ -114,6 +118,8 @@ impl QueryTabState {
             selected_cell: None,
             col_widths: Vec::new(),
             last_executed_sql: String::new(),
+            execution_plan: None,
+            plan_axis: PlanMetricAxis::default(),
         }
     }
 
@@ -209,7 +215,7 @@ impl QueryTabState {
         let out = self.output()?;
         match self.result_view {
             ResultTabView::ResultSet(idx) => out.result_sets.get(idx).or_else(|| out.result_sets.first()),
-            ResultTabView::Messages => None,
+            ResultTabView::Messages | ResultTabView::ExecutionPlan => None,
         }
     }
 }

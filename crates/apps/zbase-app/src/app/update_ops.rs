@@ -220,6 +220,12 @@ impl ZBaseApp {
                         tone: StatusTone::Info,
                     });
                 }
+                WorkerResponse::PlanDone {
+                    tab_idx,
+                    actual,
+                    result,
+                    ..
+                } => self.on_plan_done(tab_idx, actual, *result),
             }
         }
     }

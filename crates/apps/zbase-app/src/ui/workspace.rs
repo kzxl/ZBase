@@ -176,13 +176,21 @@ fn view_ready_output(
         ));
     }
 
-    sub_bar = sub_bar
-        .child(z_toggle_button(
-            &format!("{} ({})", s.messages, output.messages.len()),
-            result_view == ResultTabView::Messages,
-            AppCommand::ShowMessagesTab.to_id(),
+    sub_bar = sub_bar.child(z_toggle_button(
+        &format!("{} ({})", s.messages, output.messages.len()),
+        result_view == ResultTabView::Messages,
+        AppCommand::ShowMessagesTab.to_id(),
+        t,
+    ));
+    if let Some(ref plan) = active.execution_plan {
+        sub_bar = sub_bar.child(z_toggle_button(
+            &format!("Plan ({})", plan.nodes.len()),
+            result_view == ResultTabView::ExecutionPlan,
+            AppCommand::ShowPlanTab.to_id(),
             t,
-        ))
+        ));
+    }
+    sub_bar = sub_bar
         .child(spacer())
         .child(z_button_secondary(
             "Copy Cell",
@@ -233,6 +241,18 @@ fn view_ready_output(
                 }
             }
             card
+        }
+        ResultTabView::ExecutionPlan => {
+            if let Some(ref plan) = active.execution_plan {
+                super::plan_view::view_execution_plan(plan, active.plan_axis, ctx)
+            } else {
+                z_empty_state(
+                    "No Execution Plan",
+                    "Press Ctrl+L (Estimated) or Ctrl+M (Actual) to analyze the query.",
+                    Some((s.est_plan, AppCommand::RunEstimatedPlan.to_id())),
+                    t,
+                )
+            }
         }
         ResultTabView::ResultSet(idx) => {
             if let Some(rs) = output.result_sets.get(idx).or_else(|| output.result_sets.first()) {

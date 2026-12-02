@@ -6,6 +6,7 @@ mod explorer_ops;
 pub(crate) mod grid_ops;
 mod history_ops;
 pub mod keybindings;
+mod plan_ops;
 mod quick_connect_ops;
 pub mod state;
 mod update;

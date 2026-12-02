@@ -1,3 +1,4 @@
+use super::plan_worker::{collect_catalog_nodes, handle_execute, handle_inspect_table};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use zbase_core::{
@@ -5,6 +6,7 @@ use zbase_core::{
     ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_mssql::MssqlDriver;
+use zbase_plan::ExecutionPlanReport;
 use zbase_sqlite::SqliteDriver;
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_ui::UiWaker;
@@ -36,6 +38,12 @@ pub enum WorkerRequest {
     },
     RefreshCatalog {
         gen_token: u64,
+    },
+    ExplainPlan {
+        gen_token: u64,
+        tab_idx: usize,
+        sql: String,
+        actual: bool,
     },
 }
 
@@ -87,6 +95,12 @@ pub enum WorkerResponse {
         gen_token: u64,
         databases: Vec<String>,
         nodes: Vec<CatalogNode>,
+    },
+    PlanDone {
+        gen_token: u64,
+        tab_idx: usize,
+        actual: bool,
+        result: Box<Result<(QueryOutput, ExecutionPlanReport), String>>,
     },
 }
 
@@ -173,6 +187,18 @@ impl DbWorkerHandle {
                         nodes,
                     }
                 }
+                WorkerRequest::ExplainPlan {
+                    gen_token,
+                    tab_idx,
+                    sql,
+                    actual,
+                } => super::plan_worker::handle_explain_plan(
+                    gen_token,
+                    tab_idx,
+                    &sql,
+                    actual,
+                    session.as_deref(),
+                ),
             };
             let _ = tx.send(resp);
             wake_ui(&waker_bg);
@@ -256,6 +282,17 @@ impl DbWorkerHandle {
     pub fn send_refresh_catalog(&self) -> u64 {
         let gen_token = self.gate.current();
         let _ = self.worker.send(WorkerRequest::RefreshCatalog { gen_token });
+        gen_token
+    }
+
+    pub fn send_explain_plan(&self, tab_idx: usize, sql: String, actual: bool) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::ExplainPlan {
+            gen_token,
+            tab_idx,
+            sql,
+            actual,
+        });
         gen_token
     }
 
@@ -356,71 +393,4 @@ fn wake_ui(waker: &Arc<Mutex<Option<UiWaker>>>) {
     if let Some(ref w) = *guard {
         w.wake();
     }
-}
-
-fn handle_execute(
-    gen_token: u64,
-    tab_idx: usize,
-    sql: &str,
-    session: Option<&dyn DbSession>,
-) -> WorkerResponse {
-    let Some(sess) = session else {
-        return WorkerResponse::QueryFailed {
-            gen_token,
-            tab_idx,
-            error: "no active database session".into(),
-        };
-    };
-
-    match sess.execute(sql) {
-        Ok(output) => WorkerResponse::QueryDone {
-            gen_token,
-            tab_idx,
-            output,
-        },
-        Err(err) => WorkerResponse::QueryFailed {
-            gen_token,
-            tab_idx,
-            error: err.to_string(),
-        },
-    }
-}
-
-fn handle_inspect_table(
-    gen_token: u64,
-    schema: &str,
-    table: &str,
-    session: Option<&dyn DbSession>,
-) -> WorkerResponse {
-    let Some(sess) = session else {
-        return WorkerResponse::TableSchemaFailed {
-            gen_token,
-            error: "no active database session".into(),
-        };
-    };
-    match sess.inspect_table(schema, table) {
-        Ok(info) => WorkerResponse::TableSchemaLoaded {
-            gen_token,
-            schema: info,
-        },
-        Err(err) => WorkerResponse::TableSchemaFailed {
-            gen_token,
-            error: err.to_string(),
-        },
-    }
-}
-
-pub(crate) fn collect_catalog_nodes(sess: &dyn DbSession) -> Vec<CatalogNode> {
-    let Ok(roots) = sess.list_nodes(None) else {
-        return Vec::new();
-    };
-    let mut nodes = Vec::with_capacity(roots.len() * 4);
-    for folder in roots {
-        let folder_id = folder.id.clone();
-        nodes.push(folder);
-        if let Ok(children) = sess.list_nodes(Some(&folder_id)) {
-            nodes.extend(children);
-        }
-    }
-    nodes
 }
