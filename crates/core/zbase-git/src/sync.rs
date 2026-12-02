@@ -44,7 +44,7 @@ pub fn object_rel_path(db_alias: &str, obj: &ProgrammableObject) -> Result<PathB
         .join(format!("{name}.sql")))
 }
 
-fn sanitize_component(raw: &str) -> Result<String, DbError> {
+pub(crate) fn sanitize_component(raw: &str) -> Result<String, DbError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed == "."

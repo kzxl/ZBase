@@ -9,11 +9,15 @@
     )
 )]
 
+pub mod autocomplete;
 pub mod canonical;
 pub mod formatter;
 mod lexer;
 pub mod splitter;
 
+pub use autocomplete::{
+    active_token_start, suggest_completions, CompletionCatalog, CompletionItem, CompletionKind,
+};
 pub use canonical::canonicalize_sql;
 pub use formatter::{format_sql, FormatOptions};
 pub use splitter::{split_batches, SqlDialectKind};
