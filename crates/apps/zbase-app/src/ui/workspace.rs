@@ -366,6 +366,9 @@ fn view_ready_output(
                 )
             }
         }
+        ResultTabView::Profiler | ResultTabView::ResultDiff => {
+            z_empty_state("Loading", "", None, t)
+        }
     };
 
     col().w_full().flex_1().gap(6.0).child(sub_bar).child(body)

@@ -1,8 +1,12 @@
+use super::codec_v3::{from_id_v3, to_id_v3};
 use super::tags_ext::*;
 use super::AppCommand;
 use zero_ui::ActionId;
 
 pub(super) const fn to_id_ext2(cmd: AppCommand) -> Option<ActionId> {
+    if let Some(id) = to_id_v3(cmd) {
+        return Some(id);
+    }
     match cmd {
         AppCommand::DismissContextMenu => Some(TAG_DISMISS_CONTEXT_MENU),
         AppCommand::InspectSelectedCell => Some(TAG_INSPECT_SELECTED_CELL),
@@ -140,6 +144,6 @@ pub(super) const fn from_id_ext2(id: ActionId) -> Option<AppCommand> {
         x if x >= BASE_CLEAR_TAB_DB && x < BASE_CLEAR_TAB_DB + V2_RANGE_LEN => {
             Some(AppCommand::ClearTabDbBinding((x - BASE_CLEAR_TAB_DB) as usize))
         }
-        _ => None,
+        other => from_id_v3(other),
     }
 }

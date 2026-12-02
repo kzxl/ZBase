@@ -238,6 +238,7 @@ impl ZBaseApp {
                 WorkerResponse::SchemaDiffReady { result, .. } => {
                     self.on_schema_diff_ready(*result);
                 }
+                WorkerResponse::V3Done { .. } => {}
             }
         }
     }

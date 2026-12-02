@@ -83,6 +83,7 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::ImportDataModal | ActiveOverlay::GridEditModal => {
             root = root.child(import_modal::view_import_or_grid_edit_modal(app, ctx));
         }
+        _ => {}
     }
 
     if app.v2.context_menu.is_some() {

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use diff_worker::{
     create_demo_sqlite_session, sample_dependencies, sample_mssql_sps, test_connection_probe,
+    V3WorkerOp,
 };
 use plan_worker::collect_catalog_nodes;
 use worker::{DbWorkerHandle, WorkerResponse};
@@ -15,6 +16,7 @@ use zbase_core::{
     ProgrammableObject, QueryOutput, RuntimeSecret, SchemaDiffReport, TableSchemaInfo,
 };
 use zbase_plan::ExecutionPlanReport;
+use zbase_dialect::BenchmarkStats;
 use zero_concurrency::GenerationGate;
 use zero_ui::UiWaker;
 
@@ -235,6 +237,29 @@ impl WorkbenchEngine {
         Ok(zbase_core::diff_schemas(&tables, &tables, &progs, &progs, dialect_mssql))
     }
 
+    pub fn dispatch_benchmark(&self, tab_idx: usize, sql: String, runs: usize) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(|w| { w.send_v3_op(V3WorkerOp::BenchmarkQuery { tab_idx, sql, runs }); true })
+    }
+
+    pub fn dispatch_load_er_schema(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(|w| { w.send_v3_op(V3WorkerOp::LoadErSchema); true })
+    }
+
+    pub fn benchmark_demo_sync(&self, sql: &str, runs: usize) -> Result<BenchmarkStats, DbError> {
+        diff_worker::run_benchmark_sync_session(self.demo_session.as_deref(), sql, runs)
+    }
+
+    pub fn load_demo_er_schema_sync(&self) -> Vec<TableSchemaInfo> {
+        self.demo_session
+            .as_deref()
+            .map(|s| diff_worker::collect_full_schema(s).0)
+            .unwrap_or_default()
+    }
+
     pub fn cancel_active_query(&self) -> bool {
         self.worker
             .as_ref()
@@ -312,7 +337,8 @@ impl WorkbenchEngine {
                 | WorkerResponse::PlanDone { gen_token, .. }
                 | WorkerResponse::DbaMonitorLoaded { gen_token, .. }
                 | WorkerResponse::SessionKilled { gen_token, .. }
-                | WorkerResponse::SchemaDiffReady { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::SchemaDiffReady { gen_token, .. }
+                | WorkerResponse::V3Done { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }

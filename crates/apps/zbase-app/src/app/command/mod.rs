@@ -1,13 +1,15 @@
 mod codec;
 mod codec_ext;
 mod codec_ext2;
+mod codec_v3;
 mod tags;
 mod tags_ext;
+mod tags_v3;
 
 use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
 use crate::platform::config::Language;
-use zbase_core::{DbKind, EnvTier};
+use zbase_core::{DbKind, EnvTier, ModelLang};
 use zbase_plan::PlanMetricAxis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,11 +229,34 @@ pub enum AppCommand {
     StageDeleteSelectedRow,
     PreviewStagedDml,
     ClearStagedGridEdits,
+    OpenColumnProfiler,
+    SelectProfileColumn(usize),
+    ShowProfilerTab,
+    PinResultBaseline,
+    CompareWithBaseline,
+    ClearResultBaseline,
+    ShowResultDiffTab,
+    OpenErDiagramModal,
+    CopyErMermaid,
+    JumpToFkRow,
+    ToggleReadOnlyLock,
+    EstimateSafetyImpact,
+    ConfirmSafeRun,
+    ToggleSqlVarsBar,
+    FocusSqlVar(usize),
+    RunBenchmark(usize),
+    OpenCodegenModal(bool),
+    SelectCodegenLang(ModelLang),
+    CopyGeneratedModel,
 }
 
 impl AppCommand {
     pub const fn is_v2_command(self) -> bool {
         codec_ext2::to_id_ext2(self).is_some()
+    }
+
+    pub const fn is_v3_command(self) -> bool {
+        codec_v3::to_id_v3(self).is_some()
     }
 
     pub const fn is_advanced_command(self) -> bool {

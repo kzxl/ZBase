@@ -73,6 +73,10 @@ pub enum ActiveOverlay {
     SchemaDiffModal,
     ImportDataModal,
     GridEditModal,
+    ErDiagramModal,
+    SafetyConfirmModal,
+    BenchmarkModal,
+    CodegenModal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +84,8 @@ pub enum ResultTabView {
     ResultSet(usize),
     Messages,
     ExecutionPlan,
+    Profiler,
+    ResultDiff,
 }
 
 /// 4-State algebraic query execution lifecycle (`R_UX_MATRIX` / `A3`).
@@ -237,7 +243,10 @@ impl QueryTabState {
         let out = self.output()?;
         match self.result_view {
             ResultTabView::ResultSet(idx) => out.result_sets.get(idx).or_else(|| out.result_sets.first()),
-            ResultTabView::Messages | ResultTabView::ExecutionPlan => None,
+            ResultTabView::Messages
+            | ResultTabView::ExecutionPlan
+            | ResultTabView::Profiler
+            | ResultTabView::ResultDiff => None,
         }
     }
 }

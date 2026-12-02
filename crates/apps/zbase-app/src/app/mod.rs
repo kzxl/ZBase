@@ -20,6 +20,7 @@ mod update;
 mod update_ops;
 mod v2_ops;
 pub mod v2_state;
+pub mod v3;
 pub mod vault_ops;
 mod workspace_ops;
 

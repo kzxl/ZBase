@@ -102,4 +102,5 @@ pub struct V2UiState {
     pub context_col: Option<usize>,
     pub context_row: Option<usize>,
     pub context_tab: Option<usize>,
+    pub v3: crate::app::v3::state::V3UiState,
 }

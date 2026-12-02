@@ -8,6 +8,7 @@ use zbase_core::{
     ObjectDependency, ParameterDef, ParameterDirection, ProgrammableKind, ProgrammableObject,
     QueryCancelHandle, RuntimeSecret, SchemaDiffReport, TableSchemaInfo,
 };
+use zbase_dialect::{compute_benchmark_stats, BenchmarkStats};
 use zbase_mssql::MssqlDriver;
 use zbase_mysql::MysqlDriver;
 use zbase_postgres::PostgresDriver;
@@ -214,6 +215,60 @@ pub(crate) fn collect_full_schema(
     (tables, progs)
 }
 
+pub enum V3WorkerOp {
+    BenchmarkQuery { tab_idx: usize, sql: String, runs: usize },
+    LoadErSchema,
+}
+
+pub enum V3WorkerOut {
+    BenchmarkDone {
+        tab_idx: usize,
+        result: Box<Result<BenchmarkStats, String>>,
+    },
+    ErSchemaLoaded {
+        result: Box<Result<Vec<TableSchemaInfo>, String>>,
+    },
+}
+
+pub(crate) fn handle_v3_op(op: V3WorkerOp, session: Option<&dyn DbSession>) -> V3WorkerOut {
+    match op {
+        V3WorkerOp::BenchmarkQuery { tab_idx, sql, runs } => {
+            let res = run_benchmark_sync_session(session, &sql, runs).map_err(|e| e.to_string());
+            V3WorkerOut::BenchmarkDone {
+                tab_idx,
+                result: Box::new(res),
+            }
+        }
+        V3WorkerOp::LoadErSchema => {
+            let res = match session {
+                Some(sess) => Ok(collect_full_schema(sess).0),
+                None => Err("no active database session".into()),
+            };
+            V3WorkerOut::ErSchemaLoaded {
+                result: Box::new(res),
+            }
+        }
+    }
+}
+
+pub(crate) fn run_benchmark_sync_session(
+    session: Option<&dyn DbSession>,
+    sql: &str,
+    runs: usize,
+) -> Result<BenchmarkStats, DbError> {
+    let Some(sess) = session else {
+        return Err(DbError::Connection("no active database session".into()));
+    };
+    let n = runs.clamp(1, 25);
+    let mut samples = Vec::with_capacity(n);
+    for _ in 0..n {
+        let t0 = Instant::now();
+        sess.execute(sql)?;
+        samples.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    Ok(compute_benchmark_stats(&samples))
+}
+
 pub(crate) fn create_demo_sqlite_session() -> Result<Box<dyn DbSession>, DbError> {
     let profile = ConnectionProfile::sqlite_memory("ERP_DEV (Sample)");
     let session = SqliteDriver.connect(&profile)?;
@@ -285,4 +340,24 @@ pub(crate) fn sample_dependencies() -> Vec<ObjectDependency> {
             relation: "READ".into(),
         },
     ]
+}
+
+pub(crate) fn handle_test_connection(
+    gen_token: u64,
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+) -> WorkerResponse {
+    let (ok, message) = test_connection_probe(profile, secret);
+    WorkerResponse::TestConnectionResult {
+        gen_token,
+        ok,
+        message,
+    }
+}
+
+pub(crate) fn wake_ui(waker: &Arc<Mutex<Option<zero_ui::UiWaker>>>) {
+    let guard = waker.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ref w) = *guard {
+        w.wake();
+    }
 }

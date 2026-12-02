@@ -5,6 +5,10 @@ use zero_ui::{AppEvent, KeyCode, UiContext};
 
 impl ZBaseApp {
     pub(crate) fn dispatch_v2_command(&mut self, cmd: AppCommand, ctx: &mut UiContext) {
+        if cmd.is_v3_command() {
+            self.dispatch_v3_command(cmd, ctx);
+            return;
+        }
         match cmd {
             AppCommand::DismissContextMenu => self.v2.context_menu = None,
             AppCommand::InspectSelectedCell => self.open_selected_cell_inspector(),
@@ -88,6 +92,9 @@ impl ZBaseApp {
     }
 
     pub(crate) fn handle_v2_input_event(&mut self, event: &AppEvent, ctx: &mut UiContext) -> bool {
+        if self.handle_v3_input_event(event, ctx) {
+            return true;
+        }
         match self.overlay {
             ActiveOverlay::CommandPalette => {
                 match event {

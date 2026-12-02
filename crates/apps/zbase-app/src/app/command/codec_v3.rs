@@ -1,0 +1,74 @@
+use super::tags_v3::*;
+use super::AppCommand;
+use zbase_core::ModelLang;
+use zero_ui::ActionId;
+
+pub(super) const fn to_id_v3(cmd: AppCommand) -> Option<ActionId> {
+    match cmd {
+        AppCommand::OpenColumnProfiler => Some(TAG_OPEN_COLUMN_PROFILER),
+        AppCommand::ShowProfilerTab => Some(TAG_SHOW_PROFILER_TAB),
+        AppCommand::PinResultBaseline => Some(TAG_PIN_RESULT_BASELINE),
+        AppCommand::CompareWithBaseline => Some(TAG_COMPARE_WITH_BASELINE),
+        AppCommand::ClearResultBaseline => Some(TAG_CLEAR_RESULT_BASELINE),
+        AppCommand::ShowResultDiffTab => Some(TAG_SHOW_RESULT_DIFF_TAB),
+        AppCommand::OpenErDiagramModal => Some(TAG_OPEN_ER_DIAGRAM),
+        AppCommand::CopyErMermaid => Some(TAG_COPY_ER_MERMAID),
+        AppCommand::JumpToFkRow => Some(TAG_JUMP_TO_FK_ROW),
+        AppCommand::ToggleReadOnlyLock => Some(TAG_TOGGLE_READ_ONLY_LOCK),
+        AppCommand::EstimateSafetyImpact => Some(TAG_ESTIMATE_SAFETY_IMPACT),
+        AppCommand::ConfirmSafeRun => Some(TAG_CONFIRM_SAFE_RUN),
+        AppCommand::ToggleSqlVarsBar => Some(TAG_TOGGLE_SQL_VARS_BAR),
+        AppCommand::OpenCodegenModal(false) => Some(TAG_OPEN_CODEGEN_TABLE),
+        AppCommand::OpenCodegenModal(true) => Some(TAG_OPEN_CODEGEN_RESULT),
+        AppCommand::CopyGeneratedModel => Some(TAG_COPY_GENERATED_MODEL),
+        AppCommand::SelectProfileColumn(i) => {
+            Some(BASE_SELECT_PROFILE_COL + (i as u64) % V3_RANGE_LEN)
+        }
+        AppCommand::FocusSqlVar(i) => Some(BASE_FOCUS_SQL_VAR + (i as u64) % V3_RANGE_LEN),
+        AppCommand::RunBenchmark(n) => Some(BASE_RUN_BENCHMARK + (n as u64) % V3_RANGE_LEN),
+        AppCommand::SelectCodegenLang(lang) => {
+            Some(BASE_SELECT_CODEGEN_LANG + lang.to_index() as u64)
+        }
+        _ => None,
+    }
+}
+
+pub(super) const fn from_id_v3(id: ActionId) -> Option<AppCommand> {
+    match id {
+        TAG_OPEN_COLUMN_PROFILER => Some(AppCommand::OpenColumnProfiler),
+        TAG_SHOW_PROFILER_TAB => Some(AppCommand::ShowProfilerTab),
+        TAG_PIN_RESULT_BASELINE => Some(AppCommand::PinResultBaseline),
+        TAG_COMPARE_WITH_BASELINE => Some(AppCommand::CompareWithBaseline),
+        TAG_CLEAR_RESULT_BASELINE => Some(AppCommand::ClearResultBaseline),
+        TAG_SHOW_RESULT_DIFF_TAB => Some(AppCommand::ShowResultDiffTab),
+        TAG_OPEN_ER_DIAGRAM => Some(AppCommand::OpenErDiagramModal),
+        TAG_COPY_ER_MERMAID => Some(AppCommand::CopyErMermaid),
+        TAG_JUMP_TO_FK_ROW => Some(AppCommand::JumpToFkRow),
+        TAG_TOGGLE_READ_ONLY_LOCK => Some(AppCommand::ToggleReadOnlyLock),
+        TAG_ESTIMATE_SAFETY_IMPACT => Some(AppCommand::EstimateSafetyImpact),
+        TAG_CONFIRM_SAFE_RUN => Some(AppCommand::ConfirmSafeRun),
+        TAG_TOGGLE_SQL_VARS_BAR => Some(AppCommand::ToggleSqlVarsBar),
+        TAG_OPEN_CODEGEN_TABLE => Some(AppCommand::OpenCodegenModal(false)),
+        TAG_OPEN_CODEGEN_RESULT => Some(AppCommand::OpenCodegenModal(true)),
+        TAG_COPY_GENERATED_MODEL => Some(AppCommand::CopyGeneratedModel),
+        x if x >= BASE_SELECT_PROFILE_COL && x < BASE_SELECT_PROFILE_COL + V3_RANGE_LEN => {
+            Some(AppCommand::SelectProfileColumn((x - BASE_SELECT_PROFILE_COL) as usize))
+        }
+        x if x >= BASE_FOCUS_SQL_VAR && x < BASE_FOCUS_SQL_VAR + V3_RANGE_LEN => {
+            Some(AppCommand::FocusSqlVar((x - BASE_FOCUS_SQL_VAR) as usize))
+        }
+        x if x >= BASE_RUN_BENCHMARK && x < BASE_RUN_BENCHMARK + V3_RANGE_LEN => {
+            Some(AppCommand::RunBenchmark((x - BASE_RUN_BENCHMARK) as usize))
+        }
+        x if x >= BASE_SELECT_CODEGEN_LANG && x < BASE_SELECT_CODEGEN_LANG + 4 => {
+            let lang = match (x - BASE_SELECT_CODEGEN_LANG) as usize {
+                0 => ModelLang::CSharp,
+                1 => ModelLang::Rust,
+                2 => ModelLang::TypeScript,
+                _ => ModelLang::JsonSchema,
+            };
+            Some(AppCommand::SelectCodegenLang(lang))
+        }
+        _ => None,
+    }
+}

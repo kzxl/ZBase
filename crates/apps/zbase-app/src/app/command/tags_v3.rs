@@ -1,0 +1,22 @@
+pub(super) const TAG_OPEN_COLUMN_PROFILER: u64 = 200;
+pub(super) const TAG_SHOW_PROFILER_TAB: u64 = 201;
+pub(super) const TAG_PIN_RESULT_BASELINE: u64 = 202;
+pub(super) const TAG_COMPARE_WITH_BASELINE: u64 = 203;
+pub(super) const TAG_CLEAR_RESULT_BASELINE: u64 = 204;
+pub(super) const TAG_SHOW_RESULT_DIFF_TAB: u64 = 205;
+pub(super) const TAG_OPEN_ER_DIAGRAM: u64 = 206;
+pub(super) const TAG_COPY_ER_MERMAID: u64 = 207;
+pub(super) const TAG_JUMP_TO_FK_ROW: u64 = 208;
+pub(super) const TAG_TOGGLE_READ_ONLY_LOCK: u64 = 209;
+pub(super) const TAG_ESTIMATE_SAFETY_IMPACT: u64 = 210;
+pub(super) const TAG_CONFIRM_SAFE_RUN: u64 = 211;
+pub(super) const TAG_TOGGLE_SQL_VARS_BAR: u64 = 212;
+pub(super) const TAG_OPEN_CODEGEN_TABLE: u64 = 213;
+pub(super) const TAG_OPEN_CODEGEN_RESULT: u64 = 214;
+pub(super) const TAG_COPY_GENERATED_MODEL: u64 = 215;
+
+pub(super) const BASE_SELECT_PROFILE_COL: u64 = 40_000;
+pub(super) const BASE_FOCUS_SQL_VAR: u64 = 41_000;
+pub(super) const BASE_RUN_BENCHMARK: u64 = 42_000;
+pub(super) const BASE_SELECT_CODEGEN_LANG: u64 = 43_000;
+pub(super) const V3_RANGE_LEN: u64 = 1_000;

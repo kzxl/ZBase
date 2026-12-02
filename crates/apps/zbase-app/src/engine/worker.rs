@@ -1,6 +1,6 @@
 use super::diff_worker::{
     handle_compare_profiles, handle_connect, handle_execute_maybe_override, handle_kill_session,
-    ExecDispatchParams,
+    handle_v3_op, ExecDispatchParams, V3WorkerOp, V3WorkerOut,
 };
 use super::plan_worker::{collect_catalog_nodes, handle_fetch_dba_monitor, handle_inspect_table};
 use std::collections::HashMap;
@@ -62,6 +62,10 @@ pub enum WorkerRequest {
         target_profile: ConnectionProfile,
         target_secret: RuntimeSecret,
         dialect_mssql: bool,
+    },
+    V3Op {
+        gen_token: u64,
+        op: V3WorkerOp,
     },
 }
 
@@ -133,6 +137,10 @@ pub enum WorkerResponse {
         gen_token: u64,
         result: Box<Result<SchemaDiffReport, String>>,
     },
+    V3Done {
+        gen_token: u64,
+        out: V3WorkerOut,
+    },
 }
 
 /// Non-blocking DB background worker (`A4`): owns the active session off the UI thread.
@@ -174,7 +182,7 @@ impl DbWorkerHandle {
                     gen_token,
                     profile,
                     secret,
-                } => handle_test_connection(gen_token, &profile, &secret),
+                } => super::diff_worker::handle_test_connection(gen_token, &profile, &secret),
                 WorkerRequest::SwitchDatabase {
                     gen_token,
                     database,
@@ -266,9 +274,13 @@ impl DbWorkerHandle {
                     target_secret,
                     dialect_mssql,
                 ),
+                WorkerRequest::V3Op { gen_token, op } => WorkerResponse::V3Done {
+                    gen_token,
+                    out: handle_v3_op(op, session.as_deref()),
+                },
             };
             let _ = tx.send(resp);
-            wake_ui(&waker_bg);
+            super::diff_worker::wake_ui(&waker_bg);
 
             if let Some(gen_token) = sync_gen {
                 if let Some(prog) = session.as_deref().and_then(|s| s.programmable()) {
@@ -279,7 +291,7 @@ impl DbWorkerHandle {
                         objects,
                         deps,
                     });
-                    wake_ui(&waker_bg);
+                    super::diff_worker::wake_ui(&waker_bg);
                 }
             }
         });
@@ -380,6 +392,12 @@ impl DbWorkerHandle {
         gen_token
     }
 
+    pub fn send_v3_op(&self, op: V3WorkerOp) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::V3Op { gen_token, op });
+        gen_token
+    }
+
     pub fn send_fetch_dba_monitor(&self) -> u64 {
         let gen_token = self.gate.current();
         let _ = self.worker.send(WorkerRequest::FetchDbaMonitor { gen_token });
@@ -419,25 +437,5 @@ impl DbWorkerHandle {
             out.push(resp);
         }
         out
-    }
-}
-
-fn handle_test_connection(
-    gen_token: u64,
-    profile: &ConnectionProfile,
-    secret: &RuntimeSecret,
-) -> WorkerResponse {
-    let (ok, message) = super::diff_worker::test_connection_probe(profile, secret);
-    WorkerResponse::TestConnectionResult {
-        gen_token,
-        ok,
-        message,
-    }
-}
-
-fn wake_ui(waker: &Arc<Mutex<Option<UiWaker>>>) {
-    let guard = waker.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(ref w) = *guard {
-        w.wake();
     }
 }

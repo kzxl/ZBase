@@ -5,3 +5,6 @@ mod i18n_ext_asia;
 mod i18n_ext_eu;
 mod i18n_locales;
 mod i18n_locales_eu;
+pub mod i18n_v3;
+mod i18n_v3_asia;
+mod i18n_v3_eu;
