@@ -204,3 +204,82 @@ fn four_zone_right_click_context_menus_and_cell_inspector_render_cleanly() {
     let (nodes_ci, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes_ci > 50);
 }
+
+#[test]
+fn command_palette_find_replace_toggle_comment_tab_ops_and_custom_sql_file_work() {
+    use crate::app::keybindings::map_key_to_command;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use zero_ui::KeyModifiers;
+
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    // 1. Hotkeys differentiate Ctrl+Shift+P vs Ctrl+P and Ctrl+Shift+H vs Ctrl+H, plus Ctrl+/ & Ctrl+F.
+    let shift_ctrl = KeyModifiers { ctrl: true, shift: true, alt: false, super_key: false };
+    let ctrl_only = KeyModifiers { ctrl: true, shift: false, alt: false, super_key: false };
+    assert_eq!(map_key_to_command(KeyCode::KeyP, shift_ctrl, &app, &ctx), Some(AppCommand::ToggleCommandPalette));
+    assert_eq!(map_key_to_command(KeyCode::KeyP, ctrl_only, &app, &ctx), Some(AppCommand::ToggleQuickSearch));
+    assert_eq!(map_key_to_command(KeyCode::KeyH, shift_ctrl, &app, &ctx), Some(AppCommand::OpenFindReplace(true)));
+    assert_eq!(map_key_to_command(KeyCode::KeyF, ctrl_only, &app, &ctx), Some(AppCommand::OpenFindReplace(false)));
+    assert_eq!(map_key_to_command(KeyCode::Slash, ctrl_only, &app, &ctx), Some(AppCommand::ToggleLineComment));
+
+    // 2. Command Palette filter & execution.
+    app.dispatch(AppCommand::ToggleCommandPalette, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::CommandPalette));
+    app.v2.palette.input.value = "comment".into();
+    app.refresh_command_palette_filter();
+    assert!(!app.v2.palette.filtered_indices.is_empty());
+    let (nodes_cp, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_cp > 50);
+
+    app.tabs[0].editor.value = "SELECT 1\nFROM Invoices".into();
+    app.tabs[0].editor.cursor = 2;
+    app.dispatch(AppCommand::PaletteConfirm, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::None));
+    assert!(app.tabs[0].editor.value.starts_with("-- SELECT 1"));
+    app.dispatch(AppCommand::ToggleLineComment, &mut ctx);
+    assert!(app.tabs[0].editor.value.starts_with("SELECT 1"));
+
+    // 3. Find & Replace in active tab.
+    app.dispatch(AppCommand::OpenFindReplace(true), &mut ctx);
+    assert!(app.v2.find_replace.open);
+    app.v2.find_replace.find_input.value = "Invoices".into();
+    app.v2.find_replace.replace_input.value = "Orders".into();
+    app.refresh_find_count();
+    assert_eq!(app.v2.find_replace.match_count, 1);
+    app.dispatch(AppCommand::FindNextInTab, &mut ctx);
+    app.dispatch(AppCommand::ReplaceAllInTab, &mut ctx);
+    assert!(app.tabs[0].editor.value.contains("FROM Orders"));
+    let (nodes_fb, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_fb > 50);
+    app.dispatch(AppCommand::CloseFindReplace, &mut ctx);
+    assert!(!app.v2.find_replace.open);
+
+    // 4. Rename Tab, Duplicate Tab, Close Other Tabs.
+    app.dispatch(AppCommand::OpenRenameTabModal(0), &mut ctx);
+    app.v2.rename_tab.input.value = "OrdersCheck.sql".into();
+    app.dispatch(AppCommand::ConfirmRenameTab, &mut ctx);
+    assert_eq!(app.tabs[0].title, "OrdersCheck.sql");
+    app.dispatch(AppCommand::DuplicateTab(0), &mut ctx);
+    assert_eq!(app.tabs.len(), 2);
+    assert!(app.tabs[1].title.contains("OrdersCheck.sql"));
+    app.dispatch(AppCommand::CloseOtherTabs(1), &mut ctx);
+    assert_eq!(app.tabs.len(), 1);
+
+    // 5. Custom .sql file Save & Open modal round-trip.
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let custom_sql = std::env::temp_dir().join(format!("zbase_custom_{nanos}.sql"));
+    app.dispatch(AppCommand::OpenSqlFileModal(true), &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::SqlFileModal));
+    app.v2.sql_file.path_input.value = custom_sql.display().to_string();
+    app.dispatch(AppCommand::SubmitSqlFileModal, &mut ctx);
+    assert!(custom_sql.exists());
+
+    app.dispatch(AppCommand::OpenSqlFileModal(false), &mut ctx);
+    app.v2.sql_file.path_input.value = custom_sql.display().to_string();
+    app.dispatch(AppCommand::SubmitSqlFileModal, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::None));
+    let _ = fs::remove_file(&custom_sql);
+}

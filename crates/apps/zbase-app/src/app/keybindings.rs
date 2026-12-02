@@ -13,11 +13,26 @@ pub fn map_key_to_command(
     if !matches!(app.overlay, ActiveOverlay::None) && key == KeyCode::Escape {
         return Some(AppCommand::CloseOverlay);
     }
+    if modifiers.ctrl && modifiers.shift && key == KeyCode::KeyP {
+        return Some(AppCommand::ToggleCommandPalette);
+    }
     if modifiers.ctrl && key == KeyCode::KeyP {
         return Some(AppCommand::ToggleQuickSearch);
     }
+    if modifiers.ctrl && modifiers.shift && key == KeyCode::KeyH {
+        return Some(AppCommand::OpenFindReplace(true));
+    }
     if modifiers.ctrl && key == KeyCode::KeyH {
         return Some(AppCommand::ToggleHistoryModal);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyF {
+        return Some(AppCommand::OpenFindReplace(false));
+    }
+    if modifiers.ctrl && key == KeyCode::Slash {
+        return Some(AppCommand::ToggleLineComment);
+    }
+    if modifiers.ctrl && key == KeyCode::KeyO {
+        return Some(AppCommand::OpenSqlFileModal(false));
     }
     if modifiers.ctrl && key == KeyCode::KeyK {
         return Some(if modifiers.shift {

@@ -1,7 +1,9 @@
 pub(crate) mod connect_modal;
 mod cell_inspector;
+mod command_palette;
 mod context_menu;
 mod drawer;
+mod find_bar;
 mod history_modal;
 mod monitor_drawer;
 mod plan_view;
@@ -13,6 +15,7 @@ mod sidebar;
 mod sidebar_rows;
 mod snippets_modal;
 mod sql_editor;
+mod sql_file_modal;
 mod statusbar;
 mod titlebar;
 mod workspace;
@@ -65,6 +68,12 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         }
         ActiveOverlay::CellInspector => {
             root = root.child(cell_inspector::view_cell_inspector(app, ctx));
+        }
+        ActiveOverlay::CommandPalette => {
+            root = root.child(command_palette::view_command_palette(app, ctx));
+        }
+        ActiveOverlay::RenameTab | ActiveOverlay::SqlFileModal => {
+            root = root.child(sql_file_modal::view_rename_or_file_modal(app, ctx));
         }
         _ => {}
     }

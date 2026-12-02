@@ -73,8 +73,13 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(z_button_ghost(
+            app.tr_ext().open_file,
+            AppCommand::OpenSqlFileModal(false).to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
             s.save_sql,
-            AppCommand::SaveActiveSqlFile.to_id(),
+            AppCommand::OpenSqlFileModal(true).to_id(),
             t,
         ))
         .child(z_button_ghost(s.new_tab, AppCommand::NewTab.to_id(), t));
@@ -186,8 +191,11 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .h_full()
         .p(10.0)
         .gap(6.0)
-        .child(tab_bar)
-        .child(editor_el);
+        .child(tab_bar);
+    if let Some(find_bar) = super::find_bar::view_find_bar(app, ctx) {
+        root_col = root_col.child(find_bar);
+    }
+    root_col = root_col.child(editor_el);
     if let Some(strip) = ac_strip {
         root_col = root_col.child(strip);
     }
