@@ -12,7 +12,7 @@ pub fn view_context_menu(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let v3 = app.tr_v3();
     let t = &ctx.theme;
     let items: Vec<Option<MenuItem<'_>>> = match cm.target {
-        ContextMenuTarget::ExplorerNode(idx) => build_explorer_items(app, idx, s),
+        ContextMenuTarget::ExplorerNode(idx) => build_explorer_items(app, idx, s, v3),
         ContextMenuTarget::ResultCell { .. } => build_result_cell_items(s, v3),
         ContextMenuTarget::ResultRow(_) => build_result_row_items(s),
         ContextMenuTarget::ResultColumn(_) => build_result_col_items(s, v3),
@@ -61,6 +61,7 @@ fn build_explorer_items<'a>(
     app: &ZBaseApp,
     idx: usize,
     s: &'a crate::platform::i18n_ext::ExtStrings,
+    v3: &'a crate::platform::i18n_v3::V3Strings,
 ) -> Vec<Option<MenuItem<'a>>> {
     let Some(entry) = app.explorer.get(idx) else {
         return Vec::new();
@@ -69,6 +70,7 @@ fn build_explorer_items<'a>(
         return vec![
             item(s.ctx_copy_name, None, AppCommand::ExplorerQuickCopyName),
             item("Refresh", None, AppCommand::RefreshExplorer),
+            item(v3.er_diagram, None, AppCommand::OpenErDiagramModal),
         ];
     }
     match entry.node.kind {
@@ -80,8 +82,10 @@ fn build_explorer_items<'a>(
                 None,
                 AppCommand::ToggleRightDrawer(DrawerKind::TableSchema),
             ),
+            item(v3.er_diagram, None, AppCommand::OpenErDiagramModal),
             None,
             item(s.ctx_gen_ddl, None, AppCommand::GenerateCreateTableDdl),
+            item(v3.ctx_generate_model, None, AppCommand::OpenCodegenModal(false)),
             item(s.ctx_gen_insert, None, AppCommand::GenerateInsertTemplate),
             item(s.ctx_gen_update, None, AppCommand::GenerateUpdateTemplate),
             item(s.ctx_gen_delete, None, AppCommand::GenerateDeleteTemplate),
@@ -112,6 +116,8 @@ fn build_result_cell_items<'a>(
         item(s.ctx_inspect_cell, None, AppCommand::InspectSelectedCell),
         item(s.ctx_filter_cell, None, AppCommand::FilterGridBySelectedCell),
         item(v3.profile_col, None, AppCommand::OpenColumnProfiler),
+        item(v3.jump_fk_row, None, AppCommand::JumpToFkRow),
+        item(v3.ctx_generate_model, None, AppCommand::OpenCodegenModal(true)),
         None,
         item(s.ctx_copy_row, None, AppCommand::CopySelectedRow),
         item(

@@ -1,5 +1,6 @@
 use zbase_core::{
     ColumnProfile, ErDiagramModel, ModelLang, ResultDiffReport, ResultSet, SqlSafetyReport,
+    TableSchemaInfo,
 };
 use zbase_dialect::BenchmarkStats;
 use zero_ui::TextInputState;
@@ -21,6 +22,7 @@ pub struct ResultDiffState {
 pub struct ErDiagramState {
     pub loading: bool,
     pub error: Option<String>,
+    pub tables: Vec<TableSchemaInfo>,
     pub model: Option<ErDiagramModel>,
     pub mermaid: String,
 }

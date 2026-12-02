@@ -14,7 +14,7 @@ pub(crate) struct PaletteCommandDef {
 }
 
 pub(crate) fn palette_catalog() -> &'static [PaletteCommandDef] {
-    static ITEMS: [PaletteCommandDef; 26] = [
+    static ITEMS: [PaletteCommandDef; 35] = [
         PaletteCommandDef { cmd: AppCommand::RunQuery, category: "Query", shortcut: "F5", label: |s| s.ctx_run_selection },
         PaletteCommandDef { cmd: AppCommand::RunEstimatedPlan, category: "Plan", shortcut: "Ctrl+L", label: |s| s.ctx_est_plan },
         PaletteCommandDef { cmd: AppCommand::RunActualPlan, category: "Plan", shortcut: "Ctrl+M", label: |s| s.ctx_act_plan },
@@ -37,6 +37,15 @@ pub(crate) fn palette_catalog() -> &'static [PaletteCommandDef] {
         PaletteCommandDef { cmd: AppCommand::ExportActiveXlsx, category: "Export", shortcut: "", label: |s| s.export_xlsx },
         PaletteCommandDef { cmd: AppCommand::OpenImportDataModal, category: "Data", shortcut: "", label: |s| s.import_data },
         PaletteCommandDef { cmd: AppCommand::OpenSchemaDiffModal, category: "Schema", shortcut: "", label: |s| s.schema_diff },
+        PaletteCommandDef { cmd: AppCommand::OpenErDiagramModal, category: "Schema", shortcut: "", label: |_| "Open ER Diagram (Relationships)" },
+        PaletteCommandDef { cmd: AppCommand::OpenColumnProfiler, category: "Analysis", shortcut: "", label: |_| "Profile Selected Column" },
+        PaletteCommandDef { cmd: AppCommand::PinResultBaseline, category: "Analysis", shortcut: "", label: |_| "Pin Result Baseline for Diff" },
+        PaletteCommandDef { cmd: AppCommand::CompareWithBaseline, category: "Analysis", shortcut: "", label: |_| "Compare Current Result vs Baseline" },
+        PaletteCommandDef { cmd: AppCommand::ToggleReadOnlyLock, category: "Safety", shortcut: "", label: |_| "Toggle Read-Only Lock" },
+        PaletteCommandDef { cmd: AppCommand::ToggleSqlVarsBar, category: "Query", shortcut: "", label: |_| "Toggle SQL Variables Bar" },
+        PaletteCommandDef { cmd: AppCommand::RunBenchmark(5), category: "Benchmark", shortcut: "", label: |_| "Benchmark Active Query (5x)" },
+        PaletteCommandDef { cmd: AppCommand::OpenCodegenModal(false), category: "Codegen", shortcut: "", label: |_| "Generate Data Model from Table" },
+        PaletteCommandDef { cmd: AppCommand::OpenCodegenModal(true), category: "Codegen", shortcut: "", label: |_| "Generate Data Model from Result" },
         PaletteCommandDef { cmd: AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor), category: "DBA", shortcut: "", label: |_| "Toggle DBA Monitor Drawer" },
         PaletteCommandDef { cmd: AppCommand::ToggleRightDrawer(DrawerKind::GitDiff), category: "Git", shortcut: "", label: |_| "Toggle Git Drift Drawer" },
         PaletteCommandDef { cmd: AppCommand::ToggleTheme, category: "View", shortcut: "", label: |_| "Toggle Dark / Light Theme" },

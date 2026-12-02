@@ -84,6 +84,12 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::ImportDataModal | ActiveOverlay::GridEditModal => {
             root = root.child(import_modal::view_import_or_grid_edit_modal(app, ctx));
         }
+        ActiveOverlay::ErDiagramModal => {
+            root = root.child(v3::erd_modal::view_er_diagram_modal(app, ctx));
+        }
+        ActiveOverlay::CodegenModal => {
+            root = root.child(v3::codegen_modal::view_codegen_modal(app, ctx));
+        }
         _ => {}
     }
 
