@@ -22,9 +22,10 @@ impl ZBaseApp {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(&tab.editor.value)
                 .to_string();
+            let timeout_secs = (self.query_timeout_secs > 0).then_some(self.query_timeout_secs);
             tab.last_executed_sql = sql.clone();
             tab.exec_state = QueryExecState::Executing;
-            self.engine.dispatch_execute(tab_idx, sql);
+            self.engine.dispatch_execute(tab_idx, sql, timeout_secs);
         } else {
             self.execute_active_tab_sync();
         }
@@ -226,6 +227,9 @@ impl ZBaseApp {
                     result,
                     ..
                 } => self.on_plan_done(tab_idx, actual, *result),
+                WorkerResponse::DbaMonitorLoaded { result, .. } => {
+                    self.on_dba_monitor_loaded(*result);
+                }
             }
         }
     }

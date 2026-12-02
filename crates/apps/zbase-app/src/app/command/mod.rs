@@ -1,4 +1,5 @@
 mod codec;
+mod codec_ext;
 mod tags;
 
 use super::connect_state::ConnectEnvFilter;
@@ -13,6 +14,7 @@ pub enum DrawerKind {
     TableSchema,
     DependencyGraph,
     GitDiff,
+    DbaMonitor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,4 +149,60 @@ pub enum AppCommand {
     ShowPlanTab,
     SetPlanMetricAxis(PlanMetricAxis),
     CopyMissingIndexDdl(usize),
+    FormatActiveSql,
+    ExportActiveMarkdown,
+    ExportActiveSqlInsert,
+    GenerateCreateTableDdl,
+    GenerateInsertTemplate,
+    GenerateUpdateTemplate,
+    GenerateDeleteTemplate,
+    CancelRunningQuery,
+    CycleQueryTimeout,
+    GitDeploySelectedToTab,
+    GitSnapshotTables,
+    ToggleSnippetsModal,
+    FocusSnippetFilter,
+    SaveCurrentTabAsSnippet,
+    SelectSnippet(usize),
+    DeleteSnippet(usize),
+    TriggerAutocomplete,
+    AcceptAutocomplete(usize),
+    DismissAutocomplete,
+    SaveActiveSqlFile,
+    LoadActiveSqlFile,
+    NavigateDepTarget(usize),
+    NavigateDepCaller(usize),
+    RefreshDbaMonitor,
+}
+
+impl AppCommand {
+    pub const fn is_advanced_command(self) -> bool {
+        matches!(
+            self,
+            Self::FormatActiveSql
+                | Self::ExportActiveMarkdown
+                | Self::ExportActiveSqlInsert
+                | Self::GenerateCreateTableDdl
+                | Self::GenerateInsertTemplate
+                | Self::GenerateUpdateTemplate
+                | Self::GenerateDeleteTemplate
+                | Self::CancelRunningQuery
+                | Self::CycleQueryTimeout
+                | Self::GitDeploySelectedToTab
+                | Self::GitSnapshotTables
+                | Self::ToggleSnippetsModal
+                | Self::FocusSnippetFilter
+                | Self::SaveCurrentTabAsSnippet
+                | Self::SelectSnippet(_)
+                | Self::DeleteSnippet(_)
+                | Self::TriggerAutocomplete
+                | Self::AcceptAutocomplete(_)
+                | Self::DismissAutocomplete
+                | Self::SaveActiveSqlFile
+                | Self::LoadActiveSqlFile
+                | Self::NavigateDepTarget(_)
+                | Self::NavigateDepCaller(_)
+                | Self::RefreshDbaMonitor
+        )
+    }
 }

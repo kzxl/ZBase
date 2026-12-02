@@ -1,3 +1,4 @@
+mod advanced_ops;
 pub mod command;
 mod connect_ops;
 pub mod connect_state;
@@ -8,6 +9,7 @@ mod history_ops;
 pub mod keybindings;
 mod plan_ops;
 mod quick_connect_ops;
+mod snippet_ops;
 pub mod state;
 mod update;
 mod update_ops;
@@ -17,12 +19,14 @@ mod workspace_ops;
 use crate::engine::WorkbenchEngine;
 use crate::platform::config::{
     config_path, default_export_dir, default_git_workspace_dir, history_path, load_config,
-    profiles_path, save_config, vault_path, workspace_path, AppConfig, Language,
+    profiles_path, save_config, scripts_dir, snippets_path, vault_path, workspace_path, AppConfig,
+    Language,
 };
 use crate::platform::i18n::{self, Strings};
 use command::AppCommand;
 use drawer_state::DrawerCache;
 use keybindings::map_key_to_command;
+use snippet_ops::{AutocompleteState, SnippetsModalState};
 use state::{
     compute_explorer_visible_rows, compute_result_visible_rows, ActiveOverlay, ConnectFormState,
     ExplorerItem, ExplorerKindFilter, HistoryModalState, NoticeBanner, QueryTabState,
@@ -39,6 +43,7 @@ pub struct ZBaseApp {
     pub dark_theme: bool,
     pub language: Language,
     pub auto_reconnect_last: bool,
+    pub query_timeout_secs: u64,
     pub sidebar_width: f32,
     pub drawer_width: f32,
     pub editor_rows: usize,
@@ -65,6 +70,8 @@ pub struct ZBaseApp {
     pub quick_search: QuickSearchState,
     pub quick_connect: QuickConnectState,
     pub history: HistoryModalState,
+    pub snippets_modal: SnippetsModalState,
+    pub autocomplete: AutocompleteState,
     pub connect_form: ConnectFormState,
     pub saved_profiles: Vec<ConnectionProfile>,
     pub active_profile_id: Option<String>,
@@ -78,6 +85,8 @@ pub struct ZBaseApp {
     pub profiles_path: PathBuf,
     pub vault_path: PathBuf,
     pub history_path: PathBuf,
+    pub snippets_path: PathBuf,
+    pub scripts_dir: PathBuf,
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
@@ -97,6 +106,7 @@ impl ZBaseApp {
             dark_theme: cfg.dark_theme,
             language: cfg.language,
             auto_reconnect_last: cfg.auto_reconnect_last,
+            query_timeout_secs: cfg.query_timeout_secs,
             sidebar_width: cfg.sidebar_width,
             drawer_width: cfg.drawer_width,
             editor_rows: cfg.editor_rows,
@@ -126,6 +136,8 @@ impl ZBaseApp {
             quick_search: QuickSearchState::default(),
             quick_connect: QuickConnectState::default(),
             history: HistoryModalState::default(),
+            snippets_modal: SnippetsModalState::default(),
+            autocomplete: AutocompleteState::default(),
             connect_form: ConnectFormState::default(),
             saved_profiles: Vec::new(),
             active_profile_id: None,
@@ -139,6 +151,8 @@ impl ZBaseApp {
             profiles_path: profiles_path(),
             vault_path: vault_path(),
             history_path: history_path(),
+            snippets_path: snippets_path(),
+            scripts_dir: scripts_dir(),
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
             notice: None,
@@ -155,6 +169,7 @@ impl ZBaseApp {
         self.dark_theme = cfg.dark_theme;
         self.language = cfg.language;
         self.auto_reconnect_last = cfg.auto_reconnect_last;
+        self.query_timeout_secs = cfg.query_timeout_secs;
         self.sidebar_width = cfg.sidebar_width.clamp(180.0, 420.0);
         self.drawer_width = cfg.drawer_width.clamp(240.0, 560.0);
         self.editor_rows = cfg.editor_rows.clamp(4, 24);
@@ -173,6 +188,7 @@ impl ZBaseApp {
             editor_rows: self.editor_rows,
             language: self.language,
             auto_reconnect_last: self.auto_reconnect_last,
+            query_timeout_secs: self.query_timeout_secs,
         };
         let _ = save_config(&self.config_path, &cfg);
     }
@@ -188,6 +204,7 @@ impl ZBaseApp {
 impl ZApplication for ZBaseApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
         self.engine.open_history_file(&self.history_path);
+        self.engine.open_snippets_file(&self.snippets_path);
         self.bootstrap(ctx);
         self.load_persisted_config(ctx);
         self.engine.start_worker(Some(ctx.waker()));
@@ -197,6 +214,11 @@ impl ZApplication for ZBaseApp {
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
+        if matches!(self.overlay, ActiveOverlay::SnippetsModal)
+            && self.handle_snippets_overlay_event(&event, ctx)
+        {
+            return;
+        }
         if matches!(self.overlay, ActiveOverlay::HistoryModal)
             && self.handle_history_overlay_event(&event, ctx)
         {

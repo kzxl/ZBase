@@ -1,5 +1,6 @@
 use super::worker::WorkerResponse;
-use zbase_core::{CatalogNode, DbError, DbSession, QueryOutput};
+use std::sync::{Arc, Mutex};
+use zbase_core::{CatalogNode, DbError, DbSession, QueryCancelHandle, QueryOutput};
 use zbase_plan::{
     parse_mssql_showplan, parse_postgres_explain_json, parse_sqlite_eqp_raw, ExecutionPlanReport,
     PlanMode,
@@ -48,11 +49,13 @@ pub(crate) fn handle_explain_plan(
     }
 }
 
-pub(crate) fn handle_execute(
+pub(crate) fn handle_execute_with_cancel(
     gen_token: u64,
     tab_idx: usize,
     sql: &str,
+    timeout_secs: Option<u64>,
     session: Option<&dyn DbSession>,
+    cancel_slot: &Arc<Mutex<Option<QueryCancelHandle>>>,
 ) -> WorkerResponse {
     let Some(sess) = session else {
         return WorkerResponse::QueryFailed {
@@ -62,7 +65,17 @@ pub(crate) fn handle_execute(
         };
     };
 
-    match sess.execute(sql) {
+    {
+        let mut guard = cancel_slot.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = sess.cancel_handle();
+    }
+    let res = sess.execute_with_timeout(sql, timeout_secs);
+    {
+        let mut guard = cancel_slot.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+    }
+
+    match res {
         Ok(output) => WorkerResponse::QueryDone {
             gen_token,
             tab_idx,
@@ -73,6 +86,20 @@ pub(crate) fn handle_execute(
             tab_idx,
             error: err.to_string(),
         },
+    }
+}
+
+pub(crate) fn handle_fetch_dba_monitor(
+    gen_token: u64,
+    session: Option<&dyn DbSession>,
+) -> WorkerResponse {
+    let result = match session {
+        Some(sess) => sess.monitor_snapshot().map_err(|e| e.to_string()),
+        None => Err("no active database session".into()),
+    };
+    WorkerResponse::DbaMonitorLoaded {
+        gen_token,
+        result: Box::new(result),
     }
 }
 

@@ -1,7 +1,8 @@
 use std::fs;
 use std::path::Path;
 use zbase_core::{
-    ObjectDependency, ParameterDef, ParameterDirection, ProgrammableObject, TableSchemaInfo,
+    DbaMonitorSnapshot, ObjectDependency, ParameterDef, ParameterDirection, ProgrammableObject,
+    TableSchemaInfo,
 };
 use zbase_dialect::{canonicalize_sql, SqlDialectKind};
 use zbase_git::{unified_diff, DriftEntry, DriftKind};
@@ -28,6 +29,9 @@ pub struct DrawerCache {
     pub table_schema: Option<TableSchemaInfo>,
     pub table_schema_loading: bool,
     pub table_schema_error: Option<String>,
+    pub dba_monitor: Option<DbaMonitorSnapshot>,
+    pub dba_monitor_loading: bool,
+    pub dba_monitor_error: Option<String>,
 }
 
 impl DrawerCache {

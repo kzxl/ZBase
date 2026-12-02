@@ -32,8 +32,17 @@ pub fn map_key_to_command(
     if modifiers.ctrl && key == KeyCode::KeyW {
         return Some(AppCommand::CloseTab(app.active_tab));
     }
+    if modifiers.ctrl && modifiers.shift && key == KeyCode::KeyS {
+        return Some(AppCommand::ToggleSnippetsModal);
+    }
     if modifiers.ctrl && key == KeyCode::KeyS {
         return Some(AppCommand::SaveWorkspaceNow);
+    }
+    if modifiers.shift && modifiers.alt && key == KeyCode::KeyF {
+        return Some(AppCommand::FormatActiveSql);
+    }
+    if modifiers.ctrl && key == KeyCode::Space {
+        return Some(AppCommand::TriggerAutocomplete);
     }
     if modifiers.ctrl && key == KeyCode::KeyL {
         return Some(AppCommand::RunEstimatedPlan);

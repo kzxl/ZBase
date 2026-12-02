@@ -1,6 +1,7 @@
 pub(crate) mod connect_modal;
 mod drawer;
 mod history_modal;
+mod monitor_drawer;
 mod plan_view;
 mod quick_connect;
 mod quick_search;
@@ -8,6 +9,7 @@ mod result_grid;
 mod settings_modal;
 mod sidebar;
 mod sidebar_rows;
+mod snippets_modal;
 mod statusbar;
 mod titlebar;
 mod workspace;
@@ -54,6 +56,9 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         }
         ActiveOverlay::SettingsModal => {
             root = root.child(settings_modal::view_settings_modal(app, ctx));
+        }
+        ActiveOverlay::SnippetsModal => {
+            root = root.child(snippets_modal::view_snippets_modal(app, ctx));
         }
     }
 

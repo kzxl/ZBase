@@ -157,6 +157,11 @@ impl ZBaseApp {
             }
             AppCommand::ToggleRightDrawer(kind) => {
                 self.right_drawer = self.right_drawer.toggled(kind);
+                if kind == super::command::DrawerKind::DbaMonitor
+                    && matches!(self.right_drawer, super::state::RightDrawer::DbaMonitor)
+                {
+                    self.refresh_dba_monitor();
+                }
             }
             AppCommand::ToggleQuickSearch => {
                 if matches!(self.overlay, ActiveOverlay::QuickSearch) {
@@ -289,6 +294,7 @@ impl ZBaseApp {
                 self.quick_connect.password_input.set_focused(false);
                 self.quick_connect.password_prompt = None;
                 self.history.input.set_focused(false);
+                self.snippets_modal.input.set_focused(false);
                 self.connect_form.clear_all_focus();
                 self.connect_form.pending_delete = None;
             }
@@ -352,6 +358,10 @@ impl ZBaseApp {
             | AppCommand::ResultHScrollTrack
             | AppCommand::ResizeResultCol(_)
             | AppCommand::ExplorerScrollTrack => {}
+            other if other.is_advanced_command() => {
+                self.dispatch_advanced_command(other, ctx);
+            }
+            _ => {}
         }
     }
 

@@ -17,6 +17,7 @@ pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
         RightDrawer::TableSchema => view_table_schema(app, ctx),
         RightDrawer::DependencyGraph => view_dep_graph(app, ctx),
         RightDrawer::GitDiff => view_git_diff(app, ctx),
+        RightDrawer::DbaMonitor => super::monitor_drawer::view_dba_monitor(app, ctx),
     };
 
     col()
@@ -129,12 +130,18 @@ fn view_dep_graph(app: &ZBaseApp, ctx: &UiContext) -> Element {
     if app.drawer.dep_uses.is_empty() {
         uses_card = uses_card.child(text("No outbound references").font_size(11.5).color(t.text_muted));
     } else {
-        for dep in &app.drawer.dep_uses {
+        for (idx, dep) in app.drawer.dep_uses.iter().enumerate() {
             uses_card = uses_card.child(
                 row()
                     .w_full()
+                    .px(4.0)
+                    .py(2.0)
+                    .rounded(4.0)
+                    .hover_bg(t.bg_hover)
+                    .cursor(CursorKind::Pointer)
                     .justify_between()
                     .items_center()
+                    .on_click(AppCommand::NavigateDepTarget(idx).to_id())
                     .child(text(&dep.callee_key).font_size(12.0).mono().color(t.text_primary))
                     .child(z_status_pill(&dep.relation, StatusTone::Info, t)),
             );
@@ -146,12 +153,18 @@ fn view_dep_graph(app: &ZBaseApp, ctx: &UiContext) -> Element {
         callers_card =
             callers_card.child(text("No inbound callers").font_size(11.5).color(t.text_muted));
     } else {
-        for dep in &app.drawer.dep_used_by {
+        for (idx, dep) in app.drawer.dep_used_by.iter().enumerate() {
             callers_card = callers_card.child(
                 row()
                     .w_full()
+                    .px(4.0)
+                    .py(2.0)
+                    .rounded(4.0)
+                    .hover_bg(t.bg_hover)
+                    .cursor(CursorKind::Pointer)
                     .justify_between()
                     .items_center()
+                    .on_click(AppCommand::NavigateDepCaller(idx).to_id())
                     .child(text(&dep.caller_key).font_size(12.0).mono().color(t.text_primary))
                     .child(z_status_pill(&dep.relation, StatusTone::Warning, t)),
             );
@@ -168,11 +181,26 @@ fn view_git_diff(app: &ZBaseApp, ctx: &UiContext) -> Element {
         Some(&app.git_repo_dir.display().to_string()),
         t,
     )
-    .child(z_button_primary(
-        "Pull SPs to Git",
-        AppCommand::GitPullToWorkspace.to_id(),
-        t,
-    ));
+    .child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .child(z_button_primary(
+                "Pull SPs to Git",
+                AppCommand::GitPullToWorkspace.to_id(),
+                t,
+            ))
+            .child(z_button_secondary(
+                "Deploy -> Tab",
+                AppCommand::GitDeploySelectedToTab.to_id(),
+                t,
+            ))
+            .child(z_button_secondary(
+                "Table DDL",
+                AppCommand::GitSnapshotTables.to_id(),
+                t,
+            )),
+    );
 
     if app.git_drifts.is_empty() {
         drift_card = drift_card.child(
@@ -250,21 +278,47 @@ fn view_table_schema(app: &ZBaseApp, ctx: &UiContext) -> Element {
     };
 
     let key = info.key();
-    let mut cols_card = z_card(Some(&key), Some("Columns"), t).child(
-        row()
-            .w_full()
-            .gap(6.0)
-            .child(z_button_primary(
-                "Generate SELECT",
-                AppCommand::GenerateSelectFromSchema.to_id(),
-                t,
-            ))
-            .child(z_button_secondary(
-                "Copy Columns",
-                AppCommand::CopySchemaColumns.to_id(),
-                t,
-            )),
-    );
+    let mut cols_card = z_card(Some(&key), Some("Columns"), t)
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .child(z_button_primary(
+                    "Generate SELECT",
+                    AppCommand::GenerateSelectFromSchema.to_id(),
+                    t,
+                ))
+                .child(z_button_secondary(
+                    "Copy Columns",
+                    AppCommand::CopySchemaColumns.to_id(),
+                    t,
+                )),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(4.0)
+                .child(z_button_secondary(
+                    "DDL",
+                    AppCommand::GenerateCreateTableDdl.to_id(),
+                    t,
+                ))
+                .child(z_button_secondary(
+                    "INSERT",
+                    AppCommand::GenerateInsertTemplate.to_id(),
+                    t,
+                ))
+                .child(z_button_secondary(
+                    "UPDATE",
+                    AppCommand::GenerateUpdateTemplate.to_id(),
+                    t,
+                ))
+                .child(z_button_secondary(
+                    "DELETE",
+                    AppCommand::GenerateDeleteTemplate.to_id(),
+                    t,
+                )),
+        );
 
     for c in info.columns.iter().take(24) {
         let mut badges = row()

@@ -1,3 +1,4 @@
+mod advanced_tests;
 mod connect_tests;
 mod grid_tests;
 mod management_tests;

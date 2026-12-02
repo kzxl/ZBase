@@ -61,11 +61,22 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .w_full()
         .h(34.0)
         .px(6.0)
+        .gap(4.0)
         .items_center()
         .bg(t.bg_card)
         .border_bottom(1.0, t.border_subtle)
         .child(tab_strip)
         .child(spacer())
+        .child(z_button_ghost(
+            "Format",
+            AppCommand::FormatActiveSql.to_id(),
+            t,
+        ))
+        .child(z_button_ghost(
+            "Save .sql",
+            AppCommand::SaveActiveSqlFile.to_id(),
+            t,
+        ))
         .child(z_button_ghost(s.new_tab, AppCommand::NewTab.to_id(), t));
 
     let Some(active) = app.tabs.get(app.active_tab) else {
@@ -141,14 +152,45 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
             .color(t.text_secondary),
     );
 
-    col()
+    let ac_strip = if app.autocomplete.visible && !app.autocomplete.items.is_empty() {
+        let mut strip = row()
+            .w_full()
+            .gap(4.0)
+            .px(4.0)
+            .py(3.0)
+            .rounded(4.0)
+            .bg(t.bg_card)
+            .border(1.0, t.border_subtle)
+            .items_center();
+        for (idx, item) in app.autocomplete.items.iter().take(6).enumerate() {
+            strip = strip.child(z_button_ghost(
+                &format!("[{}] {}", item.kind.badge(), item.label),
+                AppCommand::AcceptAutocomplete(idx).to_id(),
+                t,
+            ));
+        }
+        strip = strip.child(spacer()).child(z_button_ghost(
+            "Esc",
+            AppCommand::DismissAutocomplete.to_id(),
+            t,
+        ));
+        Some(strip)
+    } else {
+        None
+    };
+
+    let mut root_col = col()
         .flex_1()
         .min_w(0.0)
         .h_full()
         .p(10.0)
         .gap(6.0)
         .child(tab_bar)
-        .child(editor_el)
+        .child(editor_el);
+    if let Some(strip) = ac_strip {
+        root_col = root_col.child(strip);
+    }
+    root_col
         .child(z_splitter_h(AppCommand::EditorSplit.to_id(), t))
         .child(info_row)
         .child(result_el)
@@ -215,6 +257,16 @@ fn view_ready_output(
         .child(z_button_secondary(
             s.export_json,
             AppCommand::ExportActiveJson.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            "MD",
+            AppCommand::ExportActiveMarkdown.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            "SQL",
+            AppCommand::ExportActiveSqlInsert.to_id(),
             t,
         ));
 

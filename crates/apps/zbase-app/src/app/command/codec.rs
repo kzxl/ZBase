@@ -1,3 +1,4 @@
+use super::codec_ext::{from_id_ext, to_id_ext};
 use super::tags::*;
 use super::{AppCommand, ConnectField, DrawerKind};
 use crate::app::connect_state::ConnectEnvFilter;
@@ -158,6 +159,10 @@ impl AppCommand {
             Self::SetPlanMetricAxis(PlanMetricAxis::LogicalReads) => TAG_PLAN_AXIS_READS,
             Self::SetPlanMetricAxis(PlanMetricAxis::RowMismatch) => TAG_PLAN_AXIS_MISMATCH,
             Self::CopyMissingIndexDdl(i) => BASE_COPY_MISSING_INDEX + i as u64,
+            other => match to_id_ext(other) {
+                Some(id) => id,
+                None => 0,
+            },
         }
     }
 
@@ -363,7 +368,7 @@ impl AppCommand {
             x if x >= BASE_COPY_MISSING_INDEX && x < BASE_COPY_MISSING_INDEX + RANGE_LEN => {
                 Some(Self::CopyMissingIndexDdl((x - BASE_COPY_MISSING_INDEX) as usize))
             }
-            _ => None,
+            other => from_id_ext(other),
         }
     }
 }

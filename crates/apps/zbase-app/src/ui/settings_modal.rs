@@ -3,8 +3,8 @@ use crate::app::state::ActiveOverlay;
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use zero_ui::{
-    box_el, col, row, text, z_button_ghost, z_checkbox, z_segmented_control, CursorKind, Element,
-    UiContext,
+    box_el, col, row, text, z_button_ghost, z_button_secondary, z_checkbox, z_segmented_control,
+    CursorKind, Element, UiContext,
 };
 
 pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -152,6 +152,34 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     "",
                     app.auto_reconnect_last,
                     AppCommand::ToggleAutoReconnect.to_id(),
+                    t,
+                )),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .gap(12.0)
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text("Query Timeout").font_size(12.5).color(t.text_primary))
+                        .child(
+                            text("Automatic wall-clock timeout for background queries")
+                                .font_size(11.0)
+                                .color(t.text_muted),
+                        ),
+                )
+                .child(z_button_secondary(
+                    &if app.query_timeout_secs == 0 {
+                        "Off".to_string()
+                    } else {
+                        format!("{}s", app.query_timeout_secs)
+                    },
+                    AppCommand::CycleQueryTimeout.to_id(),
                     t,
                 )),
         )

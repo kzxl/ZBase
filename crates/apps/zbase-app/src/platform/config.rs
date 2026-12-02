@@ -103,10 +103,16 @@ pub struct AppConfig {
     pub language: Language,
     #[serde(default = "default_true")]
     pub auto_reconnect_last: bool,
+    #[serde(default = "default_timeout_secs")]
+    pub query_timeout_secs: u64,
 }
 
 const fn default_true() -> bool {
     true
+}
+
+const fn default_timeout_secs() -> u64 {
+    30
 }
 
 impl Default for AppConfig {
@@ -118,6 +124,7 @@ impl Default for AppConfig {
             editor_rows: 9,
             language: Language::En,
             auto_reconnect_last: true,
+            query_timeout_secs: 30,
         }
     }
 }
@@ -216,4 +223,12 @@ pub fn save_config(path: &Path, cfg: &AppConfig) -> Result<(), String> {
 
 pub fn default_export_dir() -> PathBuf {
     zbase_data_dir().join("exports")
+}
+
+pub fn snippets_path() -> PathBuf {
+    zbase_data_dir().join("snippets.db")
+}
+
+pub fn scripts_dir() -> PathBuf {
+    zbase_data_dir().join("scripts")
 }

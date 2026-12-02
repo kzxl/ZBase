@@ -1,5 +1,5 @@
 use crate::app::command::{AppCommand, DrawerKind};
-use crate::app::state::SessionState;
+use crate::app::state::{QueryExecState, SessionState};
 use crate::app::ZBaseApp;
 use zbase_core::EnvTier;
 use zero_ui::{
@@ -67,7 +67,12 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         )));
     }
 
-    let toolbar = toolbar
+    let is_executing = app
+        .tabs
+        .get(app.active_tab)
+        .is_some_and(|tab| matches!(tab.exec_state, QueryExecState::Executing));
+
+    let mut toolbar = toolbar
         .child(z_button_secondary(
             s.connect,
             AppCommand::OpenConnectModal.to_id(),
@@ -77,7 +82,15 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             s.run_query,
             AppCommand::RunQuery.to_id(),
             t,
-        ))
+        ));
+    if is_executing {
+        toolbar = toolbar.child(z_button_secondary(
+            "Stop",
+            AppCommand::CancelRunningQuery.to_id(),
+            t,
+        ));
+    }
+    let toolbar = toolbar
         .child(z_button_secondary(
             s.est_plan,
             AppCommand::RunEstimatedPlan.to_id(),
@@ -96,6 +109,11 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .child(z_button_secondary(
             s.history,
             AppCommand::ToggleHistoryModal.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
+            "Snippets",
+            AppCommand::ToggleSnippetsModal.to_id(),
             t,
         ))
         .child(spacer())
@@ -121,6 +139,12 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             s.git_diff,
             app.right_drawer.matches_kind(DrawerKind::GitDiff),
             AppCommand::ToggleRightDrawer(DrawerKind::GitDiff).to_id(),
+            t,
+        ))
+        .child(z_toggle_button(
+            "Monitor",
+            app.right_drawer.matches_kind(DrawerKind::DbaMonitor),
+            AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor).to_id(),
             t,
         ))
         .child(z_button_ghost(

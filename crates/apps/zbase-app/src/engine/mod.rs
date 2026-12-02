@@ -5,11 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 use plan_worker::collect_catalog_nodes;
 use worker::{test_connection_probe, DbWorkerHandle, WorkerResponse};
-use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit};
+use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit, SnippetStore, SqlSnippet};
 use zbase_core::{
-    CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, ObjectDependency, ParameterDef,
-    ParameterDirection, ProgrammableKind, ProgrammableObject, QueryOutput, RuntimeSecret,
-    TableSchemaInfo,
+    CatalogNode, ConnectionProfile, DbDriver, DbError, DbSession, DbaMonitorSnapshot,
+    ObjectDependency, ParameterDef, ParameterDirection, ProgrammableKind, ProgrammableObject,
+    QueryOutput, RuntimeSecret, TableSchemaInfo,
 };
 use zbase_plan::ExecutionPlanReport;
 use zbase_sqlite::SqliteDriver;
@@ -22,6 +22,7 @@ pub struct WorkbenchEngine {
     worker: Option<DbWorkerHandle>,
     catalog: Option<CatalogIndex>,
     history: Option<HistoryStore>,
+    snippets: Option<SnippetStore>,
     demo_sps: Vec<ProgrammableObject>,
     pub search_gate: Arc<GenerationGate>,
 }
@@ -33,6 +34,7 @@ impl Default for WorkbenchEngine {
             worker: None,
             catalog: None,
             history: None,
+            snippets: None,
             demo_sps: sample_mssql_sps(),
             search_gate: Arc::new(GenerationGate::new()),
         }
@@ -53,7 +55,41 @@ impl WorkbenchEngine {
         if self.history.is_none() {
             self.history = HistoryStore::open_in_memory().ok();
         }
+        if self.snippets.is_none() {
+            if let Ok(store) = SnippetStore::open_in_memory() {
+                let _ = store.seed_defaults_if_empty();
+                self.snippets = Some(store);
+            }
+        }
         Ok(nodes)
+    }
+
+    pub fn open_snippets_file(&mut self, path: &Path) {
+        if let Ok(store) = SnippetStore::open(path) {
+            let _ = store.seed_defaults_if_empty();
+            self.snippets = Some(store);
+        }
+    }
+
+    pub fn save_snippet(&self, name: &str, category: &str, sql: &str) -> Result<i64, DbError> {
+        let Some(ref store) = self.snippets else {
+            return Err(DbError::Connection("snippet store unavailable".into()));
+        };
+        store.save(name, category, sql)
+    }
+
+    pub fn list_snippets(&self, filter: &str, limit: usize) -> Vec<SqlSnippet> {
+        self.snippets
+            .as_ref()
+            .and_then(|s| s.list(filter, limit).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn delete_snippet(&self, id: i64) -> bool {
+        self.snippets
+            .as_ref()
+            .and_then(|s| s.delete(id).ok())
+            .unwrap_or(false)
     }
 
     pub fn open_history_file(&mut self, path: &Path) {
@@ -144,13 +180,35 @@ impl WorkbenchEngine {
         }
     }
 
-    pub fn dispatch_execute(&self, tab_idx: usize, sql: String) -> bool {
+    pub fn dispatch_execute(&self, tab_idx: usize, sql: String, timeout_secs: Option<u64>) -> bool {
         if let Some(ref worker) = self.worker {
-            worker.send_execute(tab_idx, sql);
+            worker.send_execute(tab_idx, sql, timeout_secs);
             true
         } else {
             false
         }
+    }
+
+    pub fn cancel_active_query(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(DbWorkerHandle::cancel_active_query)
+    }
+
+    pub fn dispatch_dba_monitor(&self) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_fetch_dba_monitor();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn dba_monitor_sync(&self) -> Result<DbaMonitorSnapshot, DbError> {
+        let Some(ref session) = self.demo_session else {
+            return Err(DbError::Connection("no active database session".into()));
+        };
+        session.monitor_snapshot()
     }
 
     pub fn dispatch_inspect_table(&self, schema: String, table: String) -> bool {
@@ -205,7 +263,8 @@ impl WorkbenchEngine {
                 | WorkerResponse::TableSchemaFailed { gen_token, .. }
                 | WorkerResponse::TestConnectionResult { gen_token, .. }
                 | WorkerResponse::CatalogRefreshed { gen_token, .. }
-                | WorkerResponse::PlanDone { gen_token, .. } => *gen_token == active_gen,
+                | WorkerResponse::PlanDone { gen_token, .. }
+                | WorkerResponse::DbaMonitorLoaded { gen_token, .. } => *gen_token == active_gen,
             })
             .collect()
     }

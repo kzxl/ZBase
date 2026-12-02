@@ -20,6 +20,7 @@ pub enum RightDrawer {
     TableSchema,
     DependencyGraph,
     GitDiff,
+    DbaMonitor,
 }
 
 impl RightDrawer {
@@ -34,6 +35,7 @@ impl RightDrawer {
                 | (Self::TableSchema, DrawerKind::TableSchema)
                 | (Self::DependencyGraph, DrawerKind::DependencyGraph)
                 | (Self::GitDiff, DrawerKind::GitDiff)
+                | (Self::DbaMonitor, DrawerKind::DbaMonitor)
         )
     }
 
@@ -46,6 +48,7 @@ impl RightDrawer {
                 DrawerKind::TableSchema => Self::TableSchema,
                 DrawerKind::DependencyGraph => Self::DependencyGraph,
                 DrawerKind::GitDiff => Self::GitDiff,
+                DrawerKind::DbaMonitor => Self::DbaMonitor,
             }
         }
     }
@@ -59,6 +62,7 @@ pub enum ActiveOverlay {
     HistoryModal,
     ConnectModal,
     SettingsModal,
+    SnippetsModal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

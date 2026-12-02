@@ -1,9 +1,13 @@
-use super::plan_worker::{collect_catalog_nodes, handle_execute, handle_inspect_table};
+use super::plan_worker::{
+    collect_catalog_nodes, handle_execute_with_cancel, handle_fetch_dba_monitor,
+    handle_inspect_table,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use zbase_core::{
-    CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, EnvTier,
-    ObjectDependency, ProgrammableObject, QueryOutput, RuntimeSecret, TableSchemaInfo,
+    CatalogNode, ConnectionProfile, DbDriver, DbError, DbKind, DbSession, DbaMonitorSnapshot,
+    EnvTier, ObjectDependency, ProgrammableObject, QueryCancelHandle, QueryOutput, RuntimeSecret,
+    TableSchemaInfo,
 };
 use zbase_mssql::MssqlDriver;
 use zbase_plan::ExecutionPlanReport;
@@ -31,6 +35,7 @@ pub enum WorkerRequest {
         gen_token: u64,
         tab_idx: usize,
         sql: String,
+        timeout_secs: Option<u64>,
     },
     InspectTable {
         gen_token: u64,
@@ -45,6 +50,9 @@ pub enum WorkerRequest {
         tab_idx: usize,
         sql: String,
         actual: bool,
+    },
+    FetchDbaMonitor {
+        gen_token: u64,
     },
 }
 
@@ -103,6 +111,10 @@ pub enum WorkerResponse {
         actual: bool,
         result: Box<Result<(QueryOutput, ExecutionPlanReport), String>>,
     },
+    DbaMonitorLoaded {
+        gen_token: u64,
+        result: Box<Result<DbaMonitorSnapshot, String>>,
+    },
 }
 
 /// Non-blocking DB background worker (`A4`): owns the active session off the UI thread.
@@ -111,6 +123,7 @@ pub struct DbWorkerHandle {
     rx: ZeroReceiver<WorkerResponse>,
     pub gate: GenerationGate,
     waker: Arc<Mutex<Option<UiWaker>>>,
+    active_cancel: Arc<Mutex<Option<QueryCancelHandle>>>,
 }
 
 impl DbWorkerHandle {
@@ -118,6 +131,8 @@ impl DbWorkerHandle {
         let (tx, rx) = channel::<WorkerResponse>(64);
         let waker: Arc<Mutex<Option<UiWaker>>> = Arc::new(Mutex::new(None));
         let waker_bg = Arc::clone(&waker);
+        let active_cancel: Arc<Mutex<Option<QueryCancelHandle>>> = Arc::new(Mutex::new(None));
+        let cancel_bg = Arc::clone(&active_cancel);
         let mut session = initial_session;
         let mut last_auth: Option<(ConnectionProfile, RuntimeSecret)> = None;
 
@@ -165,7 +180,15 @@ impl DbWorkerHandle {
                     gen_token,
                     tab_idx,
                     sql,
-                } => handle_execute(gen_token, tab_idx, &sql, session.as_deref()),
+                    timeout_secs,
+                } => handle_execute_with_cancel(
+                    gen_token,
+                    tab_idx,
+                    &sql,
+                    timeout_secs,
+                    session.as_deref(),
+                    &cancel_bg,
+                ),
                 WorkerRequest::InspectTable {
                     gen_token,
                     schema,
@@ -200,6 +223,9 @@ impl DbWorkerHandle {
                     actual,
                     session.as_deref(),
                 ),
+                WorkerRequest::FetchDbaMonitor { gen_token } => {
+                    handle_fetch_dba_monitor(gen_token, session.as_deref())
+                }
             };
             let _ = tx.send(resp);
             wake_ui(&waker_bg);
@@ -223,6 +249,17 @@ impl DbWorkerHandle {
             rx,
             gate: GenerationGate::new(),
             waker,
+            active_cancel,
+        }
+    }
+
+    pub fn cancel_active_query(&self) -> bool {
+        let guard = self.active_cancel.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(ref handle) = *guard {
+            handle.cancel();
+            true
+        } else {
+            false
         }
     }
 
@@ -260,13 +297,20 @@ impl DbWorkerHandle {
         gen_token
     }
 
-    pub fn send_execute(&self, tab_idx: usize, sql: String) -> u64 {
+    pub fn send_execute(&self, tab_idx: usize, sql: String, timeout_secs: Option<u64>) -> u64 {
         let gen_token = self.gate.current();
         let _ = self.worker.send(WorkerRequest::ExecuteSql {
             gen_token,
             tab_idx,
             sql,
+            timeout_secs,
         });
+        gen_token
+    }
+
+    pub fn send_fetch_dba_monitor(&self) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::FetchDbaMonitor { gen_token });
         gen_token
     }
 
