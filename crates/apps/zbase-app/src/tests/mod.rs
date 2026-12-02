@@ -1,7 +1,9 @@
 mod ux_tests;
 
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
-use crate::app::state::{ActiveOverlay, QueryExecState, ResultTabView, RightDrawer, SessionState};
+use crate::app::state::{
+    ActiveOverlay, ExplorerKindFilter, QueryExecState, ResultTabView, RightDrawer, SessionState,
+};
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use std::fs;
@@ -109,6 +111,14 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SelectLanguage(Language::Vi),
         AppCommand::SetTheme(true),
         AppCommand::SetTheme(false),
+        AppCommand::SetExplorerKindFilter(ExplorerKindFilter::All),
+        AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Tables),
+        AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Views),
+        AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Procedures),
+        AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Functions),
+        AppCommand::ExpandAllFolders,
+        AppCommand::CollapseAllFolders,
+        AppCommand::ExplorerScrollTrack,
     ];
 
     for cmd in all {

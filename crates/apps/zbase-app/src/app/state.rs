@@ -1,8 +1,8 @@
 use super::command::{ConnectField, DrawerKind};
 use zbase_catalog::{HistoryEntry, SearchHit};
 use zbase_core::{
-    AuthMode, CatalogNode, ConnectionProfile, DbKind, EnvTier, QueryOutput, ResultSet,
-    RuntimeSecret,
+    AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbKind, EnvTier, QueryOutput,
+    ResultSet, RuntimeSecret,
 };
 use zero_ui::{SortDirection, StatusTone, TextAreaState, TextInputState};
 
@@ -145,10 +145,41 @@ impl QueryTabState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExplorerKindFilter {
+    #[default]
+    All,
+    Tables,
+    Views,
+    Procedures,
+    Functions,
+}
+
+impl ExplorerKindFilter {
+    pub fn matches_kind(self, kind: CatalogNodeKind) -> bool {
+        match self {
+            Self::All => true,
+            Self::Tables => matches!(kind, CatalogNodeKind::Table),
+            Self::Views => matches!(kind, CatalogNodeKind::View),
+            Self::Procedures => matches!(kind, CatalogNodeKind::Procedure),
+            Self::Functions => matches!(kind, CatalogNodeKind::Function | CatalogNodeKind::Trigger),
+        }
+    }
+}
+
 pub struct ExplorerItem {
     pub node: CatalogNode,
     pub depth: u16,
     pub expanded: bool,
+    pub child_count: usize,
+    pub matched_count: usize,
+}
+
+pub fn compute_explorer_visible_rows(window_h: f32) -> usize {
+    let chrome = 34.0 + 38.0 + 26.0 + 154.0;
+    ((window_h - chrome) / 26.0)
+        .floor()
+        .clamp(5.0, 48.0) as usize
 }
 
 #[derive(Default)]

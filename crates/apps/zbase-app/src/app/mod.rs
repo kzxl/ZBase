@@ -1,5 +1,6 @@
 pub mod command;
 pub mod drawer_state;
+mod explorer_ops;
 mod history_ops;
 pub mod keybindings;
 pub mod state;
@@ -16,12 +17,12 @@ use command::AppCommand;
 use drawer_state::DrawerCache;
 use keybindings::map_key_to_command;
 use state::{
-    compute_result_visible_rows, ActiveOverlay, ConnectFormState, ExplorerItem, HistoryModalState,
-    NoticeBanner, QueryTabState, QuickSearchState, RightDrawer, SessionState,
+    compute_explorer_visible_rows, compute_result_visible_rows, ActiveOverlay, ConnectFormState,
+    ExplorerItem, ExplorerKindFilter, HistoryModalState, NoticeBanner, QueryTabState,
+    QuickSearchState, RightDrawer, SessionState,
 };
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use zbase_core::{CatalogNode, ConnectionProfile, DbKind};
+use zbase_core::{ConnectionProfile, DbKind};
 use zbase_git::DriftEntry;
 use zero_ui::{AppEvent, Element, KeyCode, TextInputState, UiContext, ZApplication, ZTheme};
 
@@ -39,6 +40,9 @@ pub struct ZBaseApp {
     pub explorer: Vec<ExplorerItem>,
     pub visible_explorer: Vec<usize>,
     pub explorer_filter: TextInputState,
+    pub explorer_kind_filter: ExplorerKindFilter,
+    pub explorer_leaf_total: usize,
+    pub explorer_leaf_visible: usize,
     pub explorer_scroll: usize,
     pub selected_node: Option<usize>,
     pub selected_sp_key: String,
@@ -89,6 +93,9 @@ impl ZBaseApp {
             explorer: Vec::new(),
             visible_explorer: Vec::new(),
             explorer_filter: TextInputState::default(),
+            explorer_kind_filter: ExplorerKindFilter::All,
+            explorer_leaf_total: 0,
+            explorer_leaf_visible: 0,
             explorer_scroll: 0,
             selected_node: None,
             selected_sp_key: "dbo.usp_PostInvoice".into(),
@@ -150,78 +157,6 @@ impl ZBaseApp {
             .map(|r| r.row_count())
             .unwrap_or(0)
     }
-
-    pub(crate) fn rebuild_explorer_nodes(&mut self, raw: &[CatalogNode]) {
-        self.explorer.clear();
-        self.explorer_scroll = 0;
-        for node in raw {
-            let depth = if node.parent_id.is_some() { 1 } else { 0 };
-            self.explorer.push(ExplorerItem {
-                node: node.clone(),
-                depth,
-                expanded: true,
-            });
-        }
-        self.rebuild_visible_explorer();
-    }
-
-    pub fn visible_explorer_indices(&self) -> &[usize] {
-        &self.visible_explorer
-    }
-
-    pub fn rebuild_visible_explorer(&mut self) {
-        let needle = self.explorer_filter.value.trim().to_ascii_lowercase();
-        if needle.is_empty() {
-            let mut folder_expanded: HashMap<&str, bool> = HashMap::new();
-            for item in &self.explorer {
-                if item.node.parent_id.is_none() {
-                    folder_expanded.insert(item.node.id.as_str(), item.expanded);
-                }
-            }
-            self.visible_explorer = self
-                .explorer
-                .iter()
-                .enumerate()
-                .filter(|(_, item)| match item.node.parent_id.as_deref() {
-                    Some(pid) => folder_expanded.get(pid).copied().unwrap_or(true),
-                    None => true,
-                })
-                .map(|(i, _)| i)
-                .collect();
-            return;
-        }
-
-        let mut folders_with_hits: HashSet<&str> = HashSet::new();
-        for item in &self.explorer {
-            if let Some(pid) = item.node.parent_id.as_deref() {
-                if item_matches(&item.node, &needle) {
-                    folders_with_hits.insert(pid);
-                }
-            }
-        }
-        self.visible_explorer = self
-            .explorer
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| {
-                if item.node.parent_id.is_none() {
-                    folders_with_hits.contains(item.node.id.as_str())
-                        || item_matches(&item.node, &needle)
-                } else {
-                    item_matches(&item.node, &needle)
-                }
-            })
-            .map(|(i, _)| i)
-            .collect();
-    }
-}
-
-fn item_matches(node: &CatalogNode, needle: &str) -> bool {
-    node.label.to_ascii_lowercase().contains(needle)
-        || node
-            .badge
-            .as_deref()
-            .is_some_and(|b| b.to_ascii_lowercase().contains(needle))
 }
 
 impl ZApplication for ZBaseApp {
@@ -396,7 +331,7 @@ impl ZApplication for ZBaseApp {
             }
             AppEvent::MouseWheel { delta_y, x, .. } => {
                 if x <= self.sidebar_width {
-                    let vis_tree = ((ctx.window_size.1 - 160.0) / 26.0).floor().max(6.0) as usize;
+                    let vis_tree = compute_explorer_visible_rows(ctx.window_size.1);
                     let max_scroll = self.visible_explorer_indices().len().saturating_sub(vis_tree);
                     if delta_y < 0.0 {
                         self.explorer_scroll = (self.explorer_scroll + 2).min(max_scroll);

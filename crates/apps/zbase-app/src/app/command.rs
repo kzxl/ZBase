@@ -1,3 +1,4 @@
+use super::state::ExplorerKindFilter;
 use crate::platform::config::Language;
 use zbase_core::DbKind;
 use zero_ui::ActionId;
@@ -94,6 +95,10 @@ pub enum AppCommand {
     ToggleSettingsModal,
     SelectLanguage(Language),
     SetTheme(bool),
+    SetExplorerKindFilter(ExplorerKindFilter),
+    ExpandAllFolders,
+    CollapseAllFolders,
+    ExplorerScrollTrack,
 }
 
 const TAG_RUN_QUERY: u64 = 1;
@@ -165,6 +170,14 @@ const TAG_LANG_EN: u64 = 66;
 const TAG_LANG_VI: u64 = 67;
 const TAG_THEME_DARK: u64 = 68;
 const TAG_THEME_LIGHT: u64 = 69;
+const TAG_EXPLORER_FILTER_ALL: u64 = 70;
+const TAG_EXPLORER_FILTER_TABLES: u64 = 71;
+const TAG_EXPLORER_FILTER_VIEWS: u64 = 72;
+const TAG_EXPLORER_FILTER_SPS: u64 = 73;
+const TAG_EXPLORER_FILTER_FNS: u64 = 74;
+const TAG_EXPLORER_EXPAND_ALL: u64 = 75;
+const TAG_EXPLORER_COLLAPSE_ALL: u64 = 76;
+const TAG_EXPLORER_SCROLL_TRACK: u64 = 77;
 
 const BASE_CLOSE_TAB: u64 = 1_000;
 const BASE_SELECT_TAB: u64 = 2_000;
@@ -255,6 +268,14 @@ impl AppCommand {
             Self::SelectLanguage(Language::Vi) => TAG_LANG_VI,
             Self::SetTheme(true) => TAG_THEME_DARK,
             Self::SetTheme(false) => TAG_THEME_LIGHT,
+            Self::SetExplorerKindFilter(ExplorerKindFilter::All) => TAG_EXPLORER_FILTER_ALL,
+            Self::SetExplorerKindFilter(ExplorerKindFilter::Tables) => TAG_EXPLORER_FILTER_TABLES,
+            Self::SetExplorerKindFilter(ExplorerKindFilter::Views) => TAG_EXPLORER_FILTER_VIEWS,
+            Self::SetExplorerKindFilter(ExplorerKindFilter::Procedures) => TAG_EXPLORER_FILTER_SPS,
+            Self::SetExplorerKindFilter(ExplorerKindFilter::Functions) => TAG_EXPLORER_FILTER_FNS,
+            Self::ExpandAllFolders => TAG_EXPLORER_EXPAND_ALL,
+            Self::CollapseAllFolders => TAG_EXPLORER_COLLAPSE_ALL,
+            Self::ExplorerScrollTrack => TAG_EXPLORER_SCROLL_TRACK,
             Self::CloseTab(idx) => BASE_CLOSE_TAB + (idx as u64),
             Self::SelectTab(idx) => BASE_SELECT_TAB + (idx as u64),
             Self::SelectTreeNode(idx) => BASE_SELECT_NODE + (idx as u64),
@@ -344,6 +365,22 @@ impl AppCommand {
             TAG_LANG_VI => Some(Self::SelectLanguage(Language::Vi)),
             TAG_THEME_DARK => Some(Self::SetTheme(true)),
             TAG_THEME_LIGHT => Some(Self::SetTheme(false)),
+            TAG_EXPLORER_FILTER_ALL => Some(Self::SetExplorerKindFilter(ExplorerKindFilter::All)),
+            TAG_EXPLORER_FILTER_TABLES => {
+                Some(Self::SetExplorerKindFilter(ExplorerKindFilter::Tables))
+            }
+            TAG_EXPLORER_FILTER_VIEWS => {
+                Some(Self::SetExplorerKindFilter(ExplorerKindFilter::Views))
+            }
+            TAG_EXPLORER_FILTER_SPS => {
+                Some(Self::SetExplorerKindFilter(ExplorerKindFilter::Procedures))
+            }
+            TAG_EXPLORER_FILTER_FNS => {
+                Some(Self::SetExplorerKindFilter(ExplorerKindFilter::Functions))
+            }
+            TAG_EXPLORER_EXPAND_ALL => Some(Self::ExpandAllFolders),
+            TAG_EXPLORER_COLLAPSE_ALL => Some(Self::CollapseAllFolders),
+            TAG_EXPLORER_SCROLL_TRACK => Some(Self::ExplorerScrollTrack),
             x if x >= BASE_CLOSE_TAB && x < BASE_CLOSE_TAB + RANGE_LEN => {
                 Some(Self::CloseTab((x - BASE_CLOSE_TAB) as usize))
             }

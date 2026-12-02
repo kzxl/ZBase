@@ -91,11 +91,10 @@ impl ZBaseApp {
                 self.explorer_filter.set_focused(true);
                 ctx.set_focus(Some(AppCommand::FocusExplorerFilter.to_id()));
             }
-            AppCommand::ClearExplorerFilter => {
-                self.explorer_filter.clear();
-                self.explorer_scroll = 0;
-                self.rebuild_visible_explorer();
-            }
+            AppCommand::ClearExplorerFilter => self.clear_explorer_filters(),
+            AppCommand::SetExplorerKindFilter(filter) => self.set_explorer_kind_filter(filter),
+            AppCommand::ExpandAllFolders => self.set_all_explorer_folders(true),
+            AppCommand::CollapseAllFolders => self.set_all_explorer_folders(false),
             AppCommand::ToggleDbPicker => {
                 self.db_picker_open = !self.db_picker_open;
             }
@@ -359,7 +358,8 @@ impl ZBaseApp {
             AppCommand::SidebarSplit
             | AppCommand::DrawerSplit
             | AppCommand::EditorSplit
-            | AppCommand::ResultScrollTrack => {}
+            | AppCommand::ResultScrollTrack
+            | AppCommand::ExplorerScrollTrack => {}
         }
     }
 
@@ -392,6 +392,7 @@ impl ZBaseApp {
                     tab.scroll_row = (offset / row_h).round() as usize;
                 }
             }
+            AppCommand::ExplorerScrollTrack => self.drag_explorer_scroll(y, rect, ctx),
             _ => {}
         }
     }

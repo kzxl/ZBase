@@ -1,5 +1,5 @@
 use crate::app::command::{AppCommand, DrawerKind};
-use crate::app::state::{ActiveOverlay, RightDrawer};
+use crate::app::state::{ActiveOverlay, ExplorerKindFilter, RightDrawer};
 use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use std::fs;
@@ -256,4 +256,64 @@ fn settings_modal_switches_language_and_theme_and_persists() {
     assert_eq!(app.overlay, ActiveOverlay::None);
 
     let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn object_explorer_filters_by_kind_expands_collapses_and_renders_states() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let full_count = app.visible_explorer_indices().len();
+    let folder_count = app
+        .explorer
+        .iter()
+        .filter(|e| e.node.parent_id.is_none())
+        .count();
+    assert!(app.explorer_leaf_total > 0);
+    assert!(full_count > folder_count);
+    assert!(app.explorer.iter().any(|e| e.node.parent_id.is_none() && e.child_count > 0));
+
+    // Collapse all folds everything down to folder rows; Expand all restores everything.
+    app.dispatch(AppCommand::CollapseAllFolders, &mut ctx);
+    assert_eq!(app.visible_explorer_indices().len(), folder_count);
+    app.dispatch(AppCommand::ExpandAllFolders, &mut ctx);
+    assert_eq!(app.visible_explorer_indices().len(), full_count);
+
+    // Filtering by kind narrows both folders and leaves cleanly.
+    app.dispatch(AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Tables), &mut ctx);
+    assert_eq!(app.explorer_kind_filter, ExplorerKindFilter::Tables);
+    assert!(app.visible_explorer_indices().len() < full_count);
+    assert!(app.visible_explorer_indices().iter().all(|&i| {
+        let item = &app.explorer[i];
+        item.node.parent_id.is_none()
+            || matches!(item.node.kind, zbase_core::CatalogNodeKind::Table)
+    }));
+
+    app.dispatch(AppCommand::SetExplorerKindFilter(ExplorerKindFilter::Views), &mut ctx);
+    assert!(app.visible_explorer_indices().iter().all(|&i| {
+        let item = &app.explorer[i];
+        item.node.parent_id.is_none()
+            || matches!(item.node.kind, zbase_core::CatalogNodeKind::View)
+    }));
+
+    // Unmatched text filter shows empty match state without panicking, and ClearExplorerFilter resets both.
+    app.explorer_filter.value = "__no_such_object_xyz__".into();
+    app.rebuild_visible_explorer();
+    assert_eq!(app.visible_explorer_indices().len(), 0);
+    let _no_match_el = crate::ui::view_app(&app, &ctx);
+
+    app.dispatch(AppCommand::ClearExplorerFilter, &mut ctx);
+    assert_eq!(app.explorer_kind_filter, ExplorerKindFilter::All);
+    assert!(app.explorer_filter.value.is_empty());
+    assert_eq!(app.visible_explorer_indices().len(), full_count);
+
+    // Dragging the explorer scrollbar track safely updates explorer_scroll.
+    app.dispatch_drag(
+        AppCommand::ExplorerScrollTrack,
+        5.0,
+        200.0,
+        zero_ui::Rect::new(0.0, 0.0, 10.0, 260.0),
+        &ctx,
+    );
 }

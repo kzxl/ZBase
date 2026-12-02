@@ -27,6 +27,15 @@ pub struct Strings {
     pub theme_dark: &'static str,
     pub theme_light: &'static str,
     pub config_file_label: &'static str,
+    pub clear_filter: &'static str,
+    pub no_objects: &'static str,
+    pub no_matching_objects: &'static str,
+    pub objects_unit: &'static str,
+    pub filter_all: &'static str,
+    pub filter_tables: &'static str,
+    pub filter_views: &'static str,
+    pub filter_sps: &'static str,
+    pub filter_fns: &'static str,
 }
 
 static EN: Strings = Strings {
@@ -56,6 +65,15 @@ static EN: Strings = Strings {
     theme_dark: "Dark",
     theme_light: "Light",
     config_file_label: "Config",
+    clear_filter: "Clear Filter",
+    no_objects: "No database objects found.",
+    no_matching_objects: "No objects match current filter.",
+    objects_unit: "objects",
+    filter_all: "All",
+    filter_tables: "Tbl",
+    filter_views: "View",
+    filter_sps: "SP",
+    filter_fns: "Fn",
 };
 
 static VI: Strings = Strings {
@@ -85,6 +103,15 @@ static VI: Strings = Strings {
     theme_dark: "Toi",
     theme_light: "Sang",
     config_file_label: "Cau hinh",
+    clear_filter: "Xoa Bo Loc",
+    no_objects: "Khong co doi tuong nao.",
+    no_matching_objects: "Khong co doi tuong khop bo loc.",
+    objects_unit: "doi tuong",
+    filter_all: "Tat",
+    filter_tables: "Bang",
+    filter_views: "View",
+    filter_sps: "SP",
+    filter_fns: "Ham",
 };
 
 pub fn strings(lang: Language) -> &'static Strings {
