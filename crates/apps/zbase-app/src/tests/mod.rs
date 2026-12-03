@@ -1,6 +1,7 @@
 mod advanced_tests;
 mod connect_tests;
 mod grid_tests;
+mod layout_bench_tests;
 mod management_tests;
 mod plan_tests;
 mod ux_tests;
