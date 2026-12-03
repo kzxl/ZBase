@@ -1,4 +1,5 @@
 use super::codec_ext::{from_id_ext, to_id_ext};
+use super::codec_v4::{from_id_v4, to_id_v4};
 use super::tags::*;
 use super::{AppCommand, ConnectField, DrawerKind};
 use crate::app::connect_state::ConnectEnvFilter;
@@ -38,6 +39,8 @@ impl AppCommand {
             Self::SelectConnectKind(DbKind::Sqlite) => TAG_CONNECT_KIND_SQLITE,
             Self::SelectConnectKind(DbKind::Postgres) => TAG_CONNECT_KIND_PG,
             Self::SelectConnectKind(DbKind::Mysql) => TAG_CONNECT_KIND_MYSQL,
+            Self::SelectConnectKind(DbKind::Mongo) => TAG_CONNECT_KIND_MONGO,
+            Self::ToggleConnectKindPicker => TAG_TOGGLE_CONNECT_KIND_PICKER,
             Self::ToggleConnectWindowsAuth => TAG_CONNECT_WIN_AUTH,
             Self::ToggleConnectTrustCert => TAG_CONNECT_TRUST_CERT,
             Self::ToggleConnectReadOnly => TAG_CONNECT_READ_ONLY,
@@ -168,7 +171,10 @@ impl AppCommand {
             Self::CopyMissingIndexDdl(i) => BASE_COPY_MISSING_INDEX + i as u64,
             other => match to_id_ext(other) {
                 Some(id) => id,
-                None => 0,
+                None => match to_id_v4(other) {
+                    Some(id) => id,
+                    None => 0,
+                },
             },
         }
     }
@@ -202,6 +208,8 @@ impl AppCommand {
             TAG_CONNECT_KIND_SQLITE => Some(Self::SelectConnectKind(DbKind::Sqlite)),
             TAG_CONNECT_KIND_PG => Some(Self::SelectConnectKind(DbKind::Postgres)),
             TAG_CONNECT_KIND_MYSQL => Some(Self::SelectConnectKind(DbKind::Mysql)),
+            TAG_CONNECT_KIND_MONGO => Some(Self::SelectConnectKind(DbKind::Mongo)),
+            TAG_TOGGLE_CONNECT_KIND_PICKER => Some(Self::ToggleConnectKindPicker),
             TAG_CONNECT_WIN_AUTH => Some(Self::ToggleConnectWindowsAuth),
             TAG_CONNECT_TRUST_CERT => Some(Self::ToggleConnectTrustCert),
             TAG_CONNECT_READ_ONLY => Some(Self::ToggleConnectReadOnly),
@@ -375,7 +383,10 @@ impl AppCommand {
             x if x >= BASE_COPY_MISSING_INDEX && x < BASE_COPY_MISSING_INDEX + RANGE_LEN => {
                 Some(Self::CopyMissingIndexDdl((x - BASE_COPY_MISSING_INDEX) as usize))
             }
-            other => from_id_ext(other),
+            other => match from_id_ext(other) {
+                Some(cmd) => Some(cmd),
+                None => from_id_v4(other),
+            },
         }
     }
 }

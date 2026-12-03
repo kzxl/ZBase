@@ -5,11 +5,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use zbase_core::{
-    diff_schemas, CatalogNodeKind, ConnectionProfile, DbDriver, DbError, DbKind, DbSession,
-    ObjectDependency, ParameterDef, ParameterDirection, ProgrammableKind, ProgrammableObject,
-    QueryCancelHandle, RuntimeSecret, SchemaDiffReport, TableSchemaInfo,
+    diff_schemas, rewrite_profile_for_tunnel, CatalogNodeKind, ConnectionProfile, DbDriver,
+    DbError, DbKind, DbSession, ObjectDependency, ParameterDef, ParameterDirection,
+    ProgrammableKind, ProgrammableObject, QueryCancelHandle, RuntimeSecret, SchemaDiffReport,
+    SshTunnelGuard, TableSchemaInfo, TunneledSession,
 };
 use zbase_dialect::{compute_benchmark_stats, BenchmarkStats};
+use zbase_mongo::MongoDriver;
 use zbase_mssql::MssqlDriver;
 use zbase_mysql::MysqlDriver;
 use zbase_postgres::PostgresDriver;
@@ -19,11 +21,41 @@ pub(crate) fn open_session(
     profile: &ConnectionProfile,
     secret: &RuntimeSecret,
 ) -> Result<Box<dyn DbSession>, DbError> {
+    if profile.kind != DbKind::Sqlite {
+        if let Some(tunnel_cfg) = profile.ssh_tunnel.as_ref().filter(|t| t.enabled) {
+            let target_port = if profile.port == 0 {
+                profile.kind.default_port()
+            } else {
+                profile.port
+            };
+            let guard = SshTunnelGuard::start(
+                tunnel_cfg,
+                &profile.host,
+                target_port,
+                secret.ssh_secret.as_deref(),
+            )?;
+            let rewritten = rewrite_profile_for_tunnel(profile, guard.local_port())?;
+            let inner = open_direct_session(&rewritten, secret)?;
+            return Ok(Box::new(TunneledSession::new(
+                inner,
+                profile.clone(),
+                guard,
+            )));
+        }
+    }
+    open_direct_session(profile, secret)
+}
+
+fn open_direct_session(
+    profile: &ConnectionProfile,
+    secret: &RuntimeSecret,
+) -> Result<Box<dyn DbSession>, DbError> {
     match profile.kind {
         DbKind::Mssql => MssqlDriver.connect_with_secret(profile, secret),
         DbKind::Mysql => MysqlDriver.connect_with_secret(profile, secret),
         DbKind::Postgres => PostgresDriver.connect_with_secret(profile, secret),
         DbKind::Sqlite => SqliteDriver.connect_with_secret(profile, secret),
+        DbKind::Mongo => MongoDriver.connect_with_secret(profile, secret),
     }
 }
 
@@ -48,6 +80,7 @@ pub(crate) fn handle_connect(
         .list_databases()
         .unwrap_or_else(|_| vec![profile.database.clone()]);
 
+    let active_db = sess.profile().database.clone();
     let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
     let env = profile.env;
     *session_slot = Some(sess);
@@ -58,7 +91,7 @@ pub(crate) fn handle_connect(
         label,
         env,
         kind: profile.kind,
-        database: profile.database.clone(),
+        database: active_db,
         read_only: profile.read_only,
         databases,
         nodes,

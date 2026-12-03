@@ -62,21 +62,25 @@ impl ZBaseApp {
         let Some(profile) = candidate else {
             return false;
         };
+        let mut secret = RuntimeSecret::empty();
         if !profile.requires_password() {
             self.pending_vault_op = None;
-            self.connect_with_profile(profile, RuntimeSecret::empty());
+            self.resolve_ssh_vault_secret(&profile, &mut secret);
+            self.connect_with_profile(profile, secret);
             return true;
         }
         if profile.save_password {
             if let Some(pw) = self.load_vault_password(&profile.id) {
+                secret.password = Some(pw.clone());
+                self.resolve_ssh_vault_secret(&profile, &mut secret);
                 self.pending_vault_op = Some(PendingVaultOp {
                     profile_id: profile.id.clone(),
                     apply_vault_change: false,
                     save_password: true,
-                    password: Some(pw.clone()),
+                    password: Some(pw),
                     reopen_prompt_on_auth_fail: true,
                 });
-                self.connect_with_profile(profile, RuntimeSecret::with_password(pw));
+                self.connect_with_profile(profile, secret);
                 return true;
             }
         }

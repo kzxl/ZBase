@@ -164,6 +164,9 @@ pub(crate) fn parse_mysql_args(
         pinned: false,
         last_used_at: None,
         save_password: false,
+        ssl_mode: zbase_core::SslMode::Prefer,
+        ca_cert_path: None,
+        ssh_tunnel: None,
     };
     Ok((profile, secret, action, rest))
 }

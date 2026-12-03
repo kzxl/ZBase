@@ -2,9 +2,11 @@ use crate::catalog::{
     CatalogNode, DbKind, EnvTier, ObjectDependency, ProgrammableKind, ProgrammableObject,
     TableSchemaInfo,
 };
+use crate::driver_uri::{is_mongo_uri, mask_uri_credentials, strip_uri_credentials};
 use crate::error::DbError;
 pub use crate::guard::EnvGuard;
 use crate::monitor::{DbaMonitorSnapshot, QueryCancelHandle};
+use crate::ssh_tunnel::{SshTunnelConfig, SslMode};
 use crate::value::{QueryOutput, ResultSet};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -42,6 +44,12 @@ pub struct ConnectionProfile {
     pub last_used_at: Option<u64>,
     #[serde(default)]
     pub save_password: bool,
+    #[serde(default)]
+    pub ssl_mode: SslMode,
+    #[serde(default)]
+    pub ca_cert_path: Option<String>,
+    #[serde(default)]
+    pub ssh_tunnel: Option<SshTunnelConfig>,
 }
 
 impl ConnectionProfile {
@@ -61,6 +69,9 @@ impl ConnectionProfile {
             pinned: false,
             last_used_at: None,
             save_password: false,
+            ssl_mode: SslMode::Disable,
+            ca_cert_path: None,
+            ssh_tunnel: None,
         }
     }
 
@@ -91,6 +102,48 @@ impl ConnectionProfile {
             pinned: false,
             last_used_at: None,
             save_password: false,
+            ssl_mode: SslMode::Prefer,
+            ca_cert_path: None,
+            ssh_tunnel: None,
+        }
+    }
+
+    pub fn mongo(
+        name: impl Into<String>,
+        host: impl Into<String>,
+        port: u16,
+        database: impl Into<String>,
+        env: EnvTier,
+        auth: AuthMode,
+        trust_cert: bool,
+    ) -> Self {
+        let name_s = name.into();
+        let host_s = host.into();
+        let db_s = database.into();
+        let safe_host = strip_uri_credentials(&host_s);
+        let id = if is_mongo_uri(&host_s) {
+            format!("mongo:{safe_host}/{db_s}")
+        } else {
+            format!("mongo:{host_s}:{port}/{db_s}")
+        };
+        Self {
+            id,
+            name: name_s,
+            kind: DbKind::Mongo,
+            host: host_s,
+            port,
+            database: db_s,
+            env,
+            read_only: false,
+            auth,
+            trust_cert,
+            instance_name: None,
+            pinned: false,
+            last_used_at: None,
+            save_password: false,
+            ssl_mode: SslMode::Prefer,
+            ca_cert_path: None,
+            ssh_tunnel: None,
         }
     }
 
@@ -102,12 +155,33 @@ impl ConnectionProfile {
         if self.kind == DbKind::Sqlite {
             return self.host.clone();
         }
+        if self.kind == DbKind::Mongo && is_mongo_uri(&self.host) {
+            let masked = mask_uri_credentials(&self.host);
+            let mut out = if self.database.trim().is_empty() {
+                masked
+            } else {
+                format!("{masked}/{}", self.database.trim())
+            };
+            if let AuthMode::SqlPassword { username } = &self.auth {
+                if !username.is_empty() {
+                    out.push_str(" · ");
+                    out.push_str(username);
+                }
+            }
+            return out;
+        }
         let mut out = match self.instance_name.as_deref() {
-            Some(inst) if !inst.is_empty() => {
+            Some(inst) if !inst.is_empty() && self.kind == DbKind::Mssql => {
                 format!("{}\\{}:{}/{}", self.host, inst, self.port, self.database)
             }
             _ => format!("{}:{}/{}", self.host, self.port, self.database),
         };
+        if let Some(inst) = self.instance_name.as_deref() {
+            if !inst.is_empty() && self.kind == DbKind::Mongo {
+                out.push_str(" · authSource=");
+                out.push_str(inst);
+            }
+        }
         match &self.auth {
             AuthMode::WindowsIntegrated => out.push_str(" · SSPI"),
             AuthMode::SqlPassword { username } if !username.is_empty() => {
@@ -131,7 +205,16 @@ impl ConnectionProfile {
         let mut base = if kind == DbKind::Sqlite {
             format!("sqlite:{host}")
         } else {
-            let mut s = format!("{}:{host}:{port}/{database}", kind.as_str());
+            let host_key = if kind == DbKind::Mongo && is_mongo_uri(host) {
+                strip_uri_credentials(host)
+            } else {
+                host.to_string()
+            };
+            let mut s = if kind == DbKind::Mongo && is_mongo_uri(host) {
+                format!("{}:{host_key}/{database}", kind.as_str())
+            } else {
+                format!("{}:{host_key}:{port}/{database}", kind.as_str())
+            };
             if let Some(inst) = instance.filter(|i| !i.is_empty()) {
                 s.push('/');
                 s.push_str(inst);
@@ -161,16 +244,21 @@ impl ConnectionProfile {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct RuntimeSecret {
     pub password: Option<String>,
+    pub ssh_secret: Option<String>,
 }
 
 impl RuntimeSecret {
     pub fn empty() -> Self {
-        Self { password: None }
+        Self {
+            password: None,
+            ssh_secret: None,
+        }
     }
 
     pub fn with_password(password: impl Into<String>) -> Self {
         Self {
             password: Some(password.into()),
+            ssh_secret: None,
         }
     }
 }
@@ -315,18 +403,10 @@ mod tests {
         let profiles = vec![
             ConnectionProfile::sqlite_memory("local"),
             ConnectionProfile::mssql(
-                "ERP Prod",
-                "10.0.0.5",
-                1433,
-                "ERP_DB",
-                EnvTier::Prod,
-                AuthMode::SqlPassword {
-                    username: "sa".into(),
-                },
-                true,
+                "ERP Prod", "10.0.0.5", 1433, "ERP_DB", EnvTier::Prod,
+                AuthMode::SqlPassword { username: "sa".into() }, true,
             ),
         ];
-
         save_profiles(&path, &profiles).expect("save profiles");
         let loaded = load_profiles(&path).expect("load profiles");
         assert_eq!(loaded, profiles);
@@ -335,10 +415,30 @@ mod tests {
         let legacy = r#"[{"id":"mssql:10.0.0.5:1433/DB","name":"Legacy","kind":"Mssql","host":"10.0.0.5","port":1433,"database":"DB","env":"Prod","read_only":true,"auth":{"SqlPassword":{"username":"ro"}},"trust_cert":true}]"#;
         let parsed: Vec<ConnectionProfile> = serde_json::from_str(legacy).expect("legacy json");
         assert!(!parsed[0].pinned && parsed[0].last_used_at.is_none() && !parsed[0].save_password && parsed[0].requires_password());
+        assert_eq!(parsed[0].ssl_mode, SslMode::Prefer);
+        assert!(parsed[0].ssh_tunnel.is_none());
         assert_eq!(parsed[0].display_subtitle(), "10.0.0.5:1433/DB · ro");
         let id1 = ConnectionProfile::make_unique_id(DbKind::Mssql, "h", 1433, "d", Some("SQLEXPRESS"), "sa", &[]);
         let id2 = ConnectionProfile::make_unique_id(DbKind::Mssql, "h", 1433, "d", Some("SQLEXPRESS"), "sa", &[&id1]);
         assert_eq!(id1, "mssql:h:1433/d/SQLEXPRESS@sa");
         assert_eq!(id2, "mssql:h:1433/d/SQLEXPRESS@sa-2");
+
+        let mut mongo_prof = ConnectionProfile::mongo(
+            "Atlas",
+            "mongodb+srv://admin:s3cr3t@cluster0.example.mongodb.net/?retryWrites=true",
+            27017,
+            "orders",
+            EnvTier::Staging,
+            AuthMode::None,
+            false,
+        );
+        assert_eq!(mongo_prof.kind, DbKind::Mongo);
+        assert!(!mongo_prof.id.contains("s3cr3t"));
+        let sub = mongo_prof.display_subtitle();
+        assert!(sub.contains("admin:***@cluster0.example.mongodb.net"));
+        assert!(!sub.contains("s3cr3t"));
+        mongo_prof.host = "127.0.0.1".into();
+        mongo_prof.instance_name = Some("admin".into());
+        assert_eq!(mongo_prof.display_subtitle(), "127.0.0.1:27017/orders · authSource=admin");
     }
 }

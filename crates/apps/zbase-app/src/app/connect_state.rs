@@ -1,5 +1,6 @@
 use super::command::ConnectField;
-use zbase_core::{AuthMode, ConnectionProfile, DbKind, EnvTier, RuntimeSecret};
+use super::v4::connect_ext::SshFormState;
+use zbase_core::{AuthMode, ConnectionProfile, DbKind, EnvTier, RuntimeSecret, SslMode};
 use zero_ui::TextInputState;
 
 pub const QC_VISIBLE_CAP: usize = 7;
@@ -70,6 +71,7 @@ pub struct ConnectFormState {
     pub password_state: PasswordState,
     pub stored_binding: Option<(String, String)>,
     pub db_kind: DbKind,
+    pub kind_picker_open: bool,
     pub host: TextInputState,
     pub port: TextInputState,
     pub database: TextInputState,
@@ -83,6 +85,9 @@ pub struct ConnectFormState {
     pub focused_field: ConnectField,
     pub testing: bool,
     pub test_status: Option<(bool, String)>,
+    pub ssl_mode: SslMode,
+    pub ca_cert_path: TextInputState,
+    pub ssh: SshFormState,
 }
 
 impl Default for ConnectFormState {
@@ -100,6 +105,7 @@ impl Default for ConnectFormState {
             password_state: PasswordState::Empty,
             stored_binding: None,
             db_kind: DbKind::Mssql,
+            kind_picker_open: false,
             host: input_with("127.0.0.1", false),
             port: input_with("1433", false),
             database: input_with("master", false),
@@ -113,6 +119,9 @@ impl Default for ConnectFormState {
             focused_field: ConnectField::Host,
             testing: false,
             test_status: None,
+            ssl_mode: SslMode::Prefer,
+            ca_cert_path: input_with("", false),
+            ssh: SshFormState::default(),
         };
         form.focus_field(ConnectField::Host);
         form
@@ -121,6 +130,7 @@ impl Default for ConnectFormState {
 
 impl ConnectFormState {
     pub fn focus_field(&mut self, field: ConnectField) {
+        self.kind_picker_open = false;
         self.focused_field = field;
         self.name.set_focused(field == ConnectField::Name);
         self.filter.set_focused(field == ConnectField::Filter);
@@ -131,9 +141,11 @@ impl ConnectFormState {
         self.password.set_focused(field == ConnectField::Password);
         self.instance_name
             .set_focused(field == ConnectField::Instance);
+        self.focus_v4_fields(field);
     }
 
     pub fn clear_all_focus(&mut self) {
+        self.kind_picker_open = false;
         self.name.set_focused(false);
         self.filter.set_focused(false);
         self.host.set_focused(false);
@@ -142,6 +154,7 @@ impl ConnectFormState {
         self.username.set_focused(false);
         self.password.set_focused(false);
         self.instance_name.set_focused(false);
+        self.clear_v4_focus();
     }
 
     pub fn active_input_mut(&mut self) -> (&mut TextInputState, ConnectField) {
@@ -155,31 +168,65 @@ impl ConnectFormState {
             ConnectField::Username => &mut self.username,
             ConnectField::Password => &mut self.password,
             ConnectField::Instance => &mut self.instance_name,
+            ConnectField::CaCert => &mut self.ca_cert_path,
+            ConnectField::SshHost => &mut self.ssh.host,
+            ConnectField::SshPort => &mut self.ssh.port,
+            ConnectField::SshUser => &mut self.ssh.username,
+            ConnectField::SshKeyPath => &mut self.ssh.key_path,
+            ConnectField::SshSecret => &mut self.ssh.secret,
         };
         (state, f)
     }
 
+    pub fn select_kind(&mut self, kind: DbKind) {
+        self.kind_picker_open = false;
+        self.db_kind = kind;
+        if kind != DbKind::Mssql {
+            self.windows_auth = false;
+        }
+        if kind == DbKind::Sqlite {
+            if self.host.value == "127.0.0.1" {
+                set_input_text(&mut self.host, ":memory:");
+            }
+            return;
+        }
+        if self.host.value == ":memory:" {
+            set_input_text(&mut self.host, "127.0.0.1");
+        }
+        if matches!(self.port.value.as_str(), "" | "0" | "1433" | "5432" | "3306" | "27017") {
+            set_input_text(&mut self.port, &kind.default_port().to_string());
+        }
+        if matches!(self.database.value.as_str(), "" | "master" | "postgres" | "mysql" | "test" | "main") {
+            let db = match kind {
+                DbKind::Mssql => "master",
+                DbKind::Postgres => "postgres",
+                DbKind::Mysql => "mysql",
+                DbKind::Mongo => "test",
+                DbKind::Sqlite => "main",
+            };
+            set_input_text(&mut self.database, db);
+        }
+        if matches!(self.username.value.as_str(), "" | "sa" | "postgres" | "root") {
+            let user = match kind {
+                DbKind::Mssql => "sa",
+                DbKind::Postgres => "postgres",
+                DbKind::Mysql => "root",
+                DbKind::Mongo | DbKind::Sqlite => "",
+            };
+            set_input_text(&mut self.username, user);
+        }
+    }
+
     pub fn step_field(&mut self, forward: bool) {
+        use ConnectField as F;
         let fields: &[ConnectField] = if self.db_kind == DbKind::Sqlite {
-            &[ConnectField::Name, ConnectField::Host]
-        } else if self.windows_auth {
-            &[
-                ConnectField::Name,
-                ConnectField::Host,
-                ConnectField::Port,
-                ConnectField::Database,
-                ConnectField::Instance,
-            ]
+            &[F::Name, F::Host]
+        } else if self.db_kind == DbKind::Mssql && self.windows_auth {
+            &[F::Name, F::Host, F::Port, F::Database, F::Instance]
+        } else if matches!(self.db_kind, DbKind::Mssql | DbKind::Mongo) {
+            &[F::Name, F::Host, F::Port, F::Database, F::Instance, F::Username, F::Password]
         } else {
-            &[
-                ConnectField::Name,
-                ConnectField::Host,
-                ConnectField::Port,
-                ConnectField::Database,
-                ConnectField::Instance,
-                ConnectField::Username,
-                ConnectField::Password,
-            ]
+            &[F::Name, F::Host, F::Port, F::Database, F::Username, F::Password]
         };
         let pos = fields
             .iter()
@@ -204,7 +251,7 @@ impl ConnectFormState {
         self.db_kind = profile.kind;
         self.host = input_with(&profile.host, false);
         let port_str = if profile.port == 0 {
-            "1433".to_string()
+            profile.kind.default_port().to_string()
         } else {
             profile.port.to_string()
         };
@@ -250,6 +297,7 @@ impl ConnectFormState {
         }
         self.testing = false;
         self.test_status = None;
+        self.sync_v4_from_profile(profile, cached_secret);
         if profile.requires_password() && self.password_state == PasswordState::Empty {
             self.focus_field(ConnectField::Password);
         } else {
@@ -312,10 +360,18 @@ impl ConnectFormState {
             return (p, RuntimeSecret::empty());
         }
 
-        let port = self.port.value.trim().parse::<u16>().unwrap_or(1433);
+        let port = self
+            .port
+            .value
+            .trim()
+            .parse::<u16>()
+            .unwrap_or_else(|_| self.db_kind.default_port());
         let user_trimmed = self.username.value.trim().to_string();
-        let (auth, secret) = if self.windows_auth {
+        let win_auth = self.db_kind == DbKind::Mssql && self.windows_auth;
+        let (auth, secret) = if win_auth {
             (AuthMode::WindowsIntegrated, RuntimeSecret::empty())
+        } else if self.db_kind == DbKind::Mongo && user_trimmed.is_empty() {
+            (AuthMode::None, RuntimeSecret::empty())
         } else {
             let sec = if self.password_state != PasswordState::StoredUnchanged
                 && !self.password.value.is_empty()
@@ -353,28 +409,20 @@ impl ConnectFormState {
             auth,
             self.trust_cert,
         );
+        profile.kind = self.db_kind;
         profile.read_only = self.read_only;
         profile.instance_name = inst_opt.clone();
         profile.pinned = pinned;
         profile.last_used_at = last_used_at;
-        profile.save_password =
-            self.db_kind != DbKind::Sqlite && !self.windows_auth && self.remember_password;
-        let auth_user = if self.windows_auth {
-            "sspi"
-        } else {
-            user_trimmed.as_str()
-        };
+        profile.save_password = profile.requires_password() && self.remember_password;
+        let auth_user = if win_auth { "sspi" } else { user_trimmed.as_str() };
         profile.id = self.editing_profile_id.clone().unwrap_or_else(|| {
             ConnectionProfile::make_unique_id(
-                self.db_kind,
-                &host,
-                port,
-                &db,
-                inst_opt.as_deref(),
-                auth_user,
-                existing_ids,
+                self.db_kind, &host, port, &db, inst_opt.as_deref(), auth_user, existing_ids,
             )
         });
+        let mut secret = secret;
+        self.apply_v4_to_profile_and_secret(&mut profile, &mut secret);
         (profile, secret)
     }
 }
@@ -385,4 +433,9 @@ pub(crate) fn input_with(val: &str, password: bool) -> TextInputState {
     s.cursor = s.value.len();
     s.password = password;
     s
+}
+
+fn set_input_text(state: &mut TextInputState, val: &str) {
+    state.value = val.to_string();
+    state.cursor = state.value.len();
 }

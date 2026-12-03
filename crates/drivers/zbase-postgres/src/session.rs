@@ -1,5 +1,6 @@
 use crate::decode::{map_pg_err, ColumnarResultBuilder};
 use crate::schema::inspect_postgres_table;
+use crate::tls::{build_rustls_config, MakeRustlsConnect};
 use futures_util::TryStreamExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,7 +11,7 @@ use tokio_postgres::{CancelToken, Client, Config, NoTls};
 use zbase_core::{
     AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession,
     DbaMonitorSnapshot, EnvGuard, MessageSeverity, ProgrammableExt, QueryCancelHandle,
-    QueryMessage, QueryOutput, ResultSet, RuntimeSecret, TableSchemaInfo,
+    QueryMessage, QueryOutput, ResultSet, RuntimeSecret, SslMode, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -74,14 +75,56 @@ impl PostgresSession {
             .build()
             .map_err(|e| DbError::Connection(e.to_string()))?;
 
+        let ssl_mode = profile.ssl_mode;
+        let trust_cert = profile.trust_cert;
+        let ca_path = profile.ca_cert_path.clone();
         let client = rt.block_on(async move {
-            let (client, connection) = config
-                .connect(NoTls)
-                .await
-                .map_err(|e| DbError::Connection(e.to_string()))?;
-            tokio::spawn(async move {
-                let _ = connection.await;
-            });
+            let client = match ssl_mode {
+                SslMode::Disable => {
+                    let (c, conn) = config
+                        .connect(NoTls)
+                        .await
+                        .map_err(|e| DbError::Connection(e.to_string()))?;
+                    tokio::spawn(async move {
+                        let _ = conn.await;
+                    });
+                    c
+                }
+                SslMode::Prefer => {
+                    let tls_cfg =
+                        build_rustls_config(ssl_mode, trust_cert, ca_path.as_deref())?;
+                    match config.connect(MakeRustlsConnect::new(tls_cfg)).await {
+                        Ok((c, conn)) => {
+                            tokio::spawn(async move {
+                                let _ = conn.await;
+                            });
+                            c
+                        }
+                        Err(_) => {
+                            let (c, conn) = config
+                                .connect(NoTls)
+                                .await
+                                .map_err(|e| DbError::Connection(e.to_string()))?;
+                            tokio::spawn(async move {
+                                let _ = conn.await;
+                            });
+                            c
+                        }
+                    }
+                }
+                SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull => {
+                    let tls_cfg =
+                        build_rustls_config(ssl_mode, trust_cert, ca_path.as_deref())?;
+                    let (c, conn) = config
+                        .connect(MakeRustlsConnect::new(tls_cfg))
+                        .await
+                        .map_err(|e| DbError::Connection(e.to_string()))?;
+                    tokio::spawn(async move {
+                        let _ = conn.await;
+                    });
+                    c
+                }
+            };
             Ok::<Client, DbError>(client)
         })?;
         let cancel_token = client.cancel_token();
@@ -520,6 +563,9 @@ mod tests {
             pinned: false,
             last_used_at: None,
             save_password: false,
+            ssl_mode: SslMode::Prefer,
+            ca_cert_path: None,
+            ssh_tunnel: None,
         };
         let cfg = build_postgres_config(&prof, &RuntimeSecret::with_password("pw")).expect("cfg");
         assert_eq!(cfg.get_ports(), &[5432]);

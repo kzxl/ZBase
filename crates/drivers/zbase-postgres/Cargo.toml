@@ -9,7 +9,11 @@ description = "Pure-Rust PostgreSQL driver (tokio-postgres) with schema inspecto
 
 [dependencies]
 futures-util = { workspace = true }
+rustls = { workspace = true }
+rustls-pki-types = { workspace = true }
 tokio = { workspace = true }
 tokio-postgres = { workspace = true }
+tokio-rustls = { workspace = true }
+webpki-roots = { workspace = true }
 zbase-core = { workspace = true }
 zbase-dialect = { workspace = true }

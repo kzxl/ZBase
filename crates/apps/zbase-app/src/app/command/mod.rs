@@ -2,9 +2,11 @@ mod codec;
 mod codec_ext;
 mod codec_ext2;
 mod codec_v3;
+mod codec_v4;
 mod tags;
 mod tags_ext;
 mod tags_v3;
+mod tags_v4;
 
 use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
@@ -31,6 +33,12 @@ pub enum ConnectField {
     Username,
     Password,
     Instance,
+    CaCert,
+    SshHost,
+    SshPort,
+    SshUser,
+    SshKeyPath,
+    SshSecret,
 }
 
 /// Single bijective command enum mapping every UI interaction and hotkey (`A1`).
@@ -50,6 +58,7 @@ pub enum AppCommand {
     OpenConnectModal,
     SubmitConnect,
     SelectConnectKind(DbKind),
+    ToggleConnectKindPicker,
     ToggleConnectWindowsAuth,
     ToggleConnectTrustCert,
     ToggleConnectReadOnly,
@@ -268,6 +277,13 @@ pub enum AppCommand {
     FocusGoToRowInput,
     BrowseTableVirtual,
     StopStreamingQuery,
+    ToggleToolsMenu,
+    CycleConnectSslMode,
+    ToggleSshSection,
+    ToggleSshEnabled,
+    CycleSshAuthKind,
+    ToggleSshSaveSecret,
+    ToggleSshSecretMask,
 }
 
 impl AppCommand {
@@ -277,6 +293,10 @@ impl AppCommand {
 
     pub const fn is_v3_command(self) -> bool {
         codec_v3::to_id_v3(self).is_some()
+    }
+
+    pub const fn is_v4_command(self) -> bool {
+        codec_v4::to_id_v4(self).is_some()
     }
 
     pub const fn is_advanced_command(self) -> bool {

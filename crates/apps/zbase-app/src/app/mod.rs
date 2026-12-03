@@ -21,6 +21,7 @@ mod update_ops;
 mod v2_ops;
 pub mod v2_state;
 pub mod v3;
+pub mod v4;
 pub mod vault_ops;
 mod workspace_ops;
 
@@ -76,6 +77,7 @@ pub struct ZBaseApp {
     pub active_read_only: bool,
     pub available_databases: Vec<String>,
     pub db_picker_open: bool,
+    pub tools_menu_open: bool,
     pub quick_search: QuickSearchState,
     pub quick_connect: QuickConnectState,
     pub history: HistoryModalState,
@@ -143,6 +145,7 @@ impl ZBaseApp {
             active_read_only: false,
             available_databases: vec!["ERP_DEV".into()],
             db_picker_open: false,
+            tools_menu_open: false,
             quick_search: QuickSearchState::default(),
             quick_connect: QuickConnectState::default(),
             history: HistoryModalState::default(),
@@ -241,8 +244,12 @@ impl ZApplication for ZBaseApp {
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
-        if self.v2.context_menu.is_some() && matches!(event, AppEvent::KeyPress(KeyCode::Escape)) {
+        if (self.v2.context_menu.is_some() || self.tools_menu_open || self.db_picker_open)
+            && matches!(event, AppEvent::KeyPress(KeyCode::Escape))
+        {
             self.v2.context_menu = None;
+            self.tools_menu_open = false;
+            self.db_picker_open = false;
             return;
         }
         if matches!(self.overlay, ActiveOverlay::SnippetsModal)

@@ -4,7 +4,7 @@ use super::state::{ActiveOverlay, NoticeBanner, SessionState};
 use super::vault_ops::PendingVaultOp;
 use super::ZBaseApp;
 use std::time::{SystemTime, UNIX_EPOCH};
-use zbase_core::{save_profiles, ConnectionProfile, DbKind, EnvTier, RuntimeSecret};
+use zbase_core::{save_profiles, ConnectionProfile, EnvTier, RuntimeSecret};
 use zero_ui::{scroll_offset_from_pointer, AppEvent, KeyCode, Rect, StatusTone, UiContext};
 
 impl ZBaseApp {
@@ -54,13 +54,10 @@ impl ZBaseApp {
         profile: ConnectionProfile,
         secret: RuntimeSecret,
     ) {
-        if secret
-            .password
-            .as_deref()
-            .is_some_and(|pw| !pw.is_empty())
+        if secret.password.as_deref().is_some_and(|pw| !pw.is_empty())
+            || secret.ssh_secret.as_deref().is_some_and(|s| !s.is_empty())
         {
-            self.session_secrets
-                .insert(profile.id.clone(), secret.clone());
+            self.session_secrets.insert(profile.id.clone(), secret.clone());
         }
         let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
         self.overlay = ActiveOverlay::None;
@@ -104,6 +101,7 @@ impl ZBaseApp {
         }
         if self.connect_form.save_on_connect {
             self.connect_form.editing_profile_id = Some(profile.id.clone());
+            self.persist_ssh_vault_secret(&profile, &secret);
             self.upsert_saved_profile(profile.clone());
         }
         self.pending_vault_op = if profile.requires_password() {
@@ -141,11 +139,9 @@ impl ZBaseApp {
         let name = profile.name.clone();
         self.connect_form.editing_profile_id = Some(profile.id.clone());
         let vault_ok = self.save_form_vault_secret(&mut profile, &secret);
-        if profile.requires_password()
-            && secret
-                .password
-                .as_deref()
-                .is_some_and(|pw| !pw.is_empty())
+        self.persist_ssh_vault_secret(&profile, &secret);
+        if (profile.requires_password() && secret.password.as_deref().is_some_and(|pw| !pw.is_empty()))
+            || secret.ssh_secret.as_deref().is_some_and(|s| !s.is_empty())
         {
             self.session_secrets.insert(profile.id.clone(), secret);
         }
@@ -165,6 +161,7 @@ impl ZBaseApp {
         let removed = self.saved_profiles.remove(idx);
         self.session_secrets.remove(&removed.id);
         let _ = self.secret_vault().remove(&removed.id);
+        self.remove_ssh_vault_secret(&removed.id);
         if self.connect_form.editing_profile_id.as_deref() == Some(removed.id.as_str()) {
             self.connect_form.editing_profile_id = None;
             self.connect_form.password.clear();
@@ -245,6 +242,9 @@ impl ZBaseApp {
         cmd: AppCommand,
         ctx: &mut UiContext,
     ) -> bool {
+        if !matches!(cmd, AppCommand::ToggleConnectKindPicker) {
+            self.connect_form.kind_picker_open = false;
+        }
         match cmd {
             AppCommand::OpenConnectModal => self.open_connect_modal(ctx),
             AppCommand::ToggleQuickConnect => self.toggle_quick_connect(ctx),
@@ -301,15 +301,9 @@ impl ZBaseApp {
                 let field = self.connect_form.focused_field;
                 ctx.set_focus(Some(AppCommand::FocusConnectField(field).to_id()));
             }
-            AppCommand::SelectConnectKind(kind) => {
-                self.connect_form.db_kind = kind;
-                if kind == DbKind::Sqlite && self.connect_form.host.value == "127.0.0.1" {
-                    self.connect_form.host.value = ":memory:".into();
-                    self.connect_form.host.cursor = self.connect_form.host.value.len();
-                } else if kind == DbKind::Mssql && self.connect_form.host.value == ":memory:" {
-                    self.connect_form.host.value = "127.0.0.1".into();
-                    self.connect_form.host.cursor = self.connect_form.host.value.len();
-                }
+            AppCommand::SelectConnectKind(kind) => self.connect_form.select_kind(kind),
+            AppCommand::ToggleConnectKindPicker => {
+                self.connect_form.kind_picker_open = !self.connect_form.kind_picker_open;
             }
             AppCommand::ToggleConnectWindowsAuth => {
                 self.connect_form.windows_auth = !self.connect_form.windows_auth;
@@ -364,6 +358,10 @@ impl ZBaseApp {
     ) -> bool {
         match event {
             AppEvent::KeyPress(KeyCode::Escape) => {
+                if self.connect_form.kind_picker_open {
+                    self.connect_form.kind_picker_open = false;
+                    return true;
+                }
                 self.dispatch(AppCommand::CloseOverlay, ctx);
                 return true;
             }

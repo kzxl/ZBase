@@ -14,6 +14,7 @@ pub mod monitor;
 mod programmable;
 mod schema;
 pub mod session;
+pub mod tls;
 
 pub use session::{build_postgres_config, PostgresSession, DEFAULT_MAX_ROWS};
 use zbase_core::{ConnectionProfile, DbDriver, DbError, DbKind, DbSession, RuntimeSecret};

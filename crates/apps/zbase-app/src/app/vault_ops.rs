@@ -35,25 +35,30 @@ impl ZBaseApp {
     pub(crate) fn resolve_form_secret(
         &mut self,
         profile: &ConnectionProfile,
-        form_secret: RuntimeSecret,
+        mut form_secret: RuntimeSecret,
     ) -> Result<(RuntimeSecret, bool), ()> {
-        if !profile.requires_password() {
-            return Ok((RuntimeSecret::empty(), false));
-        }
-        if self.connect_form.password_state == PasswordState::StoredUnchanged {
+        let ssh_sec = form_secret.ssh_secret.take();
+        let (mut out, from_vault) = if !profile.requires_password() {
+            (RuntimeSecret::empty(), false)
+        } else if self.connect_form.password_state == PasswordState::StoredUnchanged {
             if let Some(pw) = self.load_vault_password(&profile.id) {
-                return Ok((RuntimeSecret::with_password(pw), true));
+                (RuntimeSecret::with_password(pw), true)
+            } else {
+                self.connect_form.password_state = PasswordState::Empty;
+                self.connect_form.stored_binding = None;
+                self.connect_form.focus_field(ConnectField::Password);
+                self.notice = Some(NoticeBanner {
+                    message: "Saved password unavailable; please re-enter password.".into(),
+                    tone: StatusTone::Warning,
+                });
+                return Err(());
             }
-            self.connect_form.password_state = PasswordState::Empty;
-            self.connect_form.stored_binding = None;
-            self.connect_form.focus_field(ConnectField::Password);
-            self.notice = Some(NoticeBanner {
-                message: "Saved password unavailable; please re-enter password.".into(),
-                tone: StatusTone::Warning,
-            });
-            return Err(());
-        }
-        Ok((form_secret, false))
+        } else {
+            (form_secret, false)
+        };
+        out.ssh_secret = ssh_sec;
+        self.resolve_ssh_vault_secret(profile, &mut out);
+        Ok((out, from_vault))
     }
 
     pub(crate) fn reveal_stored_password(&mut self) {
@@ -245,6 +250,8 @@ impl ZBaseApp {
     pub(crate) fn on_connect_field_edited(&mut self, field: ConnectField) {
         if field == ConnectField::Filter {
             self.connect_form.list_scroll = 0;
+        } else if field == ConnectField::SshSecret {
+            self.connect_form.ssh.secret_stored_unchanged = false;
         } else if field == ConnectField::Password
             && self.connect_form.password_state == PasswordState::StoredUnchanged
         {

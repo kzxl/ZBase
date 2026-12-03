@@ -49,10 +49,14 @@ impl ZBaseApp {
 
     pub fn dispatch(&mut self, cmd: AppCommand, ctx: &mut UiContext) {
         self.v2.context_menu = None;
+        if !matches!(cmd, AppCommand::ToggleToolsMenu) {
+            self.tools_menu_open = false;
+        }
         match cmd {
             cmd @ (AppCommand::OpenConnectModal
             | AppCommand::SubmitConnect
             | AppCommand::SelectConnectKind(_)
+            | AppCommand::ToggleConnectKindPicker
             | AppCommand::ToggleConnectWindowsAuth
             | AppCommand::ToggleConnectTrustCert
             | AppCommand::ToggleConnectReadOnly
@@ -348,6 +352,9 @@ impl ZBaseApp {
             | AppCommand::ResultHScrollTrack
             | AppCommand::ResizeResultCol(_)
             | AppCommand::ExplorerScrollTrack => {}
+            other if other.is_v4_command() => {
+                self.dispatch_v4_command(other, ctx);
+            }
             other if other.is_v2_command() => {
                 self.dispatch_v2_command(other, ctx);
             }
@@ -365,10 +372,11 @@ impl ZBaseApp {
             }
             AppCommand::DrawerSplit => {
                 let w = ctx.window_size.0;
-                self.drawer_width = (w - x).clamp(240.0, 560.0);
+                self.drawer_width =
+                    (w - crate::ui::activity_rail::ACTIVITY_RAIL_WIDTH - x).clamp(240.0, 560.0);
             }
             AppCommand::EditorSplit => {
-                self.editor_rows = ((y - 118.0) / 18.0).round().clamp(4.0, 24.0) as usize;
+                self.editor_rows = ((y - 154.0) / 18.0).round().clamp(4.0, 24.0) as usize;
             }
             AppCommand::ResultScrollTrack => {
                 let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
@@ -396,11 +404,7 @@ impl ZBaseApp {
         let schema = item.node.badge.clone().unwrap_or_else(|| "dbo".into());
         let kind = item.node.kind;
         if matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
-            let preview_sql = if schema == "main" {
-                format!("SELECT * FROM {label} LIMIT 100;")
-            } else {
-                format!("SELECT TOP 100 * FROM [{schema}].[{label}];")
-            };
+            let preview_sql = super::explorer_ops::build_preview_query(self.active_db_kind, &schema, &label);
             self.open_or_replace_tab(format!("{label} (Preview)"), preview_sql);
             self.trigger_run_query();
             self.inspect_table(&schema, &label);

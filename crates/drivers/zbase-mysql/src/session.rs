@@ -1,7 +1,8 @@
 use crate::decode::{map_mysql_err, ColumnarResultBuilder};
 use crate::schema::inspect_mysql_table;
 use mysql_async::prelude::Queryable;
-use mysql_async::{OptsBuilder, Pool};
+use mysql_async::{OptsBuilder, Pool, SslOpts};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +10,7 @@ use tokio::sync::Notify;
 use zbase_core::{
     AuthMode, CatalogNode, CatalogNodeKind, ConnectionProfile, DbError, DbSession,
     DbaMonitorSnapshot, EnvGuard, MessageSeverity, ProgrammableExt, QueryCancelHandle,
-    QueryMessage, QueryOutput, ResultSet, RuntimeSecret, TableSchemaInfo,
+    QueryMessage, QueryOutput, ResultSet, RuntimeSecret, SslMode, TableSchemaInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -53,6 +54,41 @@ pub fn build_mysql_opts(
             ));
         }
     }
+
+    let ssl_opts = match profile.ssl_mode {
+        SslMode::Disable => None,
+        SslMode::Prefer | SslMode::Require => {
+            let mut s = SslOpts::default()
+                .with_danger_accept_invalid_certs(true)
+                .with_danger_skip_domain_validation(true);
+            if let Some(ca) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                s = s.with_root_certs(vec![PathBuf::from(ca).into()]);
+            }
+            Some(s)
+        }
+        SslMode::VerifyCa => {
+            let mut s = SslOpts::default()
+                .with_danger_accept_invalid_certs(profile.trust_cert)
+                .with_danger_skip_domain_validation(true);
+            if let Some(ca) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                s = s.with_root_certs(vec![PathBuf::from(ca).into()]);
+            }
+            Some(s)
+        }
+        SslMode::VerifyFull => {
+            let mut s = SslOpts::default()
+                .with_danger_accept_invalid_certs(profile.trust_cert)
+                .with_danger_skip_domain_validation(profile.trust_cert);
+            if let Some(ca) = profile.ca_cert_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                s = s.with_root_certs(vec![PathBuf::from(ca).into()]);
+            }
+            Some(s)
+        }
+    };
+    if let Some(ssl) = ssl_opts {
+        opts = opts.ssl_opts(Some(ssl));
+    }
+
     Ok(opts)
 }
 
@@ -548,8 +584,27 @@ mod tests {
             pinned: false,
             last_used_at: None,
             save_password: false,
+            ssl_mode: SslMode::Prefer,
+            ca_cert_path: None,
+            ssh_tunnel: None,
         };
         assert!(build_mysql_opts(&prof, &RuntimeSecret::with_password("pw")).is_ok());
+
+        prof.ssl_mode = SslMode::Disable;
+        let opts_disabled = mysql_async::Opts::from(
+            build_mysql_opts(&prof, &RuntimeSecret::with_password("pw")).expect("disabled ssl"),
+        );
+        assert!(opts_disabled.ssl_opts().is_none());
+
+        prof.ssl_mode = SslMode::VerifyFull;
+        prof.ca_cert_path = Some("/tmp/ca.pem".into());
+        let opts_full = mysql_async::Opts::from(
+            build_mysql_opts(&prof, &RuntimeSecret::with_password("pw")).expect("verify full ssl"),
+        );
+        let ssl = opts_full.ssl_opts().expect("ssl_opts present");
+        assert!(!ssl.accept_invalid_certs());
+        assert!(!ssl.skip_domain_validation());
+        assert_eq!(ssl.root_certs().len(), 1);
 
         prof.auth = AuthMode::WindowsIntegrated;
         assert!(build_mysql_opts(&prof, &RuntimeSecret::empty()).is_err());

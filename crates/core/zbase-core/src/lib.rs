@@ -14,6 +14,7 @@ pub mod codegen;
 pub mod column;
 pub mod ddl;
 pub mod driver;
+mod driver_uri;
 pub mod er_diagram;
 pub mod er_export;
 pub mod error;
@@ -23,10 +24,12 @@ pub mod export_xlsx;
 pub mod grid_edit;
 mod guard;
 pub mod import_data;
+mod mongo_guard;
 pub mod monitor;
 pub mod profiler;
 pub mod result_diff;
 pub mod schema_diff;
+pub mod ssh_tunnel;
 pub mod value;
 pub mod vault;
 mod vault_crypto;
@@ -75,6 +78,10 @@ pub use result_diff::{diff_result_sets, DiffRowEntry, DiffRowKind, ResultDiffRep
 pub use schema_diff::{
     diff_schemas, ColumnDiffEntry, DiffChangeKind, ProgrammableDiffEntry, SchemaDiffReport,
     TableDiffEntry,
+};
+pub use ssh_tunnel::{
+    rewrite_profile_for_tunnel, SshAuthKind, SshTunnelConfig, SshTunnelGuard, SslMode,
+    TunneledSession,
 };
 pub use value::{
     contains_ascii_ci, ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage,

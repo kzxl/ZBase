@@ -7,6 +7,7 @@ mod plan_tests;
 mod ux_tests;
 mod v2_tests;
 mod v3_tests;
+mod v4_tests;
 mod vault_tests;
 use crate::app::command::{AppCommand, ConnectField, DrawerKind};
 use crate::app::state::{
@@ -45,6 +46,7 @@ fn app_command_action_id_roundtrip_is_bijective() {
         AppCommand::SelectConnectKind(DbKind::Sqlite),
         AppCommand::SelectConnectKind(DbKind::Postgres),
         AppCommand::SelectConnectKind(DbKind::Mysql),
+        AppCommand::SelectConnectKind(DbKind::Mongo),
         AppCommand::ToggleConnectWindowsAuth,
         AppCommand::ToggleConnectTrustCert,
         AppCommand::ToggleConnectReadOnly,
@@ -356,7 +358,7 @@ fn explorer_filter_modal_tab_cycle_password_mask_quick_search_and_editor_split()
     app.dispatch_drag(
         AppCommand::EditorSplit,
         300.0,
-        406.0,
+        442.0,
         Rect::new(0.0, 0.0, 800.0, 6.0),
         &ctx,
     );
@@ -418,14 +420,12 @@ fn interactive_sp_params_open_source_and_real_git_diff_drawer() {
 
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     app.bootstrap(&mut ctx);
-
     // 1. SP params cache is populated and interactive edits update sp_exec_preview.
     assert!(!app.drawer.sp_params.is_empty());
     app.dispatch(AppCommand::FocusSpParam(0), &mut ctx);
     app.drawer.sp_params[0].input.value = "777".into();
     app.rebuild_sp_exec_preview();
     assert!(app.drawer.sp_exec_preview.contains("@InvoiceId = 777"));
-
     app.dispatch(AppCommand::ToggleSpParamNull(0), &mut ctx);
     assert!(app.drawer.sp_exec_preview.contains("@InvoiceId = NULL"));
 

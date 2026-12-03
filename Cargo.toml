@@ -11,6 +11,7 @@ members = [
     "crates/drivers/zbase-mysql",
     "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
+    "crates/drivers/zbase-mongo",
     "crates/apps/zbase-cli",
     "crates/apps/zbase-app",
 ]
@@ -26,6 +27,7 @@ default-members = [
     "crates/drivers/zbase-mysql",
     "crates/drivers/zbase-postgres",
     "crates/drivers/zbase-sqlite",
+    "crates/drivers/zbase-mongo",
     "crates/apps/zbase-cli",
 ]
 
@@ -45,6 +47,7 @@ zbase-dialect = { path = "crates/core/zbase-dialect" }
 zbase-catalog = { path = "crates/core/zbase-catalog" }
 zbase-git = { path = "crates/core/zbase-git" }
 zbase-mssql = { path = "crates/drivers/zbase-mssql" }
+zbase-mongo = { path = "crates/drivers/zbase-mongo" }
 zbase-mysql = { path = "crates/drivers/zbase-mysql" }
 zbase-plan = { path = "crates/core/zbase-plan" }
 zbase-postgres = { path = "crates/drivers/zbase-postgres" }
@@ -59,11 +62,16 @@ similar = "2"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-postgres = "0.7"
-mysql_async = { version = "0.34", default-features = false, features = ["minimal"] }
+mysql_async = { version = "0.34", default-features = false, features = ["minimal-rust", "rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pki-types = "1"
+webpki-roots = "1"
 futures-util = "0.3"
 chrono = "0.4"
 rust_decimal = "1"
 mssql-rs = "0.5"
+mongodb = "3.10"
 
 [profile.dev]
 debug = "line-tables-only"
