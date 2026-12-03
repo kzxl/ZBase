@@ -257,10 +257,12 @@ impl ZBaseApp {
                     tab.reset_result_view_state();
                 }
             }
-            AppCommand::SortResultCol(col_idx) => {
+            AppCommand::SortResultCol(disp_col) => {
                 let waker = self.engine.get_waker().unwrap_or_default();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.toggle_sort_col_with_waker(col_idx, waker);
+                    let total = tab.active_columns().len();
+                    let real_col = tab.grid_col_prefs.resolve_display_col(disp_col, total);
+                    tab.toggle_sort_col_with_waker(real_col, waker);
                 }
                 let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                 self.ensure_visible_remote_pages(vis_rows);

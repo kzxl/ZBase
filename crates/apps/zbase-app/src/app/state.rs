@@ -94,6 +94,7 @@ pub enum ResultTabView {
     ExecutionPlan,
     Profiler,
     ResultDiff,
+    DocTree,
 }
 
 /// 4-State algebraic query execution lifecycle (`R_UX_MATRIX` / `A3`).
@@ -188,6 +189,8 @@ pub struct QueryTabState {
     pub highlight_cache: crate::app::v4::editor_ext::EditorHighlightCache,
     pub error_lines: Vec<usize>,
     pub editor_scroll_x: usize,
+    pub grid_col_prefs: crate::app::v4::grid_ext::GridColumnPrefs,
+    pub doc_tree: crate::app::v4::doc_tree_ops::DocTreeState,
 }
 
 impl QueryTabState {
@@ -238,6 +241,8 @@ impl QueryTabState {
             highlight_cache,
             error_lines: Vec::new(),
             editor_scroll_x: 0,
+            grid_col_prefs: crate::app::v4::grid_ext::GridColumnPrefs::default(),
+            doc_tree: crate::app::v4::doc_tree_ops::DocTreeState::default(),
         }
     }
 
@@ -583,6 +588,7 @@ impl QueryTabState {
         let out = self.output()?;
         match self.result_view {
             ResultTabView::ResultSet(idx) => out.result_sets.get(idx).or_else(|| out.result_sets.first()),
+            ResultTabView::DocTree => out.result_sets.first(),
             ResultTabView::Messages
             | ResultTabView::ExecutionPlan
             | ResultTabView::Profiler

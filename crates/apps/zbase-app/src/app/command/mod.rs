@@ -301,6 +301,18 @@ pub enum AppCommand {
     BrowseGitRepoDir,
     BrowseSslCaCert,
     BrowseSshKey,
+    TogglePinColumn(usize),
+    ToggleHideColumn(usize),
+    ResetGridColumns,
+    ToggleColumnPicker,
+    CopyColumnAsSqlIn,
+    CopySelectedRowAsJson,
+    CopySelectedRowAsCsv,
+    ShowDocTreeTab,
+    DocTreeToggleNode(usize),
+    DocTreeExpandAll(bool),
+    FocusDocTreeFilter,
+    EditSelectedDocument,
 }
 
 impl AppCommand {

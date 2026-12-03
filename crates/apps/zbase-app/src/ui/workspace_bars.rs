@@ -1,5 +1,6 @@
 use crate::app::command::AppCommand;
 use crate::app::state::{QueryExecState, QueryTabState, ResultTabView};
+use crate::app::v4::doc_tree_ops::result_has_json_like_data;
 use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
 use zbase_core::{DbKind, QueryOutput};
@@ -247,11 +248,33 @@ pub(super) fn view_result_sub_bar(
         ));
     }
     let v3 = app.tr_v3();
+    let show_doc_tree = app.active_db_kind == DbKind::Mongo
+        || output.result_sets.first().is_some_and(result_has_json_like_data);
+    if show_doc_tree {
+        sub_bar = sub_bar.child(z_toggle_button(
+            "Doc Tree",
+            result_view == ResultTabView::DocTree,
+            AppCommand::ShowDocTreeTab.to_id(),
+            t,
+        ));
+    }
     if !output.result_sets.is_empty() || active.virtual_source.is_some() {
         sub_bar = sub_bar.child(z_toggle_button(
             v3.profiler_tab,
             result_view == ResultTabView::Profiler,
             AppCommand::OpenColumnProfiler.to_id(),
+            t,
+        ));
+        let col_mods = active.grid_col_prefs.pinned.len() + active.grid_col_prefs.hidden.len();
+        let col_lbl = if col_mods > 0 {
+            format!("Columns ({col_mods})")
+        } else {
+            "Columns".into()
+        };
+        sub_bar = sub_bar.child(z_toggle_button(
+            &col_lbl,
+            active.grid_col_prefs.picker_open,
+            AppCommand::ToggleColumnPicker.to_id(),
             t,
         ));
         if !output.result_sets.is_empty() {

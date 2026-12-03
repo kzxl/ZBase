@@ -46,9 +46,17 @@ impl ZBaseApp {
                     Some(ContextMenuTarget::ResultRow(actual_idx))
                 })
             }
-            AppCommand::SortResultCol(col_idx) => {
-                self.v2.context_col = Some(col_idx);
-                Some(ContextMenuTarget::ResultColumn(col_idx))
+            AppCommand::SortResultCol(disp_col) => {
+                let real_col = self
+                    .tabs
+                    .get(self.active_tab)
+                    .map(|t| {
+                        let tot = t.active_columns().len();
+                        t.grid_col_prefs.resolve_display_col(disp_col, tot)
+                    })
+                    .unwrap_or(disp_col);
+                self.v2.context_col = Some(real_col);
+                Some(ContextMenuTarget::ResultColumn(real_col))
             }
             AppCommand::SelectTab(tab_idx) => {
                 self.v2.context_tab = Some(tab_idx);

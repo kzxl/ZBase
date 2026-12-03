@@ -1,5 +1,8 @@
 use crate::app::command::{AppCommand, ConnectField};
+use crate::app::state::{QueryExecState, ResultTabView};
+use crate::app::v4::doc_tree_ops::{build_doc_tree_lines, extract_mongo_collection, DocTreeState};
 use crate::app::v4::editor_ext::{extract_error_lines, EditorHighlightCache, EditorHistory};
+use crate::app::v4::grid_ext::{effective_column_order, GridColumnPrefs};
 use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
 use crate::engine::query_pool::{PoolResponse, QueryPool, TxOpKind};
@@ -7,8 +10,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zbase_core::{
-    ColumnData, ColumnSchema, ColumnType, ConnectionProfile, DbKind, FileSecretVault, ResultSet,
-    RuntimeSecret, SpilledColumnStore, SshAuthKind, SslMode, VirtualGridSource,
+    ColumnData, ColumnSchema, ColumnType, ConnectionProfile, DbKind, FileSecretVault, QueryOutput,
+    ResultSet, RuntimeSecret, SpilledColumnStore, SshAuthKind, SslMode, VirtualGridSource,
 };
 use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZApplication, ZTheme};
 
@@ -45,6 +48,19 @@ fn v4_commands_are_bijective() {
         AppCommand::BrowseGitRepoDir,
         AppCommand::BrowseSslCaCert,
         AppCommand::BrowseSshKey,
+        AppCommand::TogglePinColumn(2),
+        AppCommand::ToggleHideColumn(3),
+        AppCommand::ResetGridColumns,
+        AppCommand::ToggleColumnPicker,
+        AppCommand::CopyColumnAsSqlIn,
+        AppCommand::CopySelectedRowAsJson,
+        AppCommand::CopySelectedRowAsCsv,
+        AppCommand::ShowDocTreeTab,
+        AppCommand::DocTreeToggleNode(5),
+        AppCommand::DocTreeExpandAll(true),
+        AppCommand::DocTreeExpandAll(false),
+        AppCommand::FocusDocTreeFilter,
+        AppCommand::EditSelectedDocument,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -352,4 +368,84 @@ fn editor_history_highlight_cache_error_jump_and_run_at_cursor() {
     app.dispatch(AppCommand::BrowseGitRepoDir, &mut ctx);
     app.dispatch(AppCommand::BrowseSslCaCert, &mut ctx);
     app.dispatch(AppCommand::BrowseSshKey, &mut ctx);
+}
+
+#[test]
+fn grid_column_pin_hide_copy_formats_and_mongo_doc_tree_work() {
+    // 1. GridColumnPrefs ordering & pin/hide
+    let mut prefs = GridColumnPrefs::default();
+    assert_eq!(effective_column_order(5, &prefs), vec![0, 1, 2, 3, 4]);
+    prefs.toggle_pin(3);
+    assert!(prefs.toggle_hide(1, 5));
+    assert_eq!(effective_column_order(5, &prefs), vec![3, 0, 2, 4]);
+
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.bootstrap(&mut ctx);
+
+    app.dispatch(AppCommand::ToggleColumnPicker, &mut ctx);
+    assert!(app.tabs[0].grid_col_prefs.picker_open);
+    app.dispatch(AppCommand::TogglePinColumn(2), &mut ctx);
+    app.dispatch(AppCommand::ToggleHideColumn(1), &mut ctx);
+    assert_eq!(
+        effective_column_order(5, &app.tabs[0].grid_col_prefs),
+        vec![2, 0, 3, 4]
+    );
+    app.tabs[0].selected_cell = Some((0, 0));
+    app.dispatch(AppCommand::CopyColumnAsSqlIn, &mut ctx);
+    assert!(app.notice.as_ref().is_some_and(|n| n.message.contains("SQL IN")));
+    app.dispatch(AppCommand::CopySelectedRowAsJson, &mut ctx);
+    assert!(app.notice.as_ref().is_some_and(|n| n.message.contains("JSON")));
+    app.dispatch(AppCommand::CopySelectedRowAsCsv, &mut ctx);
+    assert!(app.notice.as_ref().is_some_and(|n| n.message.contains("CSV")));
+    let (nodes_grid, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_grid > 20);
+    app.dispatch(AppCommand::ResetGridColumns, &mut ctx);
+    assert!(app.tabs[0].grid_col_prefs.pinned.is_empty());
+
+    // 2. MongoDB Document Tree view + collapse/expand + Edit Document -> replaceOne tab
+    assert_eq!(
+        extract_mongo_collection("db.getCollection(\"users\").find({})"),
+        "users"
+    );
+    assert_eq!(extract_mongo_collection("db.orders.find({});"), "orders");
+    let rs = ResultSet {
+        columns: vec![
+            ColumnSchema {
+                name: "_id".into(),
+                col_type: ColumnType::Text,
+            },
+            ColumnSchema {
+                name: "meta".into(),
+                col_type: ColumnType::Text,
+            },
+        ],
+        data: vec![
+            ColumnData::from_text(vec![Some("u1".into())]),
+            ColumnData::from_text(vec![Some(r#"{"role":"admin","active":true}"#.into())]),
+        ],
+    };
+    let (lines, docs) = build_doc_tree_lines(&rs, &DocTreeState::default(), 50);
+    assert_eq!(docs.len(), 1);
+    assert!(lines.len() >= 4);
+
+    app.tabs[0].last_executed_sql = "db.getCollection(\"users\").find({});".into();
+    app.tabs[0].exec_state = QueryExecState::Ready(QueryOutput {
+        result_sets: vec![rs],
+        messages: Vec::new(),
+        affected_rows: 1,
+        elapsed_ms: 4,
+    });
+    app.dispatch(AppCommand::ShowDocTreeTab, &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::DocTree);
+    let (nodes_tree, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_tree > 20);
+
+    app.dispatch(AppCommand::DocTreeToggleNode(0), &mut ctx);
+    app.dispatch(AppCommand::DocTreeExpandAll(true), &mut ctx);
+    app.dispatch(AppCommand::EditSelectedDocument, &mut ctx);
+    assert!(app
+        .tabs
+        .last()
+        .is_some_and(|t| t.editor.value.contains("replaceOne")));
 }

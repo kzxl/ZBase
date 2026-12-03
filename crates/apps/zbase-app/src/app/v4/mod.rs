@@ -1,5 +1,7 @@
 pub mod connect_ext;
+pub mod doc_tree_ops;
 pub mod editor_ext;
+pub mod grid_ext;
 pub mod import_ops;
 pub mod state;
 pub mod tx_ops;
@@ -53,6 +55,24 @@ impl ZBaseApp {
             AppCommand::BrowseGitRepoDir => self.browse_git_repo_dir(),
             AppCommand::BrowseSslCaCert => self.browse_ssl_ca_cert(),
             AppCommand::BrowseSshKey => self.browse_ssh_key(),
+            AppCommand::TogglePinColumn(c) => self.toggle_pin_column(Some(c)),
+            AppCommand::ToggleHideColumn(c) => self.toggle_hide_column(Some(c)),
+            AppCommand::ResetGridColumns => self.reset_grid_columns(),
+            AppCommand::ToggleColumnPicker => self.toggle_column_picker(),
+            AppCommand::CopyColumnAsSqlIn => self.copy_column_as_sql_in(),
+            AppCommand::CopySelectedRowAsJson => self.copy_selected_row_as_json(),
+            AppCommand::CopySelectedRowAsCsv => self.copy_selected_row_as_csv(),
+            AppCommand::ShowDocTreeTab => self.show_doc_tree_tab(),
+            AppCommand::DocTreeToggleNode(idx) => self.toggle_doc_tree_node(idx),
+            AppCommand::DocTreeExpandAll(exp) => self.doc_tree_expand_all(exp),
+            AppCommand::FocusDocTreeFilter => {
+                self.prepare_overlay_focus(ctx);
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.doc_tree.filter.set_focused(true);
+                }
+                ctx.set_focus(Some(AppCommand::FocusDocTreeFilter.to_id()));
+            }
+            AppCommand::EditSelectedDocument => self.edit_selected_document(),
             _ => {
                 let _ = ctx;
             }

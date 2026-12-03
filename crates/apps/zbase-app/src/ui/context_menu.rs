@@ -13,9 +13,9 @@ pub fn view_context_menu(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
     let items: Vec<Option<MenuItem<'_>>> = match cm.target {
         ContextMenuTarget::ExplorerNode(idx) => build_explorer_items(app, idx, s, v3),
-        ContextMenuTarget::ResultCell { .. } => build_result_cell_items(s, v3),
+        ContextMenuTarget::ResultCell { col, .. } => build_result_cell_items(col, s, v3),
         ContextMenuTarget::ResultRow(_) => build_result_row_items(s),
-        ContextMenuTarget::ResultColumn(_) => build_result_col_items(s, v3),
+        ContextMenuTarget::ResultColumn(col) => build_result_col_items(col, s, v3),
         ContextMenuTarget::QueryTab(tab_idx) => build_tab_items(app, tab_idx, s),
         ContextMenuTarget::SqlEditor => build_editor_items(s),
     };
@@ -109,6 +109,7 @@ fn build_explorer_items<'a>(
 }
 
 fn build_result_cell_items<'a>(
+    col: usize,
     s: &'a crate::platform::i18n_ext::ExtStrings,
     v3: &'a crate::platform::i18n_v3::V3Strings,
 ) -> Vec<Option<MenuItem<'a>>> {
@@ -116,9 +117,13 @@ fn build_result_cell_items<'a>(
         item(s.ctx_copy_cell, None, AppCommand::CopySelectedCell),
         item(s.ctx_inspect_cell, None, AppCommand::InspectSelectedCell),
         item(s.ctx_filter_cell, None, AppCommand::FilterGridBySelectedCell),
+        item("Copy Column as SQL IN (...)", None, AppCommand::CopyColumnAsSqlIn),
         item(v3.profile_col, None, AppCommand::OpenColumnProfiler),
         item(v3.jump_fk_row, None, AppCommand::JumpToFkRow),
         item(v3.ctx_generate_model, None, AppCommand::OpenCodegenModal(true)),
+        None,
+        item("Pin / Unpin Column", None, AppCommand::TogglePinColumn(col)),
+        item("Hide Column", None, AppCommand::ToggleHideColumn(col)),
         None,
         item(s.ctx_copy_row, None, AppCommand::CopySelectedRow),
         item(
@@ -126,6 +131,8 @@ fn build_result_cell_items<'a>(
             None,
             AppCommand::CopySelectedRowWithHeaders,
         ),
+        item("Copy Row as JSON", None, AppCommand::CopySelectedRowAsJson),
+        item("Copy Row as CSV", None, AppCommand::CopySelectedRowAsCsv),
         item(s.ctx_copy_sql_insert, None, AppCommand::CopyRowAsSqlInsert),
         item(s.ctx_copy_markdown, None, AppCommand::CopyRowAsMarkdown),
         item(s.ctx_copy_filtered, None, AppCommand::CopyAllFilteredRows),
@@ -145,6 +152,8 @@ fn build_result_row_items<'a>(
             None,
             AppCommand::CopySelectedRowWithHeaders,
         ),
+        item("Copy Row as JSON", None, AppCommand::CopySelectedRowAsJson),
+        item("Copy Row as CSV", None, AppCommand::CopySelectedRowAsCsv),
         item(s.ctx_copy_sql_insert, None, AppCommand::CopyRowAsSqlInsert),
         item(s.ctx_copy_markdown, None, AppCommand::CopyRowAsMarkdown),
         item(s.ctx_copy_filtered, None, AppCommand::CopyAllFilteredRows),
@@ -154,6 +163,7 @@ fn build_result_row_items<'a>(
 }
 
 fn build_result_col_items<'a>(
+    col: usize,
     s: &'a crate::platform::i18n_ext::ExtStrings,
     v3: &'a crate::platform::i18n_v3::V3Strings,
 ) -> Vec<Option<MenuItem<'a>>> {
@@ -162,6 +172,11 @@ fn build_result_col_items<'a>(
         item(s.ctx_sort_desc, None, AppCommand::SortResultDir(false)),
         item(s.ctx_clear_sort, None, AppCommand::ClearResultSort),
         None,
+        item("Pin / Unpin Column", None, AppCommand::TogglePinColumn(col)),
+        item("Hide Column", None, AppCommand::ToggleHideColumn(col)),
+        item("Reset Columns", None, AppCommand::ResetGridColumns),
+        None,
+        item("Copy Column as SQL IN (...)", None, AppCommand::CopyColumnAsSqlIn),
         item(v3.profile_col, None, AppCommand::OpenColumnProfiler),
         item(s.ctx_copy_col_name, None, AppCommand::CopyActiveColumnName),
         item(s.ctx_copy_filtered, None, AppCommand::CopyAllFilteredRows),

@@ -39,6 +39,25 @@ pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::BrowseGitRepoDir => Some(TAG_BROWSE_GIT_REPO_DIR),
         AppCommand::BrowseSslCaCert => Some(TAG_BROWSE_SSL_CA_CERT),
         AppCommand::BrowseSshKey => Some(TAG_BROWSE_SSH_KEY),
+        AppCommand::TogglePinColumn(col) => {
+            Some(BASE_TOGGLE_PIN_COL + (col as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::ToggleHideColumn(col) => {
+            Some(BASE_TOGGLE_HIDE_COL + (col as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::ResetGridColumns => Some(TAG_RESET_GRID_COLUMNS),
+        AppCommand::ToggleColumnPicker => Some(TAG_TOGGLE_COLUMN_PICKER),
+        AppCommand::CopyColumnAsSqlIn => Some(TAG_COPY_COLUMN_SQL_IN),
+        AppCommand::CopySelectedRowAsJson => Some(TAG_COPY_ROW_JSON),
+        AppCommand::CopySelectedRowAsCsv => Some(TAG_COPY_ROW_CSV),
+        AppCommand::ShowDocTreeTab => Some(TAG_SHOW_DOC_TREE_TAB),
+        AppCommand::DocTreeToggleNode(idx) => {
+            Some(BASE_DOC_TREE_TOGGLE_NODE + (idx as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::DocTreeExpandAll(true) => Some(TAG_DOC_TREE_EXPAND_ALL),
+        AppCommand::DocTreeExpandAll(false) => Some(TAG_DOC_TREE_COLLAPSE_ALL),
+        AppCommand::FocusDocTreeFilter => Some(TAG_FOCUS_DOC_TREE_FILTER),
+        AppCommand::EditSelectedDocument => Some(TAG_EDIT_SELECTED_DOCUMENT),
         _ => None,
     }
 }
@@ -76,11 +95,30 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         TAG_BROWSE_GIT_REPO_DIR => Some(AppCommand::BrowseGitRepoDir),
         TAG_BROWSE_SSL_CA_CERT => Some(AppCommand::BrowseSslCaCert),
         TAG_BROWSE_SSH_KEY => Some(AppCommand::BrowseSshKey),
+        TAG_RESET_GRID_COLUMNS => Some(AppCommand::ResetGridColumns),
+        TAG_TOGGLE_COLUMN_PICKER => Some(AppCommand::ToggleColumnPicker),
+        TAG_COPY_COLUMN_SQL_IN => Some(AppCommand::CopyColumnAsSqlIn),
+        TAG_COPY_ROW_JSON => Some(AppCommand::CopySelectedRowAsJson),
+        TAG_COPY_ROW_CSV => Some(AppCommand::CopySelectedRowAsCsv),
+        TAG_SHOW_DOC_TREE_TAB => Some(AppCommand::ShowDocTreeTab),
+        TAG_DOC_TREE_EXPAND_ALL => Some(AppCommand::DocTreeExpandAll(true)),
+        TAG_DOC_TREE_COLLAPSE_ALL => Some(AppCommand::DocTreeExpandAll(false)),
+        TAG_FOCUS_DOC_TREE_FILTER => Some(AppCommand::FocusDocTreeFilter),
+        TAG_EDIT_SELECTED_DOCUMENT => Some(AppCommand::EditSelectedDocument),
         x if x >= BASE_TOGGLE_IMPORT_COL && x < BASE_TOGGLE_IMPORT_COL + V4_RANGE_LEN => {
             Some(AppCommand::ToggleImportColumn((x - BASE_TOGGLE_IMPORT_COL) as usize))
         }
         x if x >= BASE_JUMP_TO_EDITOR_LINE && x < BASE_JUMP_TO_EDITOR_LINE + V4_LINE_RANGE_LEN => {
             Some(AppCommand::JumpToEditorLine((x - BASE_JUMP_TO_EDITOR_LINE) as usize))
+        }
+        x if x >= BASE_TOGGLE_PIN_COL && x < BASE_TOGGLE_PIN_COL + V4_RANGE_LEN => {
+            Some(AppCommand::TogglePinColumn((x - BASE_TOGGLE_PIN_COL) as usize))
+        }
+        x if x >= BASE_TOGGLE_HIDE_COL && x < BASE_TOGGLE_HIDE_COL + V4_RANGE_LEN => {
+            Some(AppCommand::ToggleHideColumn((x - BASE_TOGGLE_HIDE_COL) as usize))
+        }
+        x if x >= BASE_DOC_TREE_TOGGLE_NODE && x < BASE_DOC_TREE_TOGGLE_NODE + V4_RANGE_LEN => {
+            Some(AppCommand::DocTreeToggleNode((x - BASE_DOC_TREE_TOGGLE_NODE) as usize))
         }
         _ => None,
     }

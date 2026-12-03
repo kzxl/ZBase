@@ -321,6 +321,13 @@ fn view_ready_output(
             }
         }
         ResultTabView::ResultDiff => super::v3::result_diff_view::view_result_diff(app, ctx),
+        ResultTabView::DocTree => {
+            if let Some(rs) = output.result_sets.first() {
+                super::v4::doc_tree_view::view_doc_tree(rs, active, ctx, app)
+            } else {
+                z_empty_state("No Documents", "Document Tree view requires an in-memory result set.", None, t)
+            }
+        }
     };
 
     col().w_full().flex_1().gap(6.0).child(sub_bar).child(body)

@@ -85,7 +85,9 @@ impl ZBaseApp {
             .map_display_to_actual_row(display_row)
             .unwrap_or(display_row)
             .min(source_total - 1);
-        let col_idx = (tab.scroll_col + vis_col).min(total_cols - 1);
+        let order = super::v4::grid_ext::effective_column_order(total_cols, &tab.grid_col_prefs);
+        let disp_idx = (tab.scroll_col + vis_col).min(order.len().saturating_sub(1));
+        let col_idx = order.get(disp_idx).copied().unwrap_or(disp_idx);
         let needs_stats = tab
             .cached_quick_stats
             .as_ref()
@@ -265,18 +267,24 @@ impl ZBaseApp {
         tab.scroll_col = (ratio * max_col as f32).round() as usize;
     }
 
-    pub(crate) fn drag_resize_result_col(&mut self, col_idx: usize, x: f32) {
+    pub(crate) fn drag_resize_result_col(&mut self, disp_col: usize, x: f32) {
         let sidebar_w = self.sidebar_width;
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
         tab.ensure_col_widths();
-        if col_idx < tab.scroll_col || col_idx >= tab.col_widths.len() {
+        let total_cols = tab.col_widths.len();
+        let order = super::v4::grid_ext::effective_column_order(total_cols, &tab.grid_col_prefs);
+        if disp_col < tab.scroll_col || disp_col >= order.len() {
             return;
         }
-        let widths_before: f32 = tab.col_widths[tab.scroll_col..col_idx].iter().sum();
+        let real_col = order[disp_col];
+        let widths_before: f32 = order[tab.scroll_col..disp_col]
+            .iter()
+            .filter_map(|&c| tab.col_widths.get(c))
+            .sum();
         let gutter_w = dynamic_gutter_width(tab.effective_row_count_u64());
         let col_left_x = sidebar_w + 6.0 + 10.0 + 1.0 + gutter_w + widths_before;
-        tab.col_widths[col_idx] = (x - col_left_x).clamp(MIN_COL_W, MAX_COL_W);
+        tab.col_widths[real_col] = (x - col_left_x).clamp(MIN_COL_W, MAX_COL_W);
     }
 }

@@ -1,3 +1,4 @@
+pub(crate) mod activity_rail;
 pub(crate) mod connect_modal;
 mod cell_inspector;
 mod command_palette;
@@ -21,12 +22,17 @@ mod sql_file_modal;
 mod statusbar;
 mod titlebar;
 mod v3;
+mod v4;
 mod workspace;
+mod workspace_bars;
 
 use crate::app::command::AppCommand;
-use crate::app::state::ActiveOverlay;
+use crate::app::state::{ActiveOverlay, NoticeBanner};
 use crate::app::ZBaseApp;
-use zero_ui::{col, row, z_splitter_v, z_toast, Element, UiContext};
+use zero_ui::{
+    box_el, col, row, text, z_icon, z_splitter_v, CursorKind, Element, StatusTone, UiContext,
+    ZIcon, ZTheme,
+};
 
 pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
@@ -45,7 +51,8 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .when(app.right_drawer.is_open(), |r| {
                     r.child(z_splitter_v(AppCommand::DrawerSplit.to_id(), t))
                         .child(drawer::view_drawer(app, ctx))
-                }),
+                })
+                .child(activity_rail::view_activity_rail(app, ctx)),
         )
         .child(statusbar::view_statusbar(app, ctx));
 
@@ -104,19 +111,71 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
     if let Some(ref notice) = app.notice {
         root = root.child(
-            z_toast(
-                "ZBase",
-                &notice.message,
-                notice.tone,
-                Some(AppCommand::DismissNotice.to_id()),
-                t,
-            )
-            .absolute()
-            .right(14.0)
-            .bottom(36.0)
-            .portal(),
+            render_notice_toast(notice, t)
+                .absolute()
+                .right(14.0)
+                .bottom(36.0)
+                .portal(),
         );
     }
 
     root
+}
+
+fn render_notice_toast(notice: &NoticeBanner, t: &ZTheme) -> Element {
+    let accent = match notice.tone {
+        StatusTone::Neutral => t.border_default,
+        StatusTone::Info => t.primary_accent,
+        StatusTone::Success => t.success,
+        StatusTone::Warning => t.warning,
+        StatusTone::Danger => t.danger,
+    };
+    let wrapped = connect_modal::wrap_status_lines(&notice.message, 46, 4);
+    let mut body = col()
+        .flex_1()
+        .min_w(0.0)
+        .gap(2.0)
+        .clip()
+        .child(text("ZBase").font_size(12.5).bold().color(t.text_primary));
+    if wrapped.is_empty() {
+        body = body.child(
+            text(&notice.message)
+                .font_size(11.5)
+                .truncate()
+                .color(t.text_secondary),
+        );
+    } else {
+        for line in wrapped {
+            body = body.child(text(line).font_size(11.5).truncate().color(t.text_secondary));
+        }
+    }
+
+    row()
+        .w(380.0)
+        .p(10.0)
+        .gap(10.0)
+        .rounded(8.0)
+        .bg(t.bg_card)
+        .border(1.0, accent)
+        .elevation_overlay(t.is_dark)
+        .z_index(90)
+        .items_start()
+        .clip()
+        .stop_pointer()
+        .child(box_el().w(3.0).h(32.0).no_shrink().rounded(1.5).bg(accent))
+        .child(body)
+        .child(
+            box_el()
+                .w(20.0)
+                .h(20.0)
+                .no_shrink()
+                .rounded(4.0)
+                .hover_bg(t.bg_hover)
+                .active_bg(t.bg_active)
+                .cursor(CursorKind::Pointer)
+                .items_center()
+                .justify_center()
+                .on_click(AppCommand::DismissNotice.to_id())
+                .child(z_icon(ZIcon::Close, 10.0, t.text_muted)),
+        )
 }

@@ -329,11 +329,21 @@ impl ZApplication for ZBaseApp {
                 return;
             }
         }
-        if matches!(self.overlay, ActiveOverlay::None)
-            && (self.handle_go_to_row_event(&event, ctx)
-                || self.handle_grid_filter_event(&event, ctx))
-        {
-            return;
+        if matches!(self.overlay, ActiveOverlay::None) {
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                if tab.result_view == state::ResultTabView::DocTree
+                    && tab.doc_tree.filter.handle_event_for_action(
+                        AppCommand::FocusDocTreeFilter.to_id(),
+                        &event,
+                        ctx.modifiers,
+                    )
+                {
+                    return;
+                }
+            }
+            if self.handle_go_to_row_event(&event, ctx) || self.handle_grid_filter_event(&event, ctx) {
+                return;
+            }
         }
 
         if matches!(self.overlay, ActiveOverlay::None) && self.drawer.focused_param.is_some() {
