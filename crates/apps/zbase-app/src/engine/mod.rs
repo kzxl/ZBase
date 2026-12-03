@@ -1,7 +1,11 @@
 pub mod diff_worker;
 pub mod plan_worker;
+pub mod query_pool;
+mod query_pool_lane;
 pub mod virtual_worker;
 pub mod worker;
+
+use query_pool::{PoolResponse, QueryPool, TxOpKind};
 
 use std::path::Path;
 use std::sync::Arc;
@@ -26,6 +30,7 @@ use zero_ui::UiWaker;
 pub struct WorkbenchEngine {
     demo_session: Option<Box<dyn DbSession>>,
     worker: Option<DbWorkerHandle>,
+    pub query_pool: QueryPool,
     catalog: Option<CatalogIndex>,
     history: Option<HistoryStore>,
     snippets: Option<SnippetStore>,
@@ -38,6 +43,7 @@ impl Default for WorkbenchEngine {
         Self {
             demo_session: None,
             worker: None,
+            query_pool: QueryPool::new(),
             catalog: None,
             history: None,
             snippets: None,
@@ -135,11 +141,13 @@ impl WorkbenchEngine {
             let initial = create_demo_sqlite_session().ok();
             let handle = DbWorkerHandle::spawn(initial);
             if let Some(w) = waker {
-                handle.attach_waker(w);
+                handle.attach_waker(w.clone());
+                self.query_pool.attach_waker(w);
             }
             self.worker = Some(handle);
         } else if let (Some(ref handle), Some(w)) = (&self.worker, waker) {
-            handle.attach_waker(w);
+            handle.attach_waker(w.clone());
+            self.query_pool.attach_waker(w);
         }
     }
 
@@ -147,9 +155,10 @@ impl WorkbenchEngine {
         self.worker.is_some()
     }
 
-    pub fn dispatch_connect(&self, profile: ConnectionProfile, secret: RuntimeSecret) -> bool {
+    pub fn dispatch_connect(&mut self, profile: ConnectionProfile, secret: RuntimeSecret) -> bool {
         if let Some(ref worker) = self.worker {
-            worker.send_connect(profile, secret);
+            let gen_token = worker.send_connect(profile.clone(), secret.clone());
+            self.query_pool.set_active_auth(gen_token, Some((profile, secret)));
             true
         } else {
             false
@@ -177,13 +186,63 @@ impl WorkbenchEngine {
         test_connection_probe(profile, secret)
     }
 
-    pub fn dispatch_switch_database(&self, database: String) -> bool {
+    pub fn dispatch_switch_database(&mut self, database: String) -> bool {
         if let Some(ref worker) = self.worker {
-            worker.send_switch_database(database);
+            let gen_token = worker.send_switch_database(database.clone());
+            self.query_pool.update_active_database(gen_token, &database);
             true
         } else {
             false
         }
+    }
+
+    pub fn dispatch_pool_execute(
+        &mut self,
+        tab_id: u64,
+        sql: String,
+        timeout_secs: Option<u64>,
+        auto_begin_tx: bool,
+        override_target: Option<(ConnectionProfile, RuntimeSecret)>,
+    ) -> bool {
+        self.worker.is_some()
+            && self
+                .query_pool
+                .dispatch_execute(tab_id, sql, timeout_secs, auto_begin_tx, override_target)
+    }
+
+    pub fn dispatch_pool_plan(&mut self, tab_id: u64, sql: String, actual: bool) -> bool {
+        self.worker.is_some() && self.query_pool.dispatch_plan(tab_id, sql, actual)
+    }
+
+    pub fn dispatch_pool_tx_op(&mut self, tab_id: u64, op: TxOpKind) -> bool {
+        self.worker.is_some() && self.query_pool.dispatch_tx_op(tab_id, op)
+    }
+
+    pub fn close_pool_tab(&mut self, tab_id: u64) {
+        self.query_pool.close_tab(tab_id);
+    }
+
+    pub fn cancel_tab_query(&self, tab_id: u64) -> bool {
+        self.query_pool.cancel_tab(tab_id) || self.cancel_active_query()
+    }
+
+    pub fn poll_query_pool(&self) -> Vec<PoolResponse> {
+        let Some(ref worker) = self.worker else {
+            return Vec::new();
+        };
+        let active_gen = worker.gate.current();
+        self.query_pool
+            .drain_responses()
+            .into_iter()
+            .filter(|r| match r {
+                PoolResponse::QueryDone { gen_token, .. }
+                | PoolResponse::StreamProgress { gen_token, .. }
+                | PoolResponse::StreamFinished { gen_token, .. }
+                | PoolResponse::QueryFailed { gen_token, .. }
+                | PoolResponse::PlanDone { gen_token, .. }
+                | PoolResponse::TxAck { gen_token, .. } => *gen_token == active_gen,
+            })
+            .collect()
     }
 
     pub fn dispatch_execute_with_target(

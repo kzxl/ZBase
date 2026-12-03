@@ -40,10 +40,22 @@ impl ZBaseApp {
             return;
         }
         tab.last_executed_sql = sql.clone();
-        tab.exec_state = QueryExecState::Executing;
+        let tab_id = tab.tab_id;
+        let has_ready_results = matches!(tab.exec_state, QueryExecState::Ready(_));
+        if actual || !has_ready_results {
+            tab.exec_state = QueryExecState::Executing;
+        }
 
         if self.engine.has_worker() {
-            self.engine.dispatch_explain_plan(tab_idx, sql, actual);
+            if !actual && has_ready_results {
+                self.notice = Some(NoticeBanner {
+                    message: "Analyzing estimated execution plan...".into(),
+                    tone: StatusTone::Info,
+                });
+            }
+            if !self.engine.dispatch_pool_plan(tab_id, sql.clone(), actual) {
+                self.engine.dispatch_explain_plan(tab_idx, sql, actual);
+            }
         } else {
             let res = self
                 .engine
@@ -71,9 +83,19 @@ impl ZBaseApp {
                 if let Some(tab) = self.tabs.get_mut(tab_idx) {
                     ran_sql = tab.last_executed_sql.clone();
                     tab.execution_plan = Some(report);
-                    tab.exec_state = QueryExecState::Ready(output);
                     tab.result_view = ResultTabView::ExecutionPlan;
-                    tab.reset_result_view_state();
+                    if !output.result_sets.is_empty() {
+                        tab.virtual_source = None;
+                        tab.exec_state = QueryExecState::Ready(output);
+                        tab.reset_result_view_state();
+                    } else if let QueryExecState::Ready(ref mut existing) = tab.exec_state {
+                        if !output.messages.is_empty() {
+                            existing.messages = output.messages;
+                        }
+                    } else {
+                        tab.exec_state = QueryExecState::Ready(output);
+                        tab.reset_result_view_state();
+                    }
                 }
 
                 if actual {
@@ -96,7 +118,9 @@ impl ZBaseApp {
                 let mut ran_sql = String::new();
                 if let Some(tab) = self.tabs.get_mut(tab_idx) {
                     ran_sql = tab.last_executed_sql.clone();
-                    tab.exec_state = QueryExecState::Error(err.clone());
+                    if actual || !matches!(tab.exec_state, QueryExecState::Ready(_)) {
+                        tab.exec_state = QueryExecState::Error(err.clone());
+                    }
                 }
                 if actual {
                     self.engine

@@ -97,10 +97,11 @@ impl ZBaseApp {
 
     pub(crate) fn close_query_tab(&mut self, idx: usize) {
         if self.tabs.len() > 1 && idx < self.tabs.len() {
-            self.tabs.remove(idx);
+            let removed = self.tabs.remove(idx);
             if self.active_tab >= self.tabs.len() {
                 self.active_tab = self.tabs.len().saturating_sub(1);
             }
+            self.cleanup_closed_tab_session(&removed);
             self.save_workspace_draft();
         }
     }

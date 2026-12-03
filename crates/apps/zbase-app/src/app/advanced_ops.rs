@@ -234,7 +234,8 @@ impl ZBaseApp {
     }
 
     pub(crate) fn cancel_running_query(&mut self) {
-        let signalled = self.engine.cancel_active_query();
+        let tab_id = self.tabs.get(self.active_tab).map(|t| t.tab_id).unwrap_or(0);
+        let signalled = self.engine.cancel_tab_query(tab_id);
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             if matches!(tab.exec_state, QueryExecState::Executing) && !signalled {
                 tab.exec_state = QueryExecState::Error("Query cancelled.".into());

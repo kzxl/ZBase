@@ -1,11 +1,13 @@
 use crate::app::command::{AppCommand, ConnectField};
+use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
+use crate::engine::query_pool::{PoolResponse, QueryPool, TxOpKind};
 use std::collections::HashSet;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zbase_core::{
-    ColumnData, ColumnSchema, ColumnType, DbKind, FileSecretVault, ResultSet, SpilledColumnStore,
-    SshAuthKind, SslMode, VirtualGridSource,
+    ColumnData, ColumnSchema, ColumnType, ConnectionProfile, DbKind, FileSecretVault, ResultSet,
+    RuntimeSecret, SpilledColumnStore, SshAuthKind, SslMode, VirtualGridSource,
 };
 use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZApplication, ZTheme};
 
@@ -29,6 +31,10 @@ fn v4_commands_are_bijective() {
         AppCommand::ToggleImportColumn(4),
         AppCommand::SubmitBulkImportDirect,
         AppCommand::CancelBulkImport,
+        AppCommand::ToggleTxMode,
+        AppCommand::TxBegin,
+        AppCommand::TxCommit,
+        AppCommand::TxRollback,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -172,4 +178,113 @@ fn virtual_export_profiler_and_streaming_bulk_import_work_end_to_end() {
     assert_eq!(app.v2.v4.import_state.imported_rows, 2);
 
     let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn manual_tx_mode_transitions_and_rollback_on_tab_close() {
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.bootstrap(&mut ctx);
+
+    assert_eq!(app.tabs[0].tx_state, TxState::AutoCommit);
+    app.dispatch(AppCommand::ToggleTxMode, &mut ctx);
+    assert_eq!(app.tabs[0].tx_state, TxState::ManualIdle);
+
+    // Executing SQL while ManualIdle auto-begins TX cleanly.
+    app.tabs[0].editor.value = "SELECT COUNT(*) AS C FROM Invoices;".into();
+    app.dispatch(AppCommand::RunQuery, &mut ctx);
+    assert_eq!(app.tabs[0].tx_state, TxState::ManualOpen { statements: 1 });
+
+    // Refuses to switch to AutoCommit while TX is open.
+    app.dispatch(AppCommand::ToggleTxMode, &mut ctx);
+    assert_eq!(app.tabs[0].tx_state, TxState::ManualOpen { statements: 1 });
+
+    // Smoke-render open TX indicator in tab + toolbar + statusbar.
+    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 20);
+
+    app.dispatch(AppCommand::TxCommit, &mut ctx);
+    assert_eq!(app.tabs[0].tx_state, TxState::ManualIdle);
+
+    // Open a second tab, start a TX in it, then close it -> triggers rollback warning.
+    app.dispatch(AppCommand::NewTab, &mut ctx);
+    assert_eq!(app.tabs.len(), 2);
+    app.dispatch(AppCommand::ToggleTxMode, &mut ctx);
+    app.dispatch(AppCommand::TxBegin, &mut ctx);
+    assert_eq!(app.tabs[1].tx_state, TxState::ManualOpen { statements: 0 });
+    app.dispatch(AppCommand::CloseTab(1), &mut ctx);
+    assert_eq!(app.tabs.len(), 1);
+    assert!(app
+        .notice
+        .as_ref()
+        .is_some_and(|n| n.message.contains("Rolled back")));
+}
+
+#[test]
+fn query_pool_executes_concurrent_tabs_on_sqlite_file() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zbase_m3_pool_{stamp}"));
+    let _ = fs::create_dir_all(&dir);
+    let db_path = dir.join("pool_test.db");
+
+    let mut prof = ConnectionProfile::sqlite_memory("PoolSQLite");
+    prof.host = db_path.display().to_string();
+    prof.database = prof.host.clone();
+    prof.id = format!("pool-{stamp}");
+    let sec = RuntimeSecret::default();
+
+    let mut pool = QueryPool::new();
+    pool.set_active_auth(7, Some((prof, sec)));
+    assert!(pool.can_pool_active());
+
+    assert!(pool.dispatch_execute(101, "SELECT 42 AS A;".into(), None, true, None));
+    assert!(pool.dispatch_execute(202, "SELECT 99 AS B;".into(), None, false, None));
+    assert!(pool.dispatch_tx_op(101, TxOpKind::Commit));
+
+    let mut tab101_done = false;
+    let mut tab202_done = false;
+    let mut tab101_committed = false;
+    for _ in 0..80 {
+        for resp in pool.drain_responses() {
+            match resp {
+                PoolResponse::QueryDone { tab_id, .. }
+                | PoolResponse::StreamFinished { tab_id, .. } => {
+                    if tab_id == 101 {
+                        tab101_done = true;
+                    }
+                    if tab_id == 202 {
+                        tab202_done = true;
+                    }
+                }
+                PoolResponse::TxAck {
+                    tab_id,
+                    op: TxOpKind::Commit,
+                    result,
+                    ..
+                } => {
+                    assert!(result.is_ok(), "TX commit failed: {result:?}");
+                    if tab_id == 101 {
+                        tab101_committed = true;
+                    }
+                }
+                PoolResponse::QueryFailed { tab_id, error, .. } => {
+                    panic!("Tab {tab_id} query failed unexpectedly: {error}");
+                }
+                _ => {}
+            }
+        }
+        if tab101_done && tab202_done && tab101_committed {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    pool.shutdown_all();
+    let _ = fs::remove_dir_all(&dir);
+
+    assert!(tab101_done, "tab 101 should complete");
+    assert!(tab202_done, "tab 202 should complete");
+    assert!(tab101_committed, "tab 101 should commit TX");
 }

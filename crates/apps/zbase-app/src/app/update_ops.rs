@@ -3,7 +3,9 @@ use super::state::{
     compute_virtual_col_widths, NoticeBanner, QueryExecState, QueryTabState, ResultTabView,
     SessionState,
 };
+use super::v4::tx_ops::TxState;
 use super::ZBaseApp;
+use crate::engine::query_pool::TxOpKind;
 use crate::engine::worker::WorkerResponse;
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -36,9 +38,35 @@ impl ZBaseApp {
             tab.virtual_sorted_rows = None;
             tab.virtual_compute_rx = None;
             tab.exec_state = QueryExecState::Executing;
+            let tab_id = tab.tab_id;
+            let auto_begin_tx = tab.tx_state == TxState::ManualIdle;
+            match tab.tx_state {
+                TxState::ManualIdle => tab.tx_state = TxState::ManualOpen { statements: 1 },
+                TxState::ManualOpen { ref mut statements } => {
+                    *statements = statements.saturating_add(1);
+                }
+                TxState::AutoCommit => {}
+            }
             let override_target = self.resolve_tab_override_target(tab_idx);
-            self.engine
-                .dispatch_execute_with_target(tab_idx, sql, timeout_secs, override_target);
+            if !self.engine.dispatch_pool_execute(
+                tab_id,
+                sql.clone(),
+                timeout_secs,
+                auto_begin_tx,
+                override_target.clone(),
+            ) {
+                let effective_sql = if auto_begin_tx {
+                    format!("{}\n{}", TxOpKind::Begin.sql_for(self.active_db_kind), sql)
+                } else {
+                    sql
+                };
+                self.engine.dispatch_execute_with_target(
+                    tab_idx,
+                    effective_sql,
+                    timeout_secs,
+                    override_target,
+                );
+            }
         } else {
             self.execute_sql_on_tab_sync(sql);
         }
@@ -78,7 +106,20 @@ impl ZBaseApp {
         tab.virtual_filtered_rows = None;
         tab.virtual_sorted_rows = None;
         tab.virtual_compute_rx = None;
+        let auto_begin_tx = tab.tx_state == TxState::ManualIdle;
+        match tab.tx_state {
+            TxState::ManualIdle => tab.tx_state = TxState::ManualOpen { statements: 1 },
+            TxState::ManualOpen { ref mut statements } => {
+                *statements = statements.saturating_add(1);
+            }
+            TxState::AutoCommit => {}
+        }
         let db_name = self.active_db.clone();
+        if auto_begin_tx {
+            let _ = self
+                .engine
+                .execute_sql_sync(TxOpKind::Begin.sql_for(self.active_db_kind));
+        }
         match self.engine.execute_sql_sync(&sql) {
             Ok(out) => {
                 let rows = out.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
@@ -216,28 +257,7 @@ impl ZBaseApp {
                 WorkerResponse::QueryDone {
                     tab_idx, output, ..
                 } => {
-                    let rows = output.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
-                    let elapsed = output.elapsed_ms;
-                    let mut ran_sql = String::new();
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        ran_sql = tab.last_executed_sql.clone();
-                        tab.virtual_source = None;
-                        tab.virtual_streaming = false;
-                        tab.virtual_busy_label = None;
-                        tab.result_view = if output.result_sets.is_empty() {
-                            ResultTabView::Messages
-                        } else {
-                            ResultTabView::ResultSet(0)
-                        };
-                        tab.exec_state = QueryExecState::Ready(output);
-                        tab.reset_result_view_state();
-                    }
-                    self.engine
-                        .record_history(&self.active_db, &ran_sql, elapsed, rows, None);
-                    self.notice = Some(NoticeBanner {
-                        message: format!("Query completed: {rows} row(s) in {elapsed} ms"),
-                        tone: StatusTone::Success,
-                    });
+                    self.apply_query_done(tab_idx, output);
                 }
                 WorkerResponse::StreamProgress {
                     tab_idx,
@@ -245,21 +265,7 @@ impl ZBaseApp {
                     elapsed_ms,
                     ..
                 } => {
-                    let total = source.total_rows();
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        let cols = source.columns();
-                        if tab.col_widths.len() != cols.len() {
-                            tab.col_widths = compute_virtual_col_widths(&source, &cols);
-                        }
-                        tab.result_view = ResultTabView::ResultSet(0);
-                        tab.virtual_source = Some(source);
-                        tab.virtual_streaming = true;
-                        tab.virtual_busy_label = Some(format!(
-                            "Streaming {} rows ({} ms)...",
-                            crate::ui::result_grid::bars::format_u64_commas(total),
-                            elapsed_ms
-                        ));
-                    }
+                    self.apply_stream_progress(tab_idx, source, elapsed_ms);
                 }
                 WorkerResponse::StreamFinished {
                     tab_idx,
@@ -267,59 +273,7 @@ impl ZBaseApp {
                     output,
                     ..
                 } => {
-                    let elapsed = output.elapsed_ms;
-                    let total = source
-                        .as_ref()
-                        .map(VirtualGridSource::total_rows)
-                        .unwrap_or_else(|| {
-                            output
-                                .result_sets
-                                .first()
-                                .map(|r| r.row_count() as u64)
-                                .unwrap_or(0)
-                        });
-                    let mut ran_sql = String::new();
-                    let waker = self.engine.get_waker().unwrap_or_default();
-                    let mut needs_refilter = false;
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        ran_sql = tab.last_executed_sql.clone();
-                        tab.virtual_streaming = false;
-                        tab.virtual_busy_label = None;
-                        if let Some(src) = source {
-                            let cols = src.columns();
-                            if tab.col_widths.len() != cols.len() {
-                                tab.col_widths = compute_virtual_col_widths(&src, &cols);
-                            }
-                            tab.virtual_source = Some(src);
-                            needs_refilter = !tab.grid_filter.value.trim().is_empty()
-                                || tab.sort_col.is_some();
-                        } else {
-                            tab.virtual_source = None;
-                        }
-                        tab.result_view = if tab.virtual_source.is_some()
-                            || !output.result_sets.is_empty()
-                        {
-                            ResultTabView::ResultSet(0)
-                        } else {
-                            ResultTabView::Messages
-                        };
-                        tab.exec_state = QueryExecState::Ready(output);
-                        if !needs_refilter {
-                            tab.reset_result_view_state();
-                        } else {
-                            tab.rebuild_grid_view_indices_with_waker(waker);
-                        }
-                    }
-                    let hist_rows = usize::try_from(total).unwrap_or(usize::MAX);
-                    self.engine
-                        .record_history(&self.active_db, &ran_sql, elapsed, hist_rows, None);
-                    self.notice = Some(NoticeBanner {
-                        message: format!(
-                            "Query completed: {} row(s) in {elapsed} ms",
-                            crate::ui::result_grid::bars::format_u64_commas(total)
-                        ),
-                        tone: StatusTone::Success,
-                    });
+                    self.apply_stream_finished(tab_idx, source, output);
                 }
                 WorkerResponse::VirtualTableOpened {
                     tab_idx, source, ..
@@ -364,19 +318,7 @@ impl ZBaseApp {
                     });
                 }
                 WorkerResponse::QueryFailed { tab_idx, error, .. } => {
-                    let mut ran_sql = String::new();
-                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
-                        ran_sql = tab.last_executed_sql.clone();
-                        tab.virtual_streaming = false;
-                        tab.virtual_busy_label = None;
-                        tab.exec_state = QueryExecState::Error(error.clone());
-                    }
-                    self.engine
-                        .record_history(&self.active_db, &ran_sql, 0, 0, Some(&error));
-                    self.notice = Some(NoticeBanner {
-                        message: error,
-                        tone: StatusTone::Danger,
-                    });
+                    self.apply_query_failed(tab_idx, error);
                 }
                 WorkerResponse::TableSchemaLoaded { schema, .. } => {
                     self.drawer.table_schema_loading = false;
@@ -571,7 +513,8 @@ impl ZBaseApp {
     }
 
     pub(crate) fn stop_streaming_query(&mut self) {
-        let cancelled = self.engine.cancel_active_query();
+        let tab_id = self.tabs.get(self.active_tab).map(|t| t.tab_id).unwrap_or(0);
+        let cancelled = self.engine.cancel_tab_query(tab_id);
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             if let Some(ref c) = tab.virtual_cancel {
                 c.store(true, Ordering::Relaxed);

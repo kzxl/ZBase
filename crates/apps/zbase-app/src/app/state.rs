@@ -4,7 +4,7 @@ use crate::engine::virtual_worker::{
     spawn_spilled_filter, spawn_spilled_quick_stats, spawn_spilled_sort, VirtualComputeKind,
     VirtualComputeResult,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Instant;
@@ -147,7 +147,11 @@ impl CompactRowIndex {
     }
 }
 
+static NEXT_TAB_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct QueryTabState {
+    pub tab_id: u64,
+    pub tx_state: crate::app::v4::tx_ops::TxState,
     pub title: String,
     pub editor: TextAreaState,
     pub exec_state: QueryExecState,
@@ -190,6 +194,8 @@ impl QueryTabState {
         editor.value = sql;
         editor.cursor = cursor;
         Self {
+            tab_id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed),
+            tx_state: crate::app::v4::tx_ops::TxState::AutoCommit,
             title: title.into(),
             editor,
             exec_state: QueryExecState::Idle,
@@ -698,7 +704,7 @@ pub fn compute_default_col_widths(rs: &ResultSet) -> Vec<f32> {
 }
 
 pub fn compute_result_visible_rows(window_h: f32, editor_rows: usize) -> usize {
-    let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 28.0 + 34.0 + 82.0;
+    let chrome = 34.0 + 38.0 + 26.0 + 34.0 + 36.0 + 28.0 + 34.0 + 82.0;
     let editor_h = (editor_rows as f32) * 18.0 + 18.0;
     ((window_h - chrome - editor_h) / 24.0)
         .floor()

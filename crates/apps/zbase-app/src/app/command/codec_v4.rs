@@ -24,6 +24,10 @@ pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
         }
         AppCommand::SubmitBulkImportDirect => Some(TAG_SUBMIT_BULK_IMPORT_DIRECT),
         AppCommand::CancelBulkImport => Some(TAG_CANCEL_BULK_IMPORT),
+        AppCommand::ToggleTxMode => Some(TAG_TOGGLE_TX_MODE),
+        AppCommand::TxBegin => Some(TAG_TX_BEGIN),
+        AppCommand::TxCommit => Some(TAG_TX_COMMIT),
+        AppCommand::TxRollback => Some(TAG_TX_ROLLBACK),
         _ => None,
     }
 }
@@ -49,6 +53,10 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         TAG_PREVIEW_IMPORT_FILE => Some(AppCommand::PreviewImportFile),
         TAG_SUBMIT_BULK_IMPORT_DIRECT => Some(AppCommand::SubmitBulkImportDirect),
         TAG_CANCEL_BULK_IMPORT => Some(AppCommand::CancelBulkImport),
+        TAG_TOGGLE_TX_MODE => Some(AppCommand::ToggleTxMode),
+        TAG_TX_BEGIN => Some(AppCommand::TxBegin),
+        TAG_TX_COMMIT => Some(AppCommand::TxCommit),
+        TAG_TX_ROLLBACK => Some(AppCommand::TxRollback),
         x if x >= BASE_TOGGLE_IMPORT_COL && x < BASE_TOGGLE_IMPORT_COL + V4_RANGE_LEN => {
             Some(AppCommand::ToggleImportColumn((x - BASE_TOGGLE_IMPORT_COL) as usize))
         }

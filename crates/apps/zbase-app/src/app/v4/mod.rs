@@ -1,11 +1,13 @@
 pub mod connect_ext;
 pub mod import_ops;
 pub mod state;
+pub mod tx_ops;
 pub mod virtual_ops;
 
 use super::command::AppCommand;
 use super::state::NoticeBanner;
 use super::ZBaseApp;
+use crate::engine::query_pool::{PoolResponse, TxOpKind};
 use state::V4JobMessage;
 use zero_ui::{StatusTone, UiContext};
 
@@ -37,6 +39,10 @@ impl ZBaseApp {
             AppCommand::ToggleImportColumn(idx) => self.toggle_import_column(idx),
             AppCommand::SubmitBulkImportDirect => self.submit_bulk_import_direct(),
             AppCommand::CancelBulkImport => self.cancel_bulk_import(),
+            AppCommand::ToggleTxMode => self.toggle_active_tx_mode(),
+            AppCommand::TxBegin => self.run_active_tx_op(TxOpKind::Begin),
+            AppCommand::TxCommit => self.run_active_tx_op(TxOpKind::Commit),
+            AppCommand::TxRollback => self.run_active_tx_op(TxOpKind::Rollback),
             _ => {
                 let _ = ctx;
             }
@@ -115,6 +121,60 @@ impl ZBaseApp {
                             });
                         }
                     }
+                }
+            }
+        }
+
+        let pool_msgs = self.engine.poll_query_pool();
+        for resp in pool_msgs {
+            match resp {
+                PoolResponse::QueryDone { tab_id, output, .. } => {
+                    if let Some(idx) = self.tab_idx_by_id(tab_id) {
+                        self.apply_query_done(idx, output);
+                    }
+                }
+                PoolResponse::StreamProgress {
+                    tab_id,
+                    source,
+                    elapsed_ms,
+                    ..
+                } => {
+                    if let Some(idx) = self.tab_idx_by_id(tab_id) {
+                        self.apply_stream_progress(idx, source, elapsed_ms);
+                    }
+                }
+                PoolResponse::StreamFinished {
+                    tab_id,
+                    source,
+                    output,
+                    ..
+                } => {
+                    if let Some(idx) = self.tab_idx_by_id(tab_id) {
+                        self.apply_stream_finished(idx, source, output);
+                    }
+                }
+                PoolResponse::QueryFailed { tab_id, error, .. } => {
+                    if let Some(idx) = self.tab_idx_by_id(tab_id) {
+                        self.apply_query_failed(idx, error);
+                    }
+                }
+                PoolResponse::PlanDone {
+                    tab_id,
+                    actual,
+                    result,
+                    ..
+                } => {
+                    if let Some(idx) = self.tab_idx_by_id(tab_id) {
+                        self.on_plan_done(idx, actual, *result);
+                    }
+                }
+                PoolResponse::TxAck {
+                    tab_id,
+                    op,
+                    result,
+                    ..
+                } => {
+                    self.apply_tx_ack(tab_id, op, result);
                 }
             }
         }

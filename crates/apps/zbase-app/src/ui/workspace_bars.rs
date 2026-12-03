@@ -1,7 +1,8 @@
 use crate::app::command::AppCommand;
 use crate::app::state::{QueryExecState, QueryTabState, ResultTabView};
+use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
-use zbase_core::QueryOutput;
+use zbase_core::{DbKind, QueryOutput};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_button_primary, z_button_secondary, z_icon,
     z_status_pill, z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
@@ -15,9 +16,14 @@ pub(super) fn view_tab_bar(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let mut tab_strip = row().flex_1().min_w(0.0).h(34.0).gap(2.0).items_center().clip();
     for (idx, tab) in app.tabs.iter().enumerate() {
         let active = idx == app.active_tab;
-        let label = match tab.bound_database.as_deref() {
+        let base_label = match tab.bound_database.as_deref() {
             Some(db) => format!("{} [{db}]", tab.title),
             None => tab.title.clone(),
+        };
+        let label = if tab.tx_state.is_open() {
+            format!("{base_label} [TX]")
+        } else {
+            base_label
         };
         let mut tab_head = row()
             .h(30.0)
@@ -87,7 +93,13 @@ pub(super) fn view_editor_action_bar(app: &ZBaseApp, ctx: &UiContext) -> Element
         z_button_primary(s.run_query, AppCommand::RunQuery.to_id(), t)
     };
 
-    row()
+    let active_tx = app
+        .tabs
+        .get(app.active_tab)
+        .map(|tab| tab.tx_state)
+        .unwrap_or(TxState::AutoCommit);
+
+    let mut bar = row()
         .w_full()
         .h(30.0)
         .px(8.0)
@@ -124,8 +136,43 @@ pub(super) fn view_editor_action_bar(app: &ZBaseApp, ctx: &UiContext) -> Element
             v3.benchmark_btn,
             AppCommand::RunBenchmark(5).to_id(),
             t,
-        ))
-        .child(spacer())
+        ));
+
+    if app.active_db_kind != DbKind::Mongo {
+        bar = bar
+            .child(box_el().w(1.0).h(16.0).bg(t.border_subtle).no_shrink())
+            .child(z_toggle_button(
+                if active_tx.is_manual() {
+                    "Manual TX"
+                } else {
+                    "Auto TX"
+                },
+                active_tx.is_manual(),
+                AppCommand::ToggleTxMode.to_id(),
+                t,
+            ));
+        match active_tx {
+            TxState::AutoCommit => {}
+            TxState::ManualIdle => {
+                bar = bar.child(z_button_secondary(
+                    "Begin",
+                    AppCommand::TxBegin.to_id(),
+                    t,
+                ));
+            }
+            TxState::ManualOpen { .. } => {
+                bar = bar
+                    .child(z_button_primary("Commit", AppCommand::TxCommit.to_id(), t))
+                    .child(z_button_secondary(
+                        "Rollback",
+                        AppCommand::TxRollback.to_id(),
+                        t,
+                    ));
+            }
+        }
+    }
+
+    bar.child(spacer())
         .child(z_button_ghost(
             app.tr_ext().open_file,
             AppCommand::OpenSqlFileModal(false).to_id(),

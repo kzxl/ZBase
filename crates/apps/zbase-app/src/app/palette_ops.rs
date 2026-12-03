@@ -165,13 +165,20 @@ impl ZBaseApp {
             return;
         };
         let mut cloned = QueryTabState::new(kept.title.clone(), kept.editor.value.clone());
+        cloned.tab_id = kept.tab_id;
+        cloned.tx_state = kept.tx_state;
         cloned.exec_state = kept.exec_state.clone();
         cloned.bound_profile_id = kept.bound_profile_id.clone();
         cloned.bound_database = kept.bound_database.clone();
         cloned.staged_edits = kept.staged_edits.clone();
         cloned.staged_deletes = kept.staged_deletes.clone();
-        self.tabs = vec![cloned];
+        let old_tabs = std::mem::replace(&mut self.tabs, vec![cloned]);
         self.active_tab = 0;
+        for (idx, old_tab) in old_tabs.into_iter().enumerate() {
+            if idx != keep_idx {
+                self.cleanup_closed_tab_session(&old_tab);
+            }
+        }
         self.save_workspace_draft();
     }
 

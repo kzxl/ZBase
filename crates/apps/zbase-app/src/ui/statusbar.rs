@@ -1,3 +1,4 @@
+use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
 use zero_ui::{row, spacer, text, z_status_pill, Element, StatusTone, UiContext};
 
@@ -33,6 +34,22 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
 
     if app.active_read_only {
         bar = bar.child(z_status_pill("RO", StatusTone::Warning, t));
+    }
+
+    if let Some(tab) = app.tabs.get(app.active_tab) {
+        match tab.tx_state {
+            TxState::AutoCommit => {}
+            TxState::ManualIdle => {
+                bar = bar.child(z_status_pill("MANUAL TX", StatusTone::Info, t));
+            }
+            TxState::ManualOpen { statements } => {
+                bar = bar.child(z_status_pill(
+                    &format!("OPEN TX ({statements})"),
+                    StatusTone::Warning,
+                    t,
+                ));
+            }
+        }
     }
 
     bar.child(

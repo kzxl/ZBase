@@ -288,6 +288,10 @@ pub enum AppCommand {
     ToggleImportColumn(usize),
     SubmitBulkImportDirect,
     CancelBulkImport,
+    ToggleTxMode,
+    TxBegin,
+    TxCommit,
+    TxRollback,
 }
 
 impl AppCommand {
