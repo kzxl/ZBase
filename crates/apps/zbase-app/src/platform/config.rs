@@ -107,6 +107,12 @@ pub struct AppConfig {
     pub query_timeout_secs: u64,
     #[serde(default)]
     pub git_repo_dir: Option<String>,
+    #[serde(default)]
+    pub ai_provider: String,
+    #[serde(default)]
+    pub ai_endpoint: String,
+    #[serde(default)]
+    pub ai_model: String,
 }
 
 const fn default_true() -> bool {
@@ -128,6 +134,9 @@ impl Default for AppConfig {
             auto_reconnect_last: true,
             query_timeout_secs: 30,
             git_repo_dir: None,
+            ai_provider: "ollama".into(),
+            ai_endpoint: "http://127.0.0.1:11434".into(),
+            ai_model: "qwen2.5-coder:7b".into(),
         }
     }
 }

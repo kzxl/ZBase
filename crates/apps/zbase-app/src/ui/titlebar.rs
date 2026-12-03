@@ -1,11 +1,11 @@
-use crate::app::command::{AppCommand, DrawerKind};
-use crate::app::state::{QueryExecState, SessionState};
+use crate::app::command::AppCommand;
+use crate::app::state::SessionState;
 use crate::app::ZBaseApp;
 use zbase_core::EnvTier;
 use zero_ui::{
-    box_el, col, row, spacer, z_button_ghost, z_button_primary, z_button_secondary, z_icon,
-    z_select, z_status_pill, z_toggle_button, z_window_titlebar, ActionId, CursorKind, Element,
-    StatusTone, UiContext, ZIcon,
+    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_icon, z_status_pill,
+    z_toggle_button, z_window_titlebar, ActionId, Color, CursorKind, Element, StatusTone,
+    UiContext, ZIcon, ZTheme,
 };
 
 pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -33,6 +33,7 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .map(|(i, db)| (db.as_str(), AppCommand::SelectDatabase(i).to_id()))
         .collect();
 
+    let pill_label = cap_toolbar_label(env_label, 28);
     let mut toolbar = row()
         .w_full()
         .h(38.0)
@@ -48,90 +49,31 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .py(2.0)
                 .rounded(6.0)
                 .items_center()
+                .no_shrink()
                 .hover_bg(t.bg_hover)
                 .active_bg(t.bg_active)
                 .cursor(CursorKind::Pointer)
                 .on_click(AppCommand::ToggleQuickConnect.to_id())
-                .child(z_status_pill(env_label, env_tone, t))
+                .child(z_status_pill(&pill_label, env_tone, t))
                 .child(z_icon(ZIcon::ChevronDown, 10.0, t.text_muted)),
         );
 
     if !db_opts.is_empty() {
-        toolbar = toolbar.child(box_el().w(150.0).child(z_select(
-            "",
+        toolbar = toolbar.child(render_db_picker(
             &app.active_db,
             app.db_picker_open,
-            AppCommand::ToggleDbPicker.to_id(),
             &db_opts,
             t,
-        )));
+        ));
     }
 
-    let is_executing = app
-        .tabs
-        .get(app.active_tab)
-        .is_some_and(|tab| matches!(tab.exec_state, QueryExecState::Executing));
-
-    let mut toolbar = toolbar
+    let v3 = app.tr_v3();
+    let ro_locked = app.v2.v3.read_only_lock;
+    let ext = app.tr_ext();
+    let toolbar = toolbar
         .child(z_button_secondary(
             s.connect,
             AppCommand::OpenConnectModal.to_id(),
-            t,
-        ))
-        .child(z_button_primary(
-            s.run_query,
-            AppCommand::RunQuery.to_id(),
-            t,
-        ));
-    if is_executing {
-        toolbar = toolbar.child(z_button_secondary(
-            s.stop_query,
-            AppCommand::CancelRunningQuery.to_id(),
-            t,
-        ));
-    }
-    let v3 = app.tr_v3();
-    let ro_locked = app.v2.v3.read_only_lock;
-    let toolbar = toolbar
-        .child(z_button_secondary(
-            s.est_plan,
-            AppCommand::RunEstimatedPlan.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.act_plan,
-            AppCommand::RunActualPlan.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.quick_search,
-            AppCommand::ToggleQuickSearch.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.history,
-            AppCommand::ToggleHistoryModal.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.snippets,
-            AppCommand::ToggleSnippetsModal.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            v3.er_diagram,
-            AppCommand::OpenErDiagramModal.to_id(),
-            t,
-        ))
-        .child(z_toggle_button(
-            v3.sql_vars_btn,
-            app.v2.v3.sql_vars.open,
-            AppCommand::ToggleSqlVarsBar.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            v3.benchmark_btn,
-            AppCommand::RunBenchmark(5).to_id(),
             t,
         ))
         .child(z_toggle_button(
@@ -145,36 +87,27 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(spacer())
-        .child(z_toggle_button(
-            s.sp_inspector,
-            app.right_drawer.matches_kind(DrawerKind::SpInspector),
-            AppCommand::ToggleRightDrawer(DrawerKind::SpInspector).to_id(),
+        .child(z_button_secondary(
+            s.quick_search,
+            AppCommand::ToggleQuickSearch.to_id(),
             t,
         ))
-        .child(z_toggle_button(
-            s.schema_inspector,
-            app.right_drawer.matches_kind(DrawerKind::TableSchema),
-            AppCommand::ToggleRightDrawer(DrawerKind::TableSchema).to_id(),
+        .child(render_tools_menu(
+            app.tools_menu_open,
+            &[
+                (v3.er_diagram, None, AppCommand::OpenErDiagramModal.to_id()),
+                (ext.schema_diff, None, AppCommand::OpenSchemaDiffModal.to_id()),
+                ("Table Data Diff", None, AppCommand::OpenDataDiffModal.to_id()),
+                (ext.import_data, None, AppCommand::OpenImportDataModal.to_id()),
+                (
+                    "Command Palette",
+                    Some("Ctrl+Shift+P"),
+                    AppCommand::ToggleCommandPalette.to_id(),
+                ),
+            ],
             t,
         ))
-        .child(z_toggle_button(
-            s.dep_graph,
-            app.right_drawer.matches_kind(DrawerKind::DependencyGraph),
-            AppCommand::ToggleRightDrawer(DrawerKind::DependencyGraph).to_id(),
-            t,
-        ))
-        .child(z_toggle_button(
-            s.git_diff,
-            app.right_drawer.matches_kind(DrawerKind::GitDiff),
-            AppCommand::ToggleRightDrawer(DrawerKind::GitDiff).to_id(),
-            t,
-        ))
-        .child(z_toggle_button(
-            s.dba_monitor,
-            app.right_drawer.matches_kind(DrawerKind::DbaMonitor),
-            AppCommand::ToggleRightDrawer(DrawerKind::DbaMonitor).to_id(),
-            t,
-        ))
+        .child(box_el().w(1.0).h(18.0).bg(t.border_subtle).no_shrink())
         .child(z_button_ghost(
             s.settings,
             AppCommand::ToggleSettingsModal.to_id(),
@@ -198,4 +131,249 @@ pub fn view_titlebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             t,
         ))
         .child(toolbar)
+}
+
+fn cap_toolbar_label(raw: &str, max_chars: usize) -> String {
+    if raw.chars().count() <= max_chars {
+        raw.to_string()
+    } else {
+        let keep = max_chars.saturating_sub(3);
+        let head: String = raw.chars().take(keep).collect();
+        format!("{head}...")
+    }
+}
+
+fn render_db_picker(
+    active_db: &str,
+    expanded: bool,
+    options: &[(&str, ActionId)],
+    t: &ZTheme,
+) -> Element {
+    let mut wrap = col().w(168.0).no_shrink().child(
+        row()
+            .w_full()
+            .h(28.0)
+            .px(8.0)
+            .gap(6.0)
+            .rounded(6.0)
+            .bg(t.bg_input)
+            .hover_bg(t.bg_hover)
+            .active_bg(t.bg_active)
+            .cursor(CursorKind::Pointer)
+            .border(
+                1.0,
+                if expanded {
+                    t.primary_accent
+                } else {
+                    t.border_default
+                },
+            )
+            .items_center()
+            .clip()
+            .on_click(AppCommand::ToggleDbPicker.to_id())
+            .child(
+                text(active_db)
+                    .font_size(12.0)
+                    .flex_1()
+                    .min_w(0.0)
+                    .h(16.0)
+                    .truncate()
+                    .color(t.text_primary),
+            )
+            .child(box_el().no_shrink().child(z_icon(
+                if expanded {
+                    ZIcon::ChevronUp
+                } else {
+                    ZIcon::ChevronDown
+                },
+                10.0,
+                t.text_muted,
+            ))),
+    );
+
+    if expanded {
+        const MAX_DB_PICKER_ITEMS: usize = 16;
+        let overflow = options.len() > MAX_DB_PICKER_ITEMS;
+        let cap = if overflow {
+            MAX_DB_PICKER_ITEMS - 1
+        } else {
+            options.len()
+        };
+        let mut shown: Vec<(&str, ActionId)> = options.iter().take(cap).copied().collect();
+        if overflow {
+            if let Some(pos) = options.iter().position(|(n, _)| *n == active_db) {
+                if pos >= cap && !shown.is_empty() {
+                    let last = shown.len() - 1;
+                    shown[last] = options[pos];
+                }
+            }
+        }
+        let row_count = (shown.len() + usize::from(overflow)).max(1);
+        let mut menu = col()
+            .absolute()
+            .top(32.0)
+            .left(0.0)
+            .w(240.0)
+            .h(dropdown_menu_height(row_count, 26.0, 2.0))
+            .p(4.0)
+            .gap(2.0)
+            .rounded(6.0)
+            .bg(t.bg_card)
+            .border(1.0, t.border_default)
+            .elevation_overlay(t.is_dark)
+            .clip()
+            .stop_pointer()
+            .portal()
+            .z_index(40);
+        for (opt, action) in shown {
+            let selected = opt == active_db;
+            menu = menu.child(
+                row()
+                    .w_full()
+                    .h(26.0)
+                    .no_shrink()
+                    .px(8.0)
+                    .rounded(4.0)
+                    .bg(if selected {
+                        t.selection_bg
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover_bg(t.bg_hover)
+                    .items_center()
+                    .clip()
+                    .cursor(CursorKind::Pointer)
+                    .on_click(action)
+                    .child(
+                        text(opt)
+                            .font_size(12.0)
+                            .flex_1()
+                            .min_w(0.0)
+                            .h(16.0)
+                            .truncate()
+                            .color(if selected {
+                                t.primary_accent
+                            } else {
+                                t.text_primary
+                            }),
+                    ),
+            );
+        }
+        if overflow {
+            menu = menu.child(
+                row()
+                    .w_full()
+                    .h(26.0)
+                    .no_shrink()
+                    .px(8.0)
+                    .items_center()
+                    .clip()
+                    .child(
+                        text(format!("+{} more...", options.len() - cap))
+                            .font_size(11.0)
+                            .color(t.text_muted),
+                    ),
+            );
+        }
+        wrap = wrap.child(menu);
+    }
+
+    wrap
+}
+
+fn dropdown_menu_height(rows: usize, row_h: f32, gap: f32) -> f32 {
+    (rows as f32) * row_h + (rows.saturating_sub(1) as f32) * gap + 10.0
+}
+
+fn render_tools_menu(
+    expanded: bool,
+    items: &[(&str, Option<&str>, ActionId)],
+    t: &ZTheme,
+) -> Element {
+    let mut wrap = col().no_shrink().child(
+        row()
+            .h(28.0)
+            .px(8.0)
+            .gap(5.0)
+            .rounded(6.0)
+            .bg(t.bg_input)
+            .hover_bg(t.bg_hover)
+            .active_bg(t.bg_active)
+            .cursor(CursorKind::Pointer)
+            .border(
+                1.0,
+                if expanded {
+                    t.primary_accent
+                } else {
+                    t.border_default
+                },
+            )
+            .items_center()
+            .on_click(AppCommand::ToggleToolsMenu.to_id())
+            .child(text("Tools").font_size(12.0).color(t.text_primary))
+            .child(box_el().no_shrink().child(z_icon(
+                if expanded {
+                    ZIcon::ChevronUp
+                } else {
+                    ZIcon::ChevronDown
+                },
+                10.0,
+                t.text_muted,
+            ))),
+    );
+
+    if expanded {
+        let mut menu = col()
+            .absolute()
+            .top(32.0)
+            .right(0.0)
+            .w(216.0)
+            .h(dropdown_menu_height(items.len(), 28.0, 2.0))
+            .p(4.0)
+            .gap(2.0)
+            .rounded(6.0)
+            .bg(t.bg_card)
+            .border(1.0, t.border_default)
+            .elevation_overlay(t.is_dark)
+            .clip()
+            .stop_pointer()
+            .portal()
+            .z_index(45);
+        for (label, shortcut, action) in items {
+            let mut item_row = row()
+                .w_full()
+                .h(28.0)
+                .no_shrink()
+                .px(8.0)
+                .gap(8.0)
+                .rounded(4.0)
+                .hover_bg(t.bg_hover)
+                .items_center()
+                .clip()
+                .cursor(CursorKind::Pointer)
+                .on_click(*action)
+                .child(
+                    text(*label)
+                        .font_size(12.0)
+                        .flex_1()
+                        .min_w(0.0)
+                        .h(16.0)
+                        .truncate()
+                        .color(t.text_primary),
+                );
+            if let Some(sc) = shortcut {
+                item_row = item_row.child(
+                    text(*sc)
+                        .font_size(10.5)
+                        .mono()
+                        .no_shrink()
+                        .color(t.text_muted),
+                );
+            }
+            menu = menu.child(item_row);
+        }
+        wrap = wrap.child(menu);
+    }
+
+    wrap
 }

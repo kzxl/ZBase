@@ -1,5 +1,5 @@
-use crate::app::command::{AppCommand, ConnectField};
-use crate::app::state::{QueryExecState, ResultTabView};
+use crate::app::command::{AppCommand, ConnectField, DrawerKind};
+use crate::app::state::{ActiveOverlay, QueryExecState, ResultTabView, RightDrawer};
 use crate::app::v4::doc_tree_ops::{build_doc_tree_lines, extract_mongo_collection, DocTreeState};
 use crate::app::v4::editor_ext::{extract_error_lines, EditorHighlightCache, EditorHistory};
 use crate::app::v4::grid_ext::{effective_column_order, GridColumnPrefs};
@@ -10,8 +10,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zbase_core::{
-    ColumnData, ColumnSchema, ColumnType, ConnectionProfile, DbKind, FileSecretVault, QueryOutput,
-    ResultSet, RuntimeSecret, SpilledColumnStore, SshAuthKind, SslMode, VirtualGridSource,
+    AiProviderKind, AiTaskKind, ColumnData, ColumnSchema, ColumnType, ConnectionProfile,
+    DataDiffReport, DataDiffRow, DataDiffStatus, DbKind, FileSecretVault, QueryOutput, ResultSet,
+    RuntimeSecret, SpilledColumnStore, SshAuthKind, SslMode, VirtualGridSource,
 };
 use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZApplication, ZTheme};
 
@@ -61,6 +62,26 @@ fn v4_commands_are_bijective() {
         AppCommand::DocTreeExpandAll(false),
         AppCommand::FocusDocTreeFilter,
         AppCommand::EditSelectedDocument,
+        AppCommand::ToggleRightDrawer(DrawerKind::AiAssistant),
+        AppCommand::AiCycleProvider,
+        AppCommand::AiToggleConfig,
+        AppCommand::AiFocusPrompt,
+        AppCommand::AiFocusEndpoint,
+        AppCommand::AiFocusModel,
+        AppCommand::AiFocusApiKey,
+        AppCommand::AiSaveApiKey,
+        AppCommand::AiSetTask(AiTaskKind::GenerateSql),
+        AppCommand::AiSetTask(AiTaskKind::FixError),
+        AppCommand::AiSetTask(AiTaskKind::AdvisePlan),
+        AppCommand::AiSendPrompt,
+        AppCommand::AiInsertSqlToTab,
+        AppCommand::OpenDataDiffModal,
+        AppCommand::FocusDataDiffTable,
+        AppCommand::FocusDataDiffPk,
+        AppCommand::SelectDataDiffProfile(2),
+        AppCommand::RunDataDiff,
+        AppCommand::ToggleDataDiffRow(5),
+        AppCommand::OpenDataDiffSyncTab,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -448,4 +469,91 @@ fn grid_column_pin_hide_copy_formats_and_mongo_doc_tree_work() {
         .tabs
         .last()
         .is_some_and(|t| t.editor.value.contains("replaceOne")));
+}
+
+#[test]
+fn ai_assistant_drawer_and_cross_env_data_diff_work() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zbase_m6_ai_dd_{stamp}"));
+    let _ = fs::create_dir_all(&dir);
+
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.config_path = dir.join("config.json");
+    app.vault_path = dir.join("vault.json");
+    app.bootstrap(&mut ctx);
+
+    // 1. AI Assistant Drawer, Vault secret isolation, Reply insert & render
+    app.dispatch(AppCommand::ToggleRightDrawer(DrawerKind::AiAssistant), &mut ctx);
+    assert_eq!(app.right_drawer, RightDrawer::AiAssistant);
+    app.dispatch(AppCommand::AiToggleConfig, &mut ctx);
+    assert!(app.v2.v4.ai.config_open);
+    app.dispatch(AppCommand::AiCycleProvider, &mut ctx);
+    assert_eq!(app.v2.v4.ai.provider, AiProviderKind::OpenAiCompat);
+
+    app.v2.v4.ai.api_key.value = "sk-secret-test-key".into();
+    app.dispatch(AppCommand::AiSaveApiKey, &mut ctx);
+    assert!(app.v2.v4.ai.has_saved_key);
+    app.save_persisted_config();
+    let cfg_raw = fs::read_to_string(&app.config_path).expect("cfg");
+    assert!(!cfg_raw.contains("sk-secret-test-key"), "API key must stay out of config.json");
+
+    app.v2.v4.ai.reply = "Try:\n```sql\nSELECT Id, Amount FROM Invoices;\n```".into();
+    let (nodes_ai, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_ai > 20);
+    app.dispatch(AppCommand::AiInsertSqlToTab, &mut ctx);
+    assert!(app.tabs[0].editor.value.contains("SELECT Id, Amount FROM Invoices;"));
+
+    // 2. Cross-Env Data Diff modal & transactional sync script tab
+    app.dispatch(AppCommand::OpenDataDiffModal, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::DataDiffModal);
+    app.dispatch(AppCommand::RunDataDiff, &mut ctx);
+    assert!(app
+        .v2
+        .v4
+        .data_diff
+        .report
+        .as_ref()
+        .is_some_and(|r| r.identical_count > 0));
+
+    let fake_report = DataDiffReport {
+        table_name: "Invoices".into(),
+        pk_columns: vec!["Id".into()],
+        columns: vec![
+            ColumnSchema {
+                name: "Id".into(),
+                col_type: ColumnType::Int64,
+            },
+            ColumnSchema {
+                name: "Status".into(),
+                col_type: ColumnType::Text,
+            },
+        ],
+        identical_count: 1,
+        inserts: 1,
+        updates: 0,
+        deletes: 0,
+        rows: vec![DataDiffRow {
+            status: DataDiffStatus::Insert,
+            pk_display: "99".into(),
+            pk_values: vec![Some("99".into())],
+            row_values: vec![Some("99".into()), Some("OPEN".into())],
+            col_deltas: Vec::new(),
+        }],
+    };
+    app.apply_data_diff_ready(Ok(fake_report));
+    let (nodes_dd, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_dd > 20);
+
+    app.dispatch(AppCommand::OpenDataDiffSyncTab, &mut ctx);
+    assert_eq!(app.overlay, ActiveOverlay::None);
+    assert!(app
+        .tabs
+        .last()
+        .is_some_and(|t| t.editor.value.contains("INSERT INTO") && t.editor.value.contains("COMMIT;")));
+
+    let _ = fs::remove_dir_all(&dir);
 }

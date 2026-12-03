@@ -1,5 +1,6 @@
 use super::tags_v4::*;
-use super::{AppCommand, ConnectField};
+use super::{AppCommand, ConnectField, DrawerKind};
+use zbase_core::AiTaskKind;
 use zero_ui::ActionId;
 
 pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
@@ -58,6 +59,30 @@ pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::DocTreeExpandAll(false) => Some(TAG_DOC_TREE_COLLAPSE_ALL),
         AppCommand::FocusDocTreeFilter => Some(TAG_FOCUS_DOC_TREE_FILTER),
         AppCommand::EditSelectedDocument => Some(TAG_EDIT_SELECTED_DOCUMENT),
+        AppCommand::ToggleRightDrawer(DrawerKind::AiAssistant) => Some(TAG_DRAWER_AI),
+        AppCommand::AiCycleProvider => Some(TAG_AI_CYCLE_PROVIDER),
+        AppCommand::AiToggleConfig => Some(TAG_AI_TOGGLE_CONFIG),
+        AppCommand::AiFocusPrompt => Some(TAG_AI_FOCUS_PROMPT),
+        AppCommand::AiFocusEndpoint => Some(TAG_AI_FOCUS_ENDPOINT),
+        AppCommand::AiFocusModel => Some(TAG_AI_FOCUS_MODEL),
+        AppCommand::AiFocusApiKey => Some(TAG_AI_FOCUS_API_KEY),
+        AppCommand::AiSaveApiKey => Some(TAG_AI_SAVE_API_KEY),
+        AppCommand::AiSetTask(AiTaskKind::GenerateSql) => Some(TAG_AI_TASK_GEN),
+        AppCommand::AiSetTask(AiTaskKind::FixError) => Some(TAG_AI_TASK_FIX),
+        AppCommand::AiSetTask(AiTaskKind::AdvisePlan) => Some(TAG_AI_TASK_PLAN),
+        AppCommand::AiSendPrompt => Some(TAG_AI_SEND_PROMPT),
+        AppCommand::AiInsertSqlToTab => Some(TAG_AI_INSERT_SQL),
+        AppCommand::OpenDataDiffModal => Some(TAG_OPEN_DATA_DIFF_MODAL),
+        AppCommand::FocusDataDiffTable => Some(TAG_FOCUS_DATA_DIFF_TABLE),
+        AppCommand::FocusDataDiffPk => Some(TAG_FOCUS_DATA_DIFF_PK),
+        AppCommand::SelectDataDiffProfile(idx) => {
+            Some(BASE_SELECT_DATA_DIFF_PROFILE + (idx as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::RunDataDiff => Some(TAG_RUN_DATA_DIFF),
+        AppCommand::ToggleDataDiffRow(idx) => {
+            Some(BASE_TOGGLE_DATA_DIFF_ROW + (idx as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::OpenDataDiffSyncTab => Some(TAG_OPEN_DATA_DIFF_SYNC_TAB),
         _ => None,
     }
 }
@@ -105,6 +130,24 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         TAG_DOC_TREE_COLLAPSE_ALL => Some(AppCommand::DocTreeExpandAll(false)),
         TAG_FOCUS_DOC_TREE_FILTER => Some(AppCommand::FocusDocTreeFilter),
         TAG_EDIT_SELECTED_DOCUMENT => Some(AppCommand::EditSelectedDocument),
+        TAG_DRAWER_AI => Some(AppCommand::ToggleRightDrawer(DrawerKind::AiAssistant)),
+        TAG_AI_CYCLE_PROVIDER => Some(AppCommand::AiCycleProvider),
+        TAG_AI_TOGGLE_CONFIG => Some(AppCommand::AiToggleConfig),
+        TAG_AI_FOCUS_PROMPT => Some(AppCommand::AiFocusPrompt),
+        TAG_AI_FOCUS_ENDPOINT => Some(AppCommand::AiFocusEndpoint),
+        TAG_AI_FOCUS_MODEL => Some(AppCommand::AiFocusModel),
+        TAG_AI_FOCUS_API_KEY => Some(AppCommand::AiFocusApiKey),
+        TAG_AI_SAVE_API_KEY => Some(AppCommand::AiSaveApiKey),
+        TAG_AI_TASK_GEN => Some(AppCommand::AiSetTask(AiTaskKind::GenerateSql)),
+        TAG_AI_TASK_FIX => Some(AppCommand::AiSetTask(AiTaskKind::FixError)),
+        TAG_AI_TASK_PLAN => Some(AppCommand::AiSetTask(AiTaskKind::AdvisePlan)),
+        TAG_AI_SEND_PROMPT => Some(AppCommand::AiSendPrompt),
+        TAG_AI_INSERT_SQL => Some(AppCommand::AiInsertSqlToTab),
+        TAG_OPEN_DATA_DIFF_MODAL => Some(AppCommand::OpenDataDiffModal),
+        TAG_FOCUS_DATA_DIFF_TABLE => Some(AppCommand::FocusDataDiffTable),
+        TAG_FOCUS_DATA_DIFF_PK => Some(AppCommand::FocusDataDiffPk),
+        TAG_RUN_DATA_DIFF => Some(AppCommand::RunDataDiff),
+        TAG_OPEN_DATA_DIFF_SYNC_TAB => Some(AppCommand::OpenDataDiffSyncTab),
         x if x >= BASE_TOGGLE_IMPORT_COL && x < BASE_TOGGLE_IMPORT_COL + V4_RANGE_LEN => {
             Some(AppCommand::ToggleImportColumn((x - BASE_TOGGLE_IMPORT_COL) as usize))
         }
@@ -119,6 +162,16 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         }
         x if x >= BASE_DOC_TREE_TOGGLE_NODE && x < BASE_DOC_TREE_TOGGLE_NODE + V4_RANGE_LEN => {
             Some(AppCommand::DocTreeToggleNode((x - BASE_DOC_TREE_TOGGLE_NODE) as usize))
+        }
+        x if x >= BASE_SELECT_DATA_DIFF_PROFILE
+            && x < BASE_SELECT_DATA_DIFF_PROFILE + V4_RANGE_LEN =>
+        {
+            Some(AppCommand::SelectDataDiffProfile(
+                (x - BASE_SELECT_DATA_DIFF_PROFILE) as usize,
+            ))
+        }
+        x if x >= BASE_TOGGLE_DATA_DIFF_ROW && x < BASE_TOGGLE_DATA_DIFF_ROW + V4_RANGE_LEN => {
+            Some(AppCommand::ToggleDataDiffRow((x - BASE_TOGGLE_DATA_DIFF_ROW) as usize))
         }
         _ => None,
     }

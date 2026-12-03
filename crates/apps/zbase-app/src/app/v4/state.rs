@@ -1,6 +1,8 @@
+use super::ai_ops::AiAssistantState;
+use super::data_diff_ops::DataDiffModalState;
 use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc};
-use zbase_core::{ColumnMapping, ColumnProfile, ConnectionProfile, ImportPreview};
+use zbase_core::{ColumnMapping, ColumnProfile, ConnectionProfile, DataDiffReport, ImportPreview};
 
 #[derive(Debug)]
 pub enum V4JobMessage {
@@ -18,6 +20,8 @@ pub enum V4JobMessage {
         rows: usize,
     },
     BulkImportDone(Result<usize, String>),
+    AiReply(Result<String, String>),
+    DataDiffReady(Result<DataDiffReport, String>),
 }
 
 #[derive(Default)]
@@ -37,6 +41,8 @@ pub struct V4UiState {
     pub job_rx: Option<mpsc::Receiver<V4JobMessage>>,
     pub export_cancel: Option<Arc<AtomicBool>>,
     pub import_state: BulkImportModalState,
+    pub ai: AiAssistantState,
+    pub data_diff: DataDiffModalState,
 }
 
 impl V4UiState {

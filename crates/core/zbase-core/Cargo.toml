@@ -9,8 +9,10 @@ description = "Core database traits, columnar result buffer, catalog models, and
 
 [dependencies]
 getrandom = "0.2"
+rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
+webpki-roots = { workspace = true }
 zstd = "0.13"

@@ -9,10 +9,12 @@
     )
 )]
 
+pub mod ai_assistant;
 pub mod bulk_import;
 pub mod catalog;
 pub mod codegen;
 pub mod column;
+pub mod data_diff;
 pub mod ddl;
 pub mod driver;
 mod driver_uri;
@@ -39,6 +41,10 @@ mod virtual_export_fmt;
 pub mod virtual_profiler;
 pub mod virtual_store;
 
+pub use ai_assistant::{
+    build_ai_prompts, build_schema_context, extract_sql_from_markdown, send_ai_prompt, AiConfig,
+    AiProviderKind, AiTaskKind,
+};
 pub use bulk_import::{
     detect_import_format, preview_import_file, stream_import_batches, ColumnMapping, ImportFormat,
     ImportPreview,
@@ -50,6 +56,10 @@ pub use catalog::{
 };
 pub use codegen::{generate_model_from_result_set, generate_model_from_table, ModelLang};
 pub use column::{BoolColumn, BytesColumn, Float64Column, Int64Column, NullBitmap, TextColumn};
+pub use data_diff::{
+    compute_table_data_diff, generate_data_sync_sql, DataDiffCellDelta, DataDiffReport,
+    DataDiffRow, DataDiffStatus,
+};
 pub use driver::{
     load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,
     ProgrammableExt, RuntimeSecret,

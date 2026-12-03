@@ -11,7 +11,7 @@ mod tags_v4;
 use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
 use crate::platform::config::Language;
-use zbase_core::{DbKind, EnvTier, ErLayoutMode, ModelLang};
+use zbase_core::{AiTaskKind, DbKind, EnvTier, ErLayoutMode, ModelLang};
 use zbase_plan::PlanMetricAxis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,7 @@ pub enum DrawerKind {
     DependencyGraph,
     GitDiff,
     DbaMonitor,
+    AiAssistant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -313,6 +314,23 @@ pub enum AppCommand {
     DocTreeExpandAll(bool),
     FocusDocTreeFilter,
     EditSelectedDocument,
+    AiCycleProvider,
+    AiToggleConfig,
+    AiFocusPrompt,
+    AiFocusEndpoint,
+    AiFocusModel,
+    AiFocusApiKey,
+    AiSaveApiKey,
+    AiSetTask(AiTaskKind),
+    AiSendPrompt,
+    AiInsertSqlToTab,
+    OpenDataDiffModal,
+    FocusDataDiffTable,
+    FocusDataDiffPk,
+    SelectDataDiffProfile(usize),
+    RunDataDiff,
+    ToggleDataDiffRow(usize),
+    OpenDataDiffSyncTab,
 }
 
 impl AppCommand {

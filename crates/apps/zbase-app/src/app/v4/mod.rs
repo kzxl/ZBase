@@ -1,4 +1,6 @@
+pub mod ai_ops;
 pub mod connect_ext;
+pub mod data_diff_ops;
 pub mod doc_tree_ops;
 pub mod editor_ext;
 pub mod grid_ext;
@@ -73,6 +75,59 @@ impl ZBaseApp {
                 ctx.set_focus(Some(AppCommand::FocusDocTreeFilter.to_id()));
             }
             AppCommand::EditSelectedDocument => self.edit_selected_document(),
+            AppCommand::AiCycleProvider => self.cycle_ai_provider(),
+            AppCommand::AiToggleConfig => {
+                self.v2.v4.ai.config_open = !self.v2.v4.ai.config_open;
+            }
+            AppCommand::AiFocusPrompt => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.ai.clear_focus();
+                self.v2.v4.ai.prompt.set_focused(true);
+                ctx.set_focus(Some(AppCommand::AiFocusPrompt.to_id()));
+            }
+            AppCommand::AiFocusEndpoint => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.ai.clear_focus();
+                self.v2.v4.ai.endpoint.set_focused(true);
+                ctx.set_focus(Some(AppCommand::AiFocusEndpoint.to_id()));
+            }
+            AppCommand::AiFocusModel => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.ai.clear_focus();
+                self.v2.v4.ai.model.set_focused(true);
+                ctx.set_focus(Some(AppCommand::AiFocusModel.to_id()));
+            }
+            AppCommand::AiFocusApiKey => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.ai.clear_focus();
+                self.v2.v4.ai.api_key.set_focused(true);
+                ctx.set_focus(Some(AppCommand::AiFocusApiKey.to_id()));
+            }
+            AppCommand::AiSaveApiKey => self.save_ai_api_key_to_vault(),
+            AppCommand::AiSetTask(task) => {
+                self.v2.v4.ai.task = task;
+            }
+            AppCommand::AiSendPrompt => self.run_ai_assistant_prompt(),
+            AppCommand::AiInsertSqlToTab => self.insert_ai_sql_to_active_tab(),
+            AppCommand::OpenDataDiffModal => self.open_data_diff_modal(ctx),
+            AppCommand::FocusDataDiffTable => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.data_diff.pk_input.set_focused(false);
+                self.v2.v4.data_diff.table_input.set_focused(true);
+                ctx.set_focus(Some(AppCommand::FocusDataDiffTable.to_id()));
+            }
+            AppCommand::FocusDataDiffPk => {
+                self.prepare_overlay_focus(ctx);
+                self.v2.v4.data_diff.table_input.set_focused(false);
+                self.v2.v4.data_diff.pk_input.set_focused(true);
+                ctx.set_focus(Some(AppCommand::FocusDataDiffPk.to_id()));
+            }
+            AppCommand::SelectDataDiffProfile(idx) => {
+                self.v2.v4.data_diff.target_profile_idx = idx;
+            }
+            AppCommand::RunDataDiff => self.run_data_diff(),
+            AppCommand::ToggleDataDiffRow(idx) => self.toggle_data_diff_row(idx),
+            AppCommand::OpenDataDiffSyncTab => self.open_data_diff_sync_tab(),
             _ => {
                 let _ = ctx;
             }
@@ -152,6 +207,23 @@ impl ZBaseApp {
                         }
                     }
                 }
+                V4JobMessage::AiReply(res) => {
+                    self.v2.v4.ai.loading = false;
+                    match res {
+                        Ok(reply) => {
+                            self.v2.v4.ai.error = None;
+                            self.v2.v4.ai.reply = reply;
+                        }
+                        Err(err) => {
+                            self.v2.v4.ai.error = Some(err.clone());
+                            self.notice = Some(NoticeBanner {
+                                message: format!("AI Assistant error: {err}"),
+                                tone: StatusTone::Danger,
+                            });
+                        }
+                    }
+                }
+                V4JobMessage::DataDiffReady(res) => self.apply_data_diff_ready(res),
             }
         }
 

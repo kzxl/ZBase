@@ -103,6 +103,9 @@ pub fn view_app(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ActiveOverlay::BenchmarkModal => {
             root = root.child(v3::bench_vars::view_benchmark_modal(app, ctx));
         }
+        ActiveOverlay::DataDiffModal => {
+            root = root.child(v4::data_diff_modal::view_data_diff_modal(app, ctx));
+        }
     }
 
     if app.v2.context_menu.is_some() {

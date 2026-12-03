@@ -18,6 +18,7 @@ pub fn view_drawer(app: &ZBaseApp, ctx: &UiContext) -> Element {
         RightDrawer::DependencyGraph => view_dep_graph(app, ctx),
         RightDrawer::GitDiff => view_git_diff(app, ctx),
         RightDrawer::DbaMonitor => super::monitor_drawer::view_dba_monitor(app, ctx),
+        RightDrawer::AiAssistant => super::v4::ai_drawer::view_ai_drawer(app, ctx),
     };
 
     col()

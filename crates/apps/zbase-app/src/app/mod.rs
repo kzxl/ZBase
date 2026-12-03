@@ -197,6 +197,7 @@ impl ZBaseApp {
             self.git_repo_dir = PathBuf::from(dir);
         }
         self.v2.settings_git_dir.value = self.git_repo_dir.display().to_string();
+        self.init_ai_from_config(&cfg.ai_provider, &cfg.ai_endpoint, &cfg.ai_model);
         ctx.theme = if self.dark_theme {
             ZTheme::obsidian_dark()
         } else {
@@ -214,6 +215,9 @@ impl ZBaseApp {
             auto_reconnect_last: self.auto_reconnect_last,
             query_timeout_secs: self.query_timeout_secs,
             git_repo_dir: Some(self.git_repo_dir.display().to_string()),
+            ai_provider: self.v2.v4.ai.provider.to_config_str().to_string(),
+            ai_endpoint: self.v2.v4.ai.endpoint.value.clone(),
+            ai_model: self.v2.v4.ai.model.value.clone(),
         };
         let _ = save_config(&self.config_path, &cfg);
     }
@@ -385,7 +389,10 @@ impl ZApplication for ZBaseApp {
             false
         };
 
-        if self.handle_v2_input_event(&event, ctx) {
+        if self.handle_v2_input_event(&event, ctx)
+            || self.handle_ai_drawer_input(&event, ctx)
+            || self.handle_data_diff_input(&event, ctx)
+        {
             return;
         }
 
