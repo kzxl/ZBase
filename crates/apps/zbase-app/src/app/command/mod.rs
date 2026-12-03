@@ -9,7 +9,7 @@ mod tags_v3;
 use super::connect_state::ConnectEnvFilter;
 use super::state::ExplorerKindFilter;
 use crate::platform::config::Language;
-use zbase_core::{DbKind, EnvTier, ModelLang};
+use zbase_core::{DbKind, EnvTier, ErLayoutMode, ModelLang};
 use zbase_plan::PlanMetricAxis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,6 +238,22 @@ pub enum AppCommand {
     ShowResultDiffTab,
     OpenErDiagramModal,
     CopyErMermaid,
+    ErCanvasInteract,
+    FocusErSearch,
+    ToggleErHideSystem,
+    ToggleErOnlyRelated,
+    ToggleErSnapGrid,
+    ToggleErExpandAll,
+    ToggleErFullscreen,
+    ErZoomIn,
+    ErZoomOut,
+    ErZoomReset,
+    ErFitView,
+    ErResetLayout,
+    ExportErSvg,
+    ExportErPng,
+    ExportErPdf,
+    SetErLayoutMode(ErLayoutMode),
     JumpToFkRow,
     ToggleReadOnlyLock,
     EstimateSafetyImpact,

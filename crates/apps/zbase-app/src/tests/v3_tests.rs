@@ -5,8 +5,13 @@ use crate::app::ZBaseApp;
 use crate::platform::config::Language;
 use crate::platform::i18n_v3::v3_strings;
 use std::collections::HashSet;
-use zbase_core::{compute_quick_column_stats, ModelLang};
-use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, UiContext, ZApplication, ZTheme};
+use std::fs;
+use std::time::{SystemTime, UNIX_EPOCH};
+use zbase_core::{
+    compute_quick_column_stats, export_erd_pdf_file, export_erd_svg_file, ErExportTheme,
+    ErLayoutMode, ModelLang,
+};
+use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, Rect, UiContext, ZApplication, ZTheme};
 
 #[test]
 fn v3_commands_are_bijective_and_all_eight_languages_cover_v3_strings() {
@@ -21,6 +26,24 @@ fn v3_commands_are_bijective_and_all_eight_languages_cover_v3_strings() {
         AppCommand::ShowResultDiffTab,
         AppCommand::OpenErDiagramModal,
         AppCommand::CopyErMermaid,
+        AppCommand::ErCanvasInteract,
+        AppCommand::FocusErSearch,
+        AppCommand::ToggleErHideSystem,
+        AppCommand::ToggleErOnlyRelated,
+        AppCommand::ToggleErSnapGrid,
+        AppCommand::ToggleErExpandAll,
+        AppCommand::ToggleErFullscreen,
+        AppCommand::ErZoomIn,
+        AppCommand::ErZoomOut,
+        AppCommand::ErZoomReset,
+        AppCommand::ErFitView,
+        AppCommand::ErResetLayout,
+        AppCommand::ExportErSvg,
+        AppCommand::ExportErPng,
+        AppCommand::ExportErPdf,
+        AppCommand::SetErLayoutMode(ErLayoutMode::Layered),
+        AppCommand::SetErLayoutMode(ErLayoutMode::PrefixCluster),
+        AppCommand::SetErLayoutMode(ErLayoutMode::Grid),
         AppCommand::JumpToFkRow,
         AppCommand::ToggleReadOnlyLock,
         AppCommand::EstimateSafetyImpact,
@@ -212,4 +235,155 @@ fn v3_profiler_quick_stats_result_diff_er_fk_codegen_safety_vars_and_bench_work(
         let (nodes, ..) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
         assert!(nodes > 60);
     }
+}
+
+#[test]
+fn er_diagram_supports_zoom_pan_drag_layouts_and_svg_png_pdf_export() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_root = std::env::temp_dir().join(format!("zbase_erd_{nanos}"));
+    let _ = fs::create_dir_all(&temp_root);
+
+    let mut app = ZBaseApp::new();
+    app.config_path = temp_root.join("config.json");
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.dispatch(AppCommand::OpenErDiagramModal, &mut ctx);
+    assert!(matches!(app.overlay, ActiveOverlay::ErDiagramModal));
+    let (nodes_open, quads_open, texts_open, _) =
+        run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes_open > 40 && quads_open > 10 && texts_open > 10);
+
+    // Verify zoom-to-cursor keeps world point under pointer invariant.
+    let rect = Rect::new(40.0, 120.0, 1000.0, 600.0);
+    app.v2.v3.er_diagram.viewport_rect = rect;
+    let cursor_pt = (540.0, 420.0);
+    let z0 = app.v2.v3.er_diagram.zoom;
+    let w_before = (
+        (cursor_pt.0 - rect.x - app.v2.v3.er_diagram.pan_x) / z0,
+        (cursor_pt.1 - rect.y - app.v2.v3.er_diagram.pan_y) / z0,
+    );
+    app.update(
+        AppEvent::MouseWheel {
+            delta_y: 1.0,
+            x: cursor_pt.0,
+            y: cursor_pt.1,
+        },
+        &mut ctx,
+    );
+    let z1 = app.v2.v3.er_diagram.zoom;
+    assert!(z1 > z0);
+    let w_after = (
+        (cursor_pt.0 - rect.x - app.v2.v3.er_diagram.pan_x) / z1,
+        (cursor_pt.1 - rect.y - app.v2.v3.er_diagram.pan_y) / z1,
+    );
+    assert!((w_before.0 - w_after.0).abs() < 0.01);
+    assert!((w_before.1 - w_after.1).abs() < 0.01);
+
+    // Drag first node and verify 16px snap-to-grid + persistence.
+    let (n0_x, n0_y, n0_key) = {
+        let n0 = &app
+            .v2
+            .v3
+            .er_diagram
+            .model
+            .as_ref()
+            .expect("model")
+            .nodes[0];
+        (n0.x, n0.y, n0.key.clone())
+    };
+    let screen_n0 = (
+        rect.x + app.v2.v3.er_diagram.pan_x + (n0_x + 20.0) * z1,
+        rect.y + app.v2.v3.er_diagram.pan_y + (n0_y + 12.0) * z1,
+    );
+    let canvas_act = AppCommand::ErCanvasInteract.to_id();
+    app.update(
+        AppEvent::PointerDown {
+            action: canvas_act,
+            x: screen_n0.0,
+            y: screen_n0.1,
+            rect,
+        },
+        &mut ctx,
+    );
+    assert_eq!(app.v2.v3.er_diagram.selected_node, Some(0));
+    app.update(
+        AppEvent::PointerDrag {
+            action: canvas_act,
+            x: screen_n0.0 + 42.0 * z1,
+            y: screen_n0.1 + 35.0 * z1,
+            dx: 42.0 * z1,
+            dy: 35.0 * z1,
+            rect,
+        },
+        &mut ctx,
+    );
+    app.update(
+        AppEvent::PointerUp {
+            action: canvas_act,
+            x: screen_n0.0 + 42.0 * z1,
+            y: screen_n0.1 + 35.0 * z1,
+            rect,
+        },
+        &mut ctx,
+    );
+    let moved_n0 = &app
+        .v2
+        .v3
+        .er_diagram
+        .model
+        .as_ref()
+        .expect("model")
+        .nodes[0];
+    assert_eq!((moved_n0.x % 16.0).abs(), 0.0);
+    assert!(app.v2.v3.er_diagram.manual_positions.contains_key(&n0_key));
+    assert!(temp_root.join("erd_layouts.json").exists());
+
+    // Double click expands/toggles columns, and layout switches + search work.
+    app.update(
+        AppEvent::DoubleClick {
+            action: Some(canvas_act),
+            x: rect.x + app.v2.v3.er_diagram.pan_x + (moved_n0.x + 20.0) * z1,
+            y: rect.y + app.v2.v3.er_diagram.pan_y + (moved_n0.y + 12.0) * z1,
+        },
+        &mut ctx,
+    );
+    assert!(app.v2.v3.er_diagram.expanded_keys.contains(&n0_key));
+
+    for mode in ErLayoutMode::ALL {
+        app.dispatch(AppCommand::SetErLayoutMode(mode), &mut ctx);
+        assert_eq!(app.v2.v3.er_diagram.layout_mode, mode);
+    }
+    app.dispatch(AppCommand::ToggleErHideSystem, &mut ctx);
+    app.dispatch(AppCommand::ToggleErFullscreen, &mut ctx);
+    app.dispatch(AppCommand::FocusErSearch, &mut ctx);
+    app.update(AppEvent::TextInput("Invoices".into()), &mut ctx);
+    app.update(AppEvent::KeyPress(KeyCode::Enter), &mut ctx);
+    assert!(app.v2.v3.er_diagram.selected_node.is_some());
+
+    // Export SVG, 2x PNG, and PDF files and validate headers.
+    let model = app.v2.v3.er_diagram.model.as_ref().expect("model");
+    let svg_path = temp_root.join("erd.svg");
+    export_erd_svg_file(model, ErExportTheme::Dark, &svg_path).expect("svg export");
+    let svg_raw = fs::read_to_string(&svg_path).expect("read svg");
+    assert!(svg_raw.starts_with("<svg ") && svg_raw.contains("Invoices"));
+
+    let png_path = temp_root.join("erd.png");
+    let (pw, ph) =
+        crate::app::v3::erd_export_png::export_erd_png_file(model, ErExportTheme::Light, 2.0, &png_path)
+            .expect("png export");
+    assert!(pw > 400 && ph > 300);
+    let png_bytes = fs::read(&png_path).expect("read png");
+    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n");
+
+    let pdf_path = temp_root.join("erd.pdf");
+    export_erd_pdf_file(model, ErExportTheme::Print, &pdf_path).expect("pdf export");
+    let pdf_bytes = fs::read(&pdf_path).expect("read pdf");
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
+    assert!(String::from_utf8_lossy(&pdf_bytes).trim_end().ends_with("%%EOF"));
+
+    let _ = fs::remove_dir_all(&temp_root);
 }

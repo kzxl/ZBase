@@ -1,6 +1,6 @@
 use super::tags_v3::*;
 use super::AppCommand;
-use zbase_core::ModelLang;
+use zbase_core::{ErLayoutMode, ModelLang};
 use zero_ui::ActionId;
 
 pub(super) const fn to_id_v3(cmd: AppCommand) -> Option<ActionId> {
@@ -13,6 +13,24 @@ pub(super) const fn to_id_v3(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::ShowResultDiffTab => Some(TAG_SHOW_RESULT_DIFF_TAB),
         AppCommand::OpenErDiagramModal => Some(TAG_OPEN_ER_DIAGRAM),
         AppCommand::CopyErMermaid => Some(TAG_COPY_ER_MERMAID),
+        AppCommand::ErCanvasInteract => Some(TAG_ER_CANVAS_INTERACT),
+        AppCommand::FocusErSearch => Some(TAG_FOCUS_ER_SEARCH),
+        AppCommand::ToggleErHideSystem => Some(TAG_TOGGLE_ER_HIDE_SYSTEM),
+        AppCommand::ToggleErOnlyRelated => Some(TAG_TOGGLE_ER_ONLY_RELATED),
+        AppCommand::ToggleErSnapGrid => Some(TAG_TOGGLE_ER_SNAP_GRID),
+        AppCommand::ToggleErExpandAll => Some(TAG_TOGGLE_ER_EXPAND_ALL),
+        AppCommand::ToggleErFullscreen => Some(TAG_TOGGLE_ER_FULLSCREEN),
+        AppCommand::ErZoomIn => Some(TAG_ER_ZOOM_IN),
+        AppCommand::ErZoomOut => Some(TAG_ER_ZOOM_OUT),
+        AppCommand::ErZoomReset => Some(TAG_ER_ZOOM_RESET),
+        AppCommand::ErFitView => Some(TAG_ER_FIT_VIEW),
+        AppCommand::ErResetLayout => Some(TAG_ER_RESET_LAYOUT),
+        AppCommand::ExportErSvg => Some(TAG_EXPORT_ER_SVG),
+        AppCommand::ExportErPng => Some(TAG_EXPORT_ER_PNG),
+        AppCommand::ExportErPdf => Some(TAG_EXPORT_ER_PDF),
+        AppCommand::SetErLayoutMode(mode) => {
+            Some(BASE_SET_ER_LAYOUT_MODE + mode.to_index() as u64)
+        }
         AppCommand::JumpToFkRow => Some(TAG_JUMP_TO_FK_ROW),
         AppCommand::ToggleReadOnlyLock => Some(TAG_TOGGLE_READ_ONLY_LOCK),
         AppCommand::EstimateSafetyImpact => Some(TAG_ESTIMATE_SAFETY_IMPACT),
@@ -43,6 +61,21 @@ pub(super) const fn from_id_v3(id: ActionId) -> Option<AppCommand> {
         TAG_SHOW_RESULT_DIFF_TAB => Some(AppCommand::ShowResultDiffTab),
         TAG_OPEN_ER_DIAGRAM => Some(AppCommand::OpenErDiagramModal),
         TAG_COPY_ER_MERMAID => Some(AppCommand::CopyErMermaid),
+        TAG_ER_CANVAS_INTERACT => Some(AppCommand::ErCanvasInteract),
+        TAG_FOCUS_ER_SEARCH => Some(AppCommand::FocusErSearch),
+        TAG_TOGGLE_ER_HIDE_SYSTEM => Some(AppCommand::ToggleErHideSystem),
+        TAG_TOGGLE_ER_ONLY_RELATED => Some(AppCommand::ToggleErOnlyRelated),
+        TAG_TOGGLE_ER_SNAP_GRID => Some(AppCommand::ToggleErSnapGrid),
+        TAG_TOGGLE_ER_EXPAND_ALL => Some(AppCommand::ToggleErExpandAll),
+        TAG_TOGGLE_ER_FULLSCREEN => Some(AppCommand::ToggleErFullscreen),
+        TAG_ER_ZOOM_IN => Some(AppCommand::ErZoomIn),
+        TAG_ER_ZOOM_OUT => Some(AppCommand::ErZoomOut),
+        TAG_ER_ZOOM_RESET => Some(AppCommand::ErZoomReset),
+        TAG_ER_FIT_VIEW => Some(AppCommand::ErFitView),
+        TAG_ER_RESET_LAYOUT => Some(AppCommand::ErResetLayout),
+        TAG_EXPORT_ER_SVG => Some(AppCommand::ExportErSvg),
+        TAG_EXPORT_ER_PNG => Some(AppCommand::ExportErPng),
+        TAG_EXPORT_ER_PDF => Some(AppCommand::ExportErPdf),
         TAG_JUMP_TO_FK_ROW => Some(AppCommand::JumpToFkRow),
         TAG_TOGGLE_READ_ONLY_LOCK => Some(AppCommand::ToggleReadOnlyLock),
         TAG_ESTIMATE_SAFETY_IMPACT => Some(AppCommand::EstimateSafetyImpact),
@@ -68,6 +101,11 @@ pub(super) const fn from_id_v3(id: ActionId) -> Option<AppCommand> {
                 _ => ModelLang::JsonSchema,
             };
             Some(AppCommand::SelectCodegenLang(lang))
+        }
+        x if x >= BASE_SET_ER_LAYOUT_MODE && x < BASE_SET_ER_LAYOUT_MODE + 3 => {
+            Some(AppCommand::SetErLayoutMode(ErLayoutMode::from_index(
+                (x - BASE_SET_ER_LAYOUT_MODE) as usize,
+            )))
         }
         _ => None,
     }

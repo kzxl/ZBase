@@ -14,6 +14,7 @@ pub mod codegen;
 pub mod ddl;
 pub mod driver;
 pub mod er_diagram;
+pub mod er_export;
 pub mod error;
 pub mod export;
 pub mod export_extra;
@@ -40,7 +41,13 @@ pub use driver::{
     ProgrammableExt, RuntimeSecret,
 };
 pub use er_diagram::{
-    build_er_diagram, build_fk_jump_sql, export_mermaid_erd, ErDiagramModel, ErEdge, ErTableNode,
+    build_er_diagram, build_er_diagram_with_options, build_fk_jump_sql, export_mermaid_erd,
+    is_system_table, route_er_edges, ErDiagramModel, ErDiagramOptions, ErEdge, ErLayoutMode,
+    ErTableNode, PortSide, RoutedErEdge, ER_CARD_WIDTH, ER_HEADER_HEIGHT, ER_ROW_HEIGHT,
+};
+pub use er_export::{
+    crows_foot_geometry, er_content_bounds, er_palette, export_erd_pdf, export_erd_pdf_file,
+    export_erd_svg, export_erd_svg_file, CrowsFootGeometry, ErExportTheme, ErPalette, LineSeg,
 };
 pub use error::DbError;
 pub use export::{export_csv, export_csv_file, export_json, export_json_file};

@@ -1,4 +1,5 @@
 pub mod erd_codegen;
+pub mod erd_export_png;
 pub mod profiler_diff;
 pub mod safety_bench;
 pub mod state;
@@ -32,6 +33,71 @@ impl ZBaseApp {
             }
             AppCommand::OpenErDiagramModal => self.open_er_diagram_modal(),
             AppCommand::CopyErMermaid => self.copy_er_mermaid(),
+            AppCommand::ErCanvasInteract => {}
+            AppCommand::FocusErSearch => {
+                self.v2.v3.er_diagram.search_input.set_focused(true);
+                ctx.set_focus(Some(AppCommand::FocusErSearch.to_id()));
+            }
+            AppCommand::ToggleErHideSystem => {
+                self.v2.v3.er_diagram.hide_system_tables = !self.v2.v3.er_diagram.hide_system_tables;
+                self.rebuild_er_model();
+                self.fit_er_view(ctx);
+            }
+            AppCommand::ToggleErOnlyRelated => {
+                self.v2.v3.er_diagram.only_related = !self.v2.v3.er_diagram.only_related;
+                self.rebuild_er_model();
+                self.fit_er_view(ctx);
+            }
+            AppCommand::ToggleErSnapGrid => {
+                self.v2.v3.er_diagram.snap_to_grid = !self.v2.v3.er_diagram.snap_to_grid;
+            }
+            AppCommand::ToggleErExpandAll => {
+                self.v2.v3.er_diagram.expand_all_columns = !self.v2.v3.er_diagram.expand_all_columns;
+                self.rebuild_er_model();
+            }
+            AppCommand::ToggleErFullscreen => {
+                self.v2.v3.er_diagram.fullscreen = !self.v2.v3.er_diagram.fullscreen;
+                self.v2.v3.er_diagram.viewport_rect = zero_ui::Rect::default();
+                self.fit_er_view(ctx);
+            }
+            AppCommand::ErZoomIn => {
+                let (vw, vh) = self.er_viewport_size(ctx);
+                let rect = if self.v2.v3.er_diagram.viewport_rect.w > 40.0 {
+                    self.v2.v3.er_diagram.viewport_rect
+                } else {
+                    zero_ui::Rect::new(24.0, 120.0, vw, vh)
+                };
+                self.zoom_er_at(1.18, (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5), rect);
+            }
+            AppCommand::ErZoomOut => {
+                let (vw, vh) = self.er_viewport_size(ctx);
+                let rect = if self.v2.v3.er_diagram.viewport_rect.w > 40.0 {
+                    self.v2.v3.er_diagram.viewport_rect
+                } else {
+                    zero_ui::Rect::new(24.0, 120.0, vw, vh)
+                };
+                self.zoom_er_at(
+                    1.0 / 1.18,
+                    (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5),
+                    rect,
+                );
+            }
+            AppCommand::ErZoomReset => {
+                let (vw, vh) = self.er_viewport_size(ctx);
+                let rect = if self.v2.v3.er_diagram.viewport_rect.w > 40.0 {
+                    self.v2.v3.er_diagram.viewport_rect
+                } else {
+                    zero_ui::Rect::new(24.0, 120.0, vw, vh)
+                };
+                let factor = 1.0 / self.v2.v3.er_diagram.zoom.max(0.05);
+                self.zoom_er_at(factor, (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5), rect);
+            }
+            AppCommand::ErFitView => self.fit_er_view(ctx),
+            AppCommand::ErResetLayout => self.reset_er_layout(ctx),
+            AppCommand::SetErLayoutMode(mode) => self.set_er_layout_mode(mode, ctx),
+            AppCommand::ExportErSvg => self.export_er_svg(ctx),
+            AppCommand::ExportErPng => self.export_er_png(ctx),
+            AppCommand::ExportErPdf => self.export_er_pdf(ctx),
             AppCommand::JumpToFkRow => self.jump_to_fk_row(),
             AppCommand::OpenCodegenModal(from_res) => self.open_codegen_modal(from_res),
             AppCommand::SelectCodegenLang(lang) => self.select_codegen_lang(lang),
@@ -54,10 +120,12 @@ impl ZBaseApp {
     }
 
     pub(crate) fn handle_v3_input_event(&mut self, event: &AppEvent, ctx: &mut UiContext) -> bool {
+        if matches!(self.overlay, ActiveOverlay::ErDiagramModal) {
+            return self.handle_er_modal_event(event, ctx);
+        }
         if matches!(
             self.overlay,
-            ActiveOverlay::ErDiagramModal
-                | ActiveOverlay::CodegenModal
+            ActiveOverlay::CodegenModal
                 | ActiveOverlay::SafetyConfirmModal
                 | ActiveOverlay::BenchmarkModal
         ) {
