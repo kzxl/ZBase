@@ -24,6 +24,34 @@ High-performance, pure-Rust multi-database management workbench prioritizing **M
 ### Table Schema Inspector & Result Grid (Clean Light)
 ![ZBase Table Schema Inspector in Clean Light Theme](docs/screenshots/04-light-theme-schema.png)
 
+## Installation & Releases
+
+Download prebuilt binaries for **Windows (`x86_64`)** and **Linux (`x86_64`)** from [GitHub Releases](https://github.com/kzxl/ZBase/releases), or build from source with Rust stable:
+
+```bash
+# Build release desktop GUI and CLI binaries
+cargo build --release -p zbase-app -p zbase-cli
+```
+
+Release history is tracked in [CHANGELOG.md](CHANGELOG.md).
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `F5` | Execute entire tab / selected SQL |
+| `Ctrl+Enter` | Execute statement at cursor |
+| `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Editor Undo / Redo |
+| `Ctrl+Space` | Context-aware SQL autocomplete |
+| `Alt+Shift+F` / `Ctrl+/` | Format SQL / Toggle line comment |
+| `Ctrl+F` / `Ctrl+Shift+H` | Find / Replace in active tab |
+| `Ctrl+L` / `Ctrl+M` | Estimated / Actual Execution Plan |
+| `Ctrl+G` | Go to Row in result grid |
+| `Ctrl+K` / `Ctrl+Shift+K` | Quick Connect / Full Connect Modal |
+| `Ctrl+P` / `Ctrl+Shift+P` | FTS5 Quick Search / Command Palette |
+| `Ctrl+T` / `Ctrl+W` | New Query Tab / Close Tab |
+| `Ctrl+O` / `Ctrl+S` | Open SQL File / Save Workspace |
+
 ## Quick Start
 
 ```bash

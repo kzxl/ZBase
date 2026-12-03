@@ -19,10 +19,10 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            ext: .exe
+            archive: zbase-x86_64-pc-windows-msvc.zip
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            ext: ""
+            archive: zbase-x86_64-unknown-linux-gnu.tar.gz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -48,7 +48,8 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/zbase.exe" dist/
           Copy-Item "target/${{ matrix.target }}/release/zbase-cli.exe" dist/
-          Compress-Archive -Path dist/* -DestinationPath "zbase-${{ matrix.target }}.zip"
+          Copy-Item README.md, CHANGELOG.md, LICENSE dist/
+          Compress-Archive -Path dist/* -DestinationPath "${{ matrix.archive }}"
 
       - name: Package Linux archive
         if: runner.os == 'Linux'
@@ -56,11 +57,10 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/zbase" dist/
           cp "target/${{ matrix.target }}/release/zbase-cli" dist/
-          tar -czf "zbase-${{ matrix.target }}.tar.gz" -C dist .
+          cp README.md CHANGELOG.md LICENSE dist/
+          tar -czf "${{ matrix.archive }}" -C dist .
 
       - name: Upload Release Assets
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            zbase-*.zip
-            zbase-*.tar.gz
+          files: ${{ matrix.archive }}
