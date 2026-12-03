@@ -107,7 +107,7 @@ fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -
             }
             _ => out.write_all(b"null")?,
         },
-        ColumnData::Bool(v) => match v.get(row).copied().flatten() {
+        ColumnData::Bool(v) => match v.get(row) {
             Some(true) => out.write_all(b"true")?,
             Some(false) => out.write_all(b"false")?,
             None => out.write_all(b"null")?,

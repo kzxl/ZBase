@@ -1,4 +1,4 @@
-use crate::column::{BytesColumn, Float64Column, Int64Column, TextColumn};
+use crate::column::{BoolColumn, BytesColumn, Float64Column, Int64Column, TextColumn};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::io::Write as _;
@@ -25,7 +25,7 @@ pub enum ColumnData {
     Int64(Int64Column),
     Float64(Float64Column),
     Text(TextColumn),
-    Bool(Vec<Option<bool>>),
+    Bool(BoolColumn),
     Bytes(BytesColumn),
 }
 
@@ -34,7 +34,7 @@ impl ColumnData {
         match col_type {
             ColumnType::Int64 => Self::Int64(Int64Column::new()),
             ColumnType::Float64 => Self::Float64(Float64Column::new()),
-            ColumnType::Bool => Self::Bool(Vec::new()),
+            ColumnType::Bool => Self::Bool(BoolColumn::new()),
             ColumnType::Bytes => Self::Bytes(BytesColumn::new()),
             ColumnType::Text | ColumnType::Null => Self::Text(TextColumn::new()),
         }
@@ -53,7 +53,7 @@ impl ColumnData {
     }
 
     pub fn from_bool(values: Vec<Option<bool>>) -> Self {
-        Self::Bool(values)
+        Self::Bool(BoolColumn::from(values))
     }
 
     pub fn from_bytes(values: Vec<Option<Vec<u8>>>) -> Self {
@@ -80,7 +80,7 @@ impl ColumnData {
             Self::Int64(v) => v.is_null(row),
             Self::Float64(v) => v.is_null(row),
             Self::Text(v) => v.is_null(row),
-            Self::Bool(v) => v.get(row).is_none_or(Option::is_none),
+            Self::Bool(v) => v.is_null(row),
             Self::Bytes(v) => v.is_null(row),
         }
     }
@@ -104,7 +104,7 @@ impl ColumnData {
     #[inline]
     pub fn get_bool(&self, row: usize) -> Option<bool> {
         match self {
-            Self::Bool(v) => v.get(row).copied().flatten(),
+            Self::Bool(v) => v.get(row),
             _ => None,
         }
     }
@@ -140,7 +140,7 @@ impl ColumnData {
             Self::Int64(v) => v.heap_bytes(),
             Self::Float64(v) => v.heap_bytes(),
             Self::Text(v) => v.heap_bytes(),
-            Self::Bool(v) => v.capacity() * std::mem::size_of::<Option<bool>>(),
+            Self::Bool(v) => v.heap_bytes(),
             Self::Bytes(v) => v.heap_bytes(),
         }
     }
@@ -160,9 +160,9 @@ impl ColumnData {
                 None => Cow::Borrowed("NULL"),
             },
             Self::Bool(v) => match v.get(row) {
-                Some(Some(true)) => Cow::Borrowed("true"),
-                Some(Some(false)) => Cow::Borrowed("false"),
-                _ => Cow::Borrowed("NULL"),
+                Some(true) => Cow::Borrowed("true"),
+                Some(false) => Cow::Borrowed("false"),
+                None => Cow::Borrowed("NULL"),
             },
             Self::Bytes(v) => match v.get(row) {
                 Some(b) => Cow::Owned(format!("<{} bytes>", b.len())),
@@ -205,7 +205,7 @@ impl ColumnData {
                 }
                 None => contains_ascii_ci("null", needle_lower),
             },
-            Self::Bool(v) => match v.get(row).copied().flatten() {
+            Self::Bool(v) => match v.get(row) {
                 Some(true) => contains_ascii_ci("true", needle_lower),
                 Some(false) => contains_ascii_ci("false", needle_lower),
                 None => contains_ascii_ci("null", needle_lower),
@@ -248,7 +248,7 @@ pub fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
 }
 
 #[inline]
-fn contains_ascii_ci_single_line(haystack: &str, needle_lower: &str) -> bool {
+pub fn contains_ascii_ci_single_line(haystack: &str, needle_lower: &str) -> bool {
     if !haystack.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\t')) {
         return contains_ascii_ci(haystack, needle_lower);
     }
@@ -260,6 +260,40 @@ fn contains_ascii_ci_single_line(haystack: &str, needle_lower: &str) -> bool {
         })
         .collect();
     contains_ascii_ci(&normalized, needle_lower)
+}
+
+/// Collapses CR/LF/TAB to spaces and truncates single-line display strings cleanly.
+pub fn format_single_line_str(raw: &str, max_chars: usize) -> String {
+    let cap = max_chars.max(4);
+    let mut out = String::with_capacity(raw.len().min(cap * 4));
+    let mut count = 0usize;
+    let mut prev_space = false;
+    let mut truncated = false;
+
+    for ch in raw.chars() {
+        let mapped = match ch {
+            '\r' | '\n' | '\t' => ' ',
+            other => other,
+        };
+        if mapped == ' ' && prev_space {
+            continue;
+        }
+        if count >= cap {
+            truncated = true;
+            break;
+        }
+        out.push(mapped);
+        count += 1;
+        prev_space = mapped == ' ';
+    }
+    if truncated {
+        let keep = cap.saturating_sub(3);
+        let mut trimmed: String = out.chars().take(keep).collect();
+        trimmed.push_str("...");
+        trimmed
+    } else {
+        out
+    }
 }
 
 /// Columnar query result set supporting O(1) virtualized cell access.
@@ -291,36 +325,7 @@ impl ResultSet {
 
     pub fn format_cell_single_line(&self, row: usize, col: usize, max_chars: usize) -> String {
         let raw = self.format_cell(row, col);
-        let cap = max_chars.max(4);
-        let mut out = String::with_capacity(raw.len().min(cap * 4));
-        let mut count = 0usize;
-        let mut prev_space = false;
-        let mut truncated = false;
-
-        for ch in raw.chars() {
-            let mapped = match ch {
-                '\r' | '\n' | '\t' => ' ',
-                other => other,
-            };
-            if mapped == ' ' && prev_space {
-                continue;
-            }
-            if count >= cap {
-                truncated = true;
-                break;
-            }
-            out.push(mapped);
-            count += 1;
-            prev_space = mapped == ' ';
-        }
-        if truncated {
-            let keep = cap.saturating_sub(3);
-            let mut trimmed: String = out.chars().take(keep).collect();
-            trimmed.push_str("...");
-            trimmed
-        } else {
-            out
-        }
+        format_single_line_str(raw.as_ref(), max_chars)
     }
 
     pub fn format_headers_tsv(&self) -> String {
@@ -403,7 +408,7 @@ fn compare_column_cells(col: &ColumnData, a: usize, b: usize) -> std::cmp::Order
             (Some(_), None) => std::cmp::Ordering::Greater,
             (Some(x), Some(y)) => x.total_cmp(&y),
         },
-        ColumnData::Bool(v) => v.get(a).copied().flatten().cmp(&v.get(b).copied().flatten()),
+        ColumnData::Bool(v) => v.get(a).cmp(&v.get(b)),
         ColumnData::Text(v) => match (v.get(a), v.get(b)) {
             (None, None) => std::cmp::Ordering::Equal,
             (None, Some(_)) => std::cmp::Ordering::Less,

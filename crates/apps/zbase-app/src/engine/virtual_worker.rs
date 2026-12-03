@@ -4,10 +4,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use zbase_core::{
-    build_count_sql, build_paged_select_sql, BytesColumn, ColumnData, DbSession, Float64Column,
-    GridQuickStats, Int64Column, QueryCancelHandle, RemotePagedStore, RemoteTableSpec, ResultSet,
-    SpilledColumnStore, TextColumn, VirtualGridSource, DEFAULT_CHUNK_ROWS, DEFAULT_LRU_CHUNKS,
-    DEFAULT_REMOTE_PAGE_SIZE, MAX_SPILLED_FILTER_MATCHES, SPILL_THRESHOLD_ROWS,
+    build_count_sql, build_paged_select_sql, BoolColumn, BytesColumn, ColumnData, DbSession,
+    Float64Column, GridQuickStats, Int64Column, QueryCancelHandle, RemotePagedStore,
+    RemoteTableSpec, ResultSet, SpilledColumnStore, TextColumn, VirtualGridSource,
+    DEFAULT_CHUNK_MAX_BYTES, DEFAULT_CHUNK_ROWS, DEFAULT_LRU_CHUNKS, DEFAULT_REMOTE_PAGE_SIZE,
+    MAX_SPILLED_FILTER_MATCHES, SPILL_THRESHOLD_ROWS,
 };
 use zero_concurrency::ZeroSender;
 use zero_ui::UiWaker;
@@ -139,11 +140,13 @@ pub(crate) fn handle_execute_streaming_with_cancel(
     let started = Instant::now();
     let mut buffered_chunks: Vec<ResultSet> = Vec::new();
     let mut buffered_rows = 0usize;
+    let mut buffered_bytes = 0usize;
     let mut completed_sets: Vec<ResultSet> = Vec::new();
     let mut spill: Option<Arc<SpilledColumnStore>> = None;
     let mut sent_progress = false;
 
-    let res = sess.execute_streaming(sql, timeout_secs, DEFAULT_CHUNK_ROWS, &mut |chunk, is_last| {
+    let res = sess.execute_streaming(sql, timeout_secs, DEFAULT_CHUNK_ROWS, &mut |mut chunk, is_last| {
+        chunk.shrink_to_fit();
         if let Some(ref store) = spill {
             if chunk.row_count() > 0 && store.append_chunk(chunk).is_err() {
                 return false;
@@ -159,7 +162,8 @@ pub(crate) fn handle_execute_streaming_with_cancel(
         }
 
         let new_total = buffered_rows.saturating_add(chunk.row_count());
-        if new_total > SPILL_THRESHOLD_ROWS {
+        let new_bytes = buffered_bytes.saturating_add(chunk.estimated_heap_bytes());
+        if new_total > SPILL_THRESHOLD_ROWS || new_bytes > DEFAULT_CHUNK_MAX_BYTES * 8 {
             let cols = buffered_chunks
                 .first()
                 .map(|c| c.columns.clone())
@@ -170,6 +174,7 @@ pub(crate) fn handle_execute_streaming_with_cancel(
                         let _ = store.append_chunk(prev);
                     }
                     buffered_rows = 0;
+                    buffered_bytes = 0;
                     if chunk.row_count() > 0 {
                         let _ = store.append_chunk(chunk);
                     }
@@ -195,6 +200,7 @@ pub(crate) fn handle_execute_streaming_with_cancel(
         }
 
         buffered_rows = new_total;
+        buffered_bytes = new_bytes;
         buffered_chunks.push(chunk);
 
         if is_last {
@@ -203,6 +209,7 @@ pub(crate) fn handle_execute_streaming_with_cancel(
                 completed_sets.push(merged);
             }
             buffered_rows = 0;
+            buffered_bytes = 0;
         } else if buffered_chunks.len() == 1 {
             // Surface first ~2,000 rows immediately so user sees live progress on big queries.
             let preview = Arc::new(buffered_chunks[0].clone());
@@ -456,7 +463,7 @@ fn merge_result_chunks(chunks: Vec<ResultSet>) -> ResultSet {
                 data.push(ColumnData::Float64(out));
             }
             zbase_core::ColumnType::Bool => {
-                let mut out = Vec::with_capacity(total_rows);
+                let mut out = BoolColumn::with_capacity(total_rows);
                 for ch in &chunks {
                     if let Some(col) = ch.data.get(col_idx) {
                         for r in 0..ch.row_count() {

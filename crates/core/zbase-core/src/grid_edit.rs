@@ -157,10 +157,7 @@ pub fn project_result_set(rs: &ResultSet, indices: &[u32]) -> ResultSet {
                 ColumnData::Float64(out)
             }
             ColumnData::Bool(v) => ColumnData::Bool(
-                indices
-                    .iter()
-                    .map(|&i| v.get(i as usize).copied().flatten())
-                    .collect(),
+                indices.iter().map(|&i| v.get(i as usize)).collect(),
             ),
             ColumnData::Text(v) => {
                 let mut out = TextColumn::with_capacity(indices.len(), 16);

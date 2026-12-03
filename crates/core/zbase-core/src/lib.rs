@@ -38,7 +38,7 @@ pub use catalog::{
     TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo,
 };
 pub use codegen::{generate_model_from_result_set, generate_model_from_table, ModelLang};
-pub use column::{BytesColumn, Float64Column, Int64Column, NullBitmap, TextColumn};
+pub use column::{BoolColumn, BytesColumn, Float64Column, Int64Column, NullBitmap, TextColumn};
 pub use driver::{
     load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,
     ProgrammableExt, RuntimeSecret,
@@ -83,7 +83,8 @@ pub use value::{
 pub use vault::FileSecretVault;
 pub use virtual_store::{
     build_count_sql, build_paged_select_sql, CellDisplay, RemotePagedStore, RemoteTableSpec,
-    SpilledColumnStore, VirtualGridSource, DEFAULT_CHUNK_ROWS, DEFAULT_FIRST_STREAM_CHUNK,
-    DEFAULT_LRU_CHUNKS, DEFAULT_REMOTE_LRU_PAGES, DEFAULT_REMOTE_PAGE_SIZE,
+    SpilledColumnStore, VirtualGridSource, DEFAULT_CHUNK_MAX_BYTES, DEFAULT_CHUNK_ROWS,
+    DEFAULT_FIRST_STREAM_CHUNK, DEFAULT_LRU_CACHE_BYTES, DEFAULT_LRU_CHUNKS,
+    DEFAULT_REMOTE_CACHE_BYTES, DEFAULT_REMOTE_LRU_PAGES, DEFAULT_REMOTE_PAGE_SIZE,
     MAX_SPILLED_FILTER_MATCHES, MAX_SPILLED_SORT_ROWS, SPILL_THRESHOLD_ROWS,
 };

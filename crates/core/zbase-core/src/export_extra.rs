@@ -158,7 +158,7 @@ fn write_sql_literal(
             Some(f) if f.is_finite() => write!(out, "{f}")?,
             _ => out.write_all(b"NULL")?,
         },
-        ColumnData::Bool(v) => match v.get(row).copied().flatten() {
+        ColumnData::Bool(v) => match v.get(row) {
             Some(true) => out.write_all(if dialect_mssql { b"1" } else { b"TRUE" })?,
             Some(false) => out.write_all(if dialect_mssql { b"0" } else { b"FALSE" })?,
             None => out.write_all(b"NULL")?,

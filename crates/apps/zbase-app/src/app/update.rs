@@ -374,21 +374,8 @@ impl ZBaseApp {
                 let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     let total = tab.effective_row_count_u64();
-                    let max_scroll = total.saturating_sub(vis_rows as u64);
-                    if max_scroll == 0 || rect.h <= 1.0 {
-                        tab.scroll_row = 0;
-                    } else {
-                        let track_h = rect.h as f64;
-                        let thumb_h = ((vis_rows as f64 / total.max(1) as f64) * track_h)
-                            .clamp(24.0, track_h);
-                        let ratio = if track_h <= thumb_h + 0.5 {
-                            ((y - rect.y) as f64 / track_h).clamp(0.0, 1.0)
-                        } else {
-                            let scrollable = (track_h - thumb_h).max(1.0);
-                            (((y - rect.y) as f64 - thumb_h * 0.5) / scrollable).clamp(0.0, 1.0)
-                        };
-                        tab.scroll_row = (ratio * max_scroll as f64).round() as u64;
-                    }
+                    tab.scroll_row =
+                        zero_ui::virtual_scroll_row_from_pointer(y, rect, vis_rows, total, 24.0);
                 }
                 self.ensure_visible_remote_pages(vis_rows);
             }

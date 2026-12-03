@@ -104,6 +104,13 @@ impl ZBaseApp {
     pub(crate) fn select_query_tab(&mut self, idx: usize) {
         if idx < self.tabs.len() {
             self.active_tab = idx;
+            for (i, tab) in self.tabs.iter().enumerate() {
+                if i != idx {
+                    if let Some(ref vs) = tab.virtual_source {
+                        vs.evict_cache();
+                    }
+                }
+            }
             self.save_workspace_draft();
         }
     }

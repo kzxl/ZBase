@@ -105,6 +105,48 @@ pub enum QueryExecState {
     Error(String),
 }
 
+/// Compact 4B/row (`u32`) or 8B/row (`u64`) global index list, halving RAM below 4.29B rows.
+#[derive(Debug, Clone)]
+pub enum CompactRowIndex {
+    U32(Vec<u32>),
+    U64(Vec<u64>),
+}
+
+impl CompactRowIndex {
+    pub fn from_u64_vec(v: Vec<u64>) -> Self {
+        if v.last().is_none_or(|&max_v| max_v <= u64::from(u32::MAX))
+            && v.iter().all(|&x| x <= u64::from(u32::MAX))
+        {
+            Self::U32(v.into_iter().map(|x| x as u32).collect())
+        } else {
+            Self::U64(v)
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> u64 {
+        match self {
+            Self::U32(v) => v.len() as u64,
+            Self::U64(v) => v.len() as u64,
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, idx: usize) -> Option<u64> {
+        match self {
+            Self::U32(v) => v.get(idx).copied().map(u64::from),
+            Self::U64(v) => v.get(idx).copied(),
+        }
+    }
+
+    pub fn to_u64_vec(&self) -> Vec<u64> {
+        match self {
+            Self::U32(v) => v.iter().copied().map(u64::from).collect(),
+            Self::U64(v) => v.clone(),
+        }
+    }
+}
+
 pub struct QueryTabState {
     pub title: String,
     pub editor: TextAreaState,
@@ -131,8 +173,8 @@ pub struct QueryTabState {
     pub virtual_source: Option<VirtualGridSource>,
     pub virtual_streaming: bool,
     pub virtual_busy_label: Option<String>,
-    pub virtual_filtered_rows: Option<Vec<u64>>,
-    pub virtual_sorted_rows: Option<Vec<u64>>,
+    pub virtual_filtered_rows: Option<CompactRowIndex>,
+    pub virtual_sorted_rows: Option<CompactRowIndex>,
     pub virtual_op_seq: u64,
     pub virtual_cancel: Option<Arc<AtomicBool>>,
     pub virtual_compute_rx: Option<Receiver<VirtualComputeResult>>,
@@ -303,10 +345,10 @@ impl QueryTabState {
             .or(self.sorted_indices.as_deref())
     }
 
-    pub fn effective_virtual_indices(&self) -> Option<&[u64]> {
+    pub fn effective_virtual_indices(&self) -> Option<&CompactRowIndex> {
         self.virtual_filtered_rows
-            .as_deref()
-            .or(self.virtual_sorted_rows.as_deref())
+            .as_ref()
+            .or(self.virtual_sorted_rows.as_ref())
     }
 
     pub fn total_source_rows_u64(&self) -> u64 {
@@ -319,10 +361,10 @@ impl QueryTabState {
     pub fn effective_row_count_u64(&self) -> u64 {
         if self.virtual_source.is_some() {
             if let Some(ref f) = self.virtual_filtered_rows {
-                return f.len() as u64;
+                return f.len();
             }
             if let Some(ref s) = self.virtual_sorted_rows {
-                return s.len() as u64;
+                return s.len();
             }
             if let Some(ref f) = self.filtered_indices {
                 return f.len() as u64;
@@ -348,7 +390,6 @@ impl QueryTabState {
         if let Some(indices) = self.effective_virtual_indices() {
             return indices
                 .get(display_row as usize)
-                .copied()
                 .map(|r| r.min(total - 1));
         }
         if let Some(indices) = self.effective_row_indices() {
@@ -374,7 +415,7 @@ impl QueryTabState {
                 c.store(true, Ordering::Relaxed);
             }
             let store_c = Arc::clone(store);
-            let rows = self.effective_virtual_indices().map(|s| s.to_vec());
+            let rows = self.effective_virtual_indices().map(CompactRowIndex::to_u64_vec);
             self.virtual_op_seq = self.virtual_op_seq.wrapping_add(1);
             let seq = self.virtual_op_seq;
             let cancel = Arc::new(AtomicBool::new(false));
@@ -417,13 +458,13 @@ impl QueryTabState {
                 filtered_rows,
                 quick_stats,
             } => {
-                self.virtual_filtered_rows = filtered_rows;
+                self.virtual_filtered_rows = filtered_rows.map(CompactRowIndex::from_u64_vec);
                 if let Some(qs) = quick_stats {
                     self.cached_quick_stats = Some(qs);
                 }
             }
             VirtualComputeKind::Sort { sorted_rows } => {
-                self.virtual_sorted_rows = sorted_rows;
+                self.virtual_sorted_rows = sorted_rows.map(CompactRowIndex::from_u64_vec);
             }
         }
         true

@@ -3,23 +3,10 @@ use super::ZBaseApp;
 use zbase_core::ColumnSchema;
 use zero_ui::{Rect, StatusTone};
 
-pub(crate) const ROW_GUTTER_W: f32 = 50.0;
-pub(crate) const GRID_ROW_H: f32 = 24.0;
-pub(crate) const VSCROLL_W: f32 = 10.0;
-pub(crate) const MIN_COL_W: f32 = 52.0;
-pub(crate) const MAX_COL_W: f32 = 520.0;
+pub use zero_ui::virtual_gutter_width as dynamic_gutter_width;
+pub(crate) use zero_ui::widgets::{DEFAULT_MAX_COL_W as MAX_COL_W, DEFAULT_MIN_COL_W as MIN_COL_W};
 
-pub fn dynamic_gutter_width(visible_total: u64) -> f32 {
-    if visible_total >= 10_000_000 {
-        86.0
-    } else if visible_total >= 1_000_000 {
-        72.0
-    } else if visible_total >= 10_000 {
-        60.0
-    } else {
-        ROW_GUTTER_W
-    }
-}
+pub(crate) const GRID_ROW_H: f32 = 24.0;
 
 pub fn effective_col_widths_for_cols(cols: &[ColumnSchema], tab: &QueryTabState) -> Vec<f32> {
     if tab.col_widths.len() == cols.len() {
@@ -44,6 +31,7 @@ impl ZBaseApp {
         (window_w - self.sidebar_width - drawer - 28.0).max(200.0)
     }
 
+    #[cfg(test)]
     pub(crate) fn visible_col_range_for_cols(
         &self,
         cols: &[ColumnSchema],
@@ -51,29 +39,16 @@ impl ZBaseApp {
         window_w: f32,
         has_vscroll: bool,
     ) -> (usize, usize) {
-        let total = cols.len();
-        if total == 0 {
-            return (0, 0);
-        }
         let widths = effective_col_widths_for_cols(cols, tab);
-        let start = tab.scroll_col.min(total - 1);
         let gutter_w = dynamic_gutter_width(tab.effective_row_count_u64());
-        let avail = (self.result_grid_viewport_width(window_w)
-            - gutter_w
-            - if has_vscroll { VSCROLL_W } else { 0.0 })
-        .max(60.0);
-
-        let mut used = 0.0f32;
-        let mut end = start;
-        while end < total {
-            let w = widths.get(end).copied().unwrap_or(120.0);
-            if end > start && used + w > avail {
-                break;
-            }
-            used += w;
-            end += 1;
-        }
-        (start, end.max(start + 1))
+        zero_ui::virtual_visible_col_range(
+            &widths,
+            tab.scroll_col,
+            self.result_grid_viewport_width(window_w),
+            gutter_w,
+            zero_ui::widgets::DEFAULT_VIRTUAL_VSCROLL_W,
+            has_vscroll,
+        )
     }
 
     pub(crate) fn select_result_row(&mut self, vis_row: usize) -> Option<u64> {
