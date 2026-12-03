@@ -284,6 +284,10 @@ pub enum AppCommand {
     CycleSshAuthKind,
     ToggleSshSaveSecret,
     ToggleSshSecretMask,
+    PreviewImportFile,
+    ToggleImportColumn(usize),
+    SubmitBulkImportDirect,
+    CancelBulkImport,
 }
 
 impl AppCommand {

@@ -59,6 +59,7 @@ impl ZBaseApp {
         {
             self.session_secrets.insert(profile.id.clone(), secret.clone());
         }
+        self.v2.v4.active_profile = Some(profile.clone());
         let label = format!("{} ({})", profile.name, profile.kind.as_str().to_uppercase());
         self.overlay = ActiveOverlay::None;
         self.connect_form.clear_all_focus();

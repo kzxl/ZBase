@@ -10,3 +10,9 @@ pub(super) const TAG_CONNECT_FIELD_SSH_PORT: u64 = 308;
 pub(super) const TAG_CONNECT_FIELD_SSH_USER: u64 = 309;
 pub(super) const TAG_CONNECT_FIELD_SSH_KEY_PATH: u64 = 310;
 pub(super) const TAG_CONNECT_FIELD_SSH_SECRET: u64 = 311;
+pub(super) const TAG_PREVIEW_IMPORT_FILE: u64 = 312;
+pub(super) const TAG_SUBMIT_BULK_IMPORT_DIRECT: u64 = 313;
+pub(super) const TAG_CANCEL_BULK_IMPORT: u64 = 314;
+
+pub(super) const BASE_TOGGLE_IMPORT_COL: u64 = 50_000;
+pub(super) const V4_RANGE_LEN: u64 = 1_000;

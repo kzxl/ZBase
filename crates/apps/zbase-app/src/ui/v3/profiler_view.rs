@@ -1,15 +1,28 @@
 use crate::app::command::AppCommand;
 use crate::app::ZBaseApp;
-use zbase_core::{profile_column, ColumnProfile, ResultSet};
+use zbase_core::{profile_column, ColumnProfile, ColumnSchema, ResultSet};
 use zero_ui::{
     box_el, col, row, spacer, text, z_card, z_donut_chart, z_empty_state, z_kpi_card,
-    z_toggle_button, Color, Element, StatusTone, UiContext, ZTheme,
+    z_skeleton_rows, z_toggle_button, Color, Element, StatusTone, UiContext, ZTheme,
 };
 
 pub fn view_profiler(rs: &ResultSet, app: &ZBaseApp, ctx: &UiContext) -> Element {
+    view_profiler_core(&rs.columns, Some(rs), app, ctx)
+}
+
+pub fn view_profiler_virtual(cols: &[ColumnSchema], app: &ZBaseApp, ctx: &UiContext) -> Element {
+    view_profiler_core(cols, None, app, ctx)
+}
+
+fn view_profiler_core(
+    columns: &[ColumnSchema],
+    fallback_rs: Option<&ResultSet>,
+    app: &ZBaseApp,
+    ctx: &UiContext,
+) -> Element {
     let t = &ctx.theme;
     let v3 = app.tr_v3();
-    if rs.column_count() == 0 {
+    if columns.is_empty() {
         return z_empty_state(v3.profiler_tab, "No columns in result set.", None, t);
     }
 
@@ -18,9 +31,9 @@ pub fn view_profiler(rs: &ResultSet, app: &ZBaseApp, ctx: &UiContext) -> Element
         .v3
         .profiler
         .selected_col
-        .min(rs.column_count().saturating_sub(1));
+        .min(columns.len().saturating_sub(1));
     let mut col_strip = row().w_full().gap(6.0).items_center().clip();
-    for (idx, col_schema) in rs.columns.iter().take(12).enumerate() {
+    for (idx, col_schema) in columns.iter().take(12).enumerate() {
         col_strip = col_strip.child(z_toggle_button(
             &col_schema.name,
             idx == sel_col,
@@ -31,14 +44,24 @@ pub fn view_profiler(rs: &ResultSet, app: &ZBaseApp, ctx: &UiContext) -> Element
 
     let fallback_profile;
     let profile: &ColumnProfile = match app.v2.v3.profiler.profile {
-        Some(ref p) if p.col_name == rs.columns[sel_col].name => p,
-        _ => {
-            fallback_profile = profile_column(rs, sel_col, None);
-            let Some(ref p) = fallback_profile else {
-                return z_empty_state(v3.profiler_tab, "Unable to profile column.", None, t);
-            };
-            p
-        }
+        Some(ref p) if p.col_name == columns[sel_col].name => p,
+        _ => match fallback_rs {
+            Some(rs) => {
+                fallback_profile = profile_column(rs, sel_col, None);
+                let Some(ref p) = fallback_profile else {
+                    return z_empty_state(v3.profiler_tab, "Unable to profile column.", None, t);
+                };
+                p
+            }
+            None => {
+                return col()
+                    .w_full()
+                    .flex_1()
+                    .gap(8.0)
+                    .child(col_strip)
+                    .child(z_skeleton_rows(6, t));
+            }
+        },
     };
 
     let (avg_val, avg_delta) = match &profile.numeric {

@@ -139,7 +139,7 @@ fn strip_ident_quotes(s: &str) -> &str {
     }
 }
 
-fn write_sql_literal(
+pub(crate) fn write_sql_literal(
     col: Option<&ColumnData>,
     row: usize,
     dialect_mssql: bool,
@@ -198,7 +198,7 @@ fn write_sql_literal(
     Ok(())
 }
 
-fn write_md_escaped(out: &mut impl Write, raw: &str) -> Result<(), DbError> {
+pub(crate) fn write_md_escaped(out: &mut impl Write, raw: &str) -> Result<(), DbError> {
     for ch in raw.chars() {
         match ch {
             '|' => out.write_all(b"\\|")?,

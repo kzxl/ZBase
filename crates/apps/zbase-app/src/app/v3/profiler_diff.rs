@@ -13,6 +13,9 @@ pub(crate) fn current_tab_result_set(tab: &QueryTabState) -> Option<&ResultSet> 
 
 impl ZBaseApp {
     pub fn open_column_profiler(&mut self, col_idx: Option<usize>) {
+        if self.try_profile_virtual_column(col_idx) {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };

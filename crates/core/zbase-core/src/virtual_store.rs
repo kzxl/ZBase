@@ -614,6 +614,77 @@ impl SpilledColumnStore {
             }
         }
     }
+
+    /// Streams each spilled chunk into a temporary `ResultSet` without polluting the UI LRU cache.
+    pub fn visit_chunks(
+        &self,
+        cancel: &AtomicBool,
+        on_chunk: &mut dyn FnMut(u64, &ResultSet) -> Result<bool, DbError>,
+    ) -> Result<(), DbError> {
+        let specs: Vec<(u64, usize, Vec<ColBlockMeta>)> = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .chunks
+                .iter()
+                .map(|m| (m.row_start, m.row_count as usize, m.col_blocks.clone()))
+                .collect()
+        };
+        let file = File::open(self.file_path())?;
+        let mut reader = BufReader::with_capacity(128 * 1024, file);
+        for (row_start, row_count, blocks) in specs {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DbError::Cancelled);
+            }
+            let mut data = Vec::with_capacity(blocks.len());
+            for blk in &blocks {
+                reader.seek(SeekFrom::Start(blk.file_offset))?;
+                data.push(read_column_block(&mut reader, blk, row_count)?);
+            }
+            let rs = ResultSet {
+                columns: self.columns.clone(),
+                data,
+            };
+            if !on_chunk(row_start, &rs)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Streams only `col_idx` block per chunk without polluting the UI LRU cache.
+    pub fn visit_column_blocks(
+        &self,
+        col_idx: usize,
+        cancel: &AtomicBool,
+        on_block: &mut dyn FnMut(u64, &ColumnData) -> Result<bool, DbError>,
+    ) -> Result<(), DbError> {
+        let specs: Vec<(u64, usize, ColBlockMeta)> = {
+            let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .chunks
+                .iter()
+                .filter_map(|m| {
+                    m.col_blocks
+                        .get(col_idx)
+                        .cloned()
+                        .map(|b| (m.row_start, m.row_count as usize, b))
+                })
+                .collect()
+        };
+        let file = File::open(self.file_path())?;
+        let mut reader = BufReader::with_capacity(128 * 1024, file);
+        for (row_start, row_count, blk) in specs {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(DbError::Cancelled);
+            }
+            reader.seek(SeekFrom::Start(blk.file_offset))?;
+            let col = read_column_block(&mut reader, &blk, row_count)?;
+            if !on_block(row_start, &col)? {
+                break;
+            }
+        }
+        Ok(())
+    }
 }
 
 type ZoneMapBounds = (Option<(i64, i64)>, Option<(f64, f64)>);
@@ -1208,6 +1279,16 @@ impl RemotePagedStore {
     pub fn estimated_ram_bytes(&self) -> usize {
         self.pages.values().map(|p| p.estimated_heap_bytes()).sum()
     }
+
+    pub fn cached_page_snapshot(&self) -> Vec<(u64, Arc<ResultSet>)> {
+        let mut out: Vec<(u64, Arc<ResultSet>)> = self
+            .pages
+            .iter()
+            .map(|(&p, rs)| (p, Arc::clone(rs)))
+            .collect();
+        out.sort_by_key(|(p, _)| *p);
+        out
+    }
 }
 
 pub fn quote_ident_for_kind(ident: &str, kind: DbKind) -> String {
@@ -1215,11 +1296,13 @@ pub fn quote_ident_for_kind(ident: &str, kind: DbKind) -> String {
         DbKind::Mssql => format!("[{}]", ident.replace(']', "]]")),
         DbKind::Mysql => format!("`{}`", ident.replace('`', "``")),
         DbKind::Postgres | DbKind::Sqlite => format!("\"{}\"", ident.replace('"', "\"\"")),
+        DbKind::Mongo => escape_json_str(ident),
     }
 }
 
 pub fn qualified_table_for_kind(spec: &RemoteTableSpec) -> String {
     match spec.db_kind {
+        DbKind::Mongo => spec.table.clone(),
         DbKind::Sqlite if spec.schema.is_empty() || spec.schema == "main" => {
             quote_ident_for_kind(&spec.table, spec.db_kind)
         }
@@ -1235,7 +1318,58 @@ fn escape_sql_like(raw: &str) -> String {
     raw.replace('\'', "''")
 }
 
+fn escape_json_str(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn escape_regex_json(raw: &str) -> String {
+    let mut regex_escaped = String::with_capacity(raw.len() * 2);
+    for ch in raw.chars() {
+        if matches!(
+            ch,
+            '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|' | '\\'
+        ) {
+            regex_escaped.push('\\');
+        }
+        regex_escaped.push(ch);
+    }
+    escape_json_str(&regex_escaped)
+}
+
+fn build_mongo_filter_json(columns: &[ColumnSchema], filter_text: &str) -> String {
+    let trimmed = filter_text.trim();
+    if trimmed.is_empty() || columns.is_empty() {
+        return "{}".to_string();
+    }
+    let pat = escape_regex_json(trimmed);
+    let clauses: Vec<String> = columns
+        .iter()
+        .take(12)
+        .map(|col| {
+            let key = escape_json_str(&col.name);
+            format!("{{ {key}: {{ \"$regex\": {pat}, \"$options\": \"i\" }} }}")
+        })
+        .collect();
+    format!("{{ \"$or\": [{}] }}", clauses.join(", "))
+}
+
 pub fn build_where_clause(spec: &RemoteTableSpec, columns: &[ColumnSchema], filter_text: &str) -> String {
+    if spec.db_kind == DbKind::Mongo {
+        return build_mongo_filter_json(columns, filter_text);
+    }
     let trimmed = filter_text.trim();
     if trimmed.is_empty() || columns.is_empty() {
         return String::new();
@@ -1251,6 +1385,7 @@ pub fn build_where_clause(spec: &RemoteTableSpec, columns: &[ColumnSchema], filt
                 DbKind::Mssql => format!("CAST({qcol} AS NVARCHAR(256)) LIKE N'%{escaped}%'"),
                 DbKind::Mysql => format!("CAST({qcol} AS CHAR) LIKE '%{escaped}%'"),
                 DbKind::Sqlite => format!("CAST({qcol} AS TEXT) LIKE '%{escaped}%'"),
+                DbKind::Mongo => unreachable!(),
             }
         })
         .collect();
@@ -1258,6 +1393,11 @@ pub fn build_where_clause(spec: &RemoteTableSpec, columns: &[ColumnSchema], filt
 }
 
 pub fn build_count_sql(spec: &RemoteTableSpec, columns: &[ColumnSchema], filter_text: &str) -> String {
+    if spec.db_kind == DbKind::Mongo {
+        let coll = escape_json_str(&spec.table);
+        let filter_json = build_mongo_filter_json(columns, filter_text);
+        return format!("db.getCollection({coll}).countDocuments({filter_json})");
+    }
     let qualified = qualified_table_for_kind(spec);
     let where_sql = build_where_clause(spec, columns, filter_text);
     format!("SELECT COUNT(*) FROM {qualified}{where_sql};")
@@ -1272,9 +1412,17 @@ pub fn build_paged_select_sql(
     filter_text: &str,
     keyset_after_pk: Option<&str>,
 ) -> String {
-    let qualified = qualified_table_for_kind(spec);
     let limit = page_size.max(1);
     let offset = page_idx.saturating_mul(limit as u64);
+    if spec.db_kind == DbKind::Mongo {
+        let coll = escape_json_str(&spec.table);
+        let filter_json = build_mongo_filter_json(columns, filter_text);
+        let sort_json = build_order_by_sql(spec, columns, sort);
+        return format!(
+            "db.getCollection({coll}).find({filter_json}).sort({sort_json}).skip({offset}).limit({limit})"
+        );
+    }
+    let qualified = qualified_table_for_kind(spec);
 
     if let Some(after_val) = keyset_after_pk {
         if spec.pk_columns.len() == 1 && sort.is_none() && filter_text.trim().is_empty() {
@@ -1286,6 +1434,7 @@ pub fn build_paged_select_sql(
                 DbKind::Postgres | DbKind::Mysql | DbKind::Sqlite => format!(
                     "SELECT * FROM {qualified} WHERE {pk} > {after_val} ORDER BY {pk} ASC LIMIT {limit};"
                 ),
+                DbKind::Mongo => unreachable!(),
             };
         }
     }
@@ -1299,6 +1448,7 @@ pub fn build_paged_select_sql(
         DbKind::Postgres | DbKind::Mysql | DbKind::Sqlite => {
             format!("SELECT * FROM {qualified}{where_sql}{order_sql} LIMIT {limit} OFFSET {offset};")
         }
+        DbKind::Mongo => unreachable!(),
     }
 }
 
@@ -1307,6 +1457,16 @@ fn build_order_by_sql(
     columns: &[ColumnSchema],
     sort: Option<(usize, bool)>,
 ) -> String {
+    if spec.db_kind == DbKind::Mongo {
+        if let Some((col_idx, asc)) = sort {
+            if let Some(col) = columns.get(col_idx) {
+                let key = escape_json_str(&col.name);
+                let dir = if asc { 1 } else { -1 };
+                return format!("{{ {key}: {dir} }}");
+            }
+        }
+        return "{ \"_id\": 1 }".to_string();
+    }
     if let Some((col_idx, asc)) = sort {
         if let Some(col) = columns.get(col_idx) {
             let q = quote_ident_for_kind(&col.name, spec.db_kind);
@@ -1619,5 +1779,22 @@ mod tests {
         let sql_pg = build_paged_select_sql(&pg_spec, &cols, 2, 500, Some((1, false)), "O'Reilly", None);
         assert!(sql_pg.contains("WHERE (CAST(\"Id\" AS TEXT) ILIKE '%O''Reilly%'"));
         assert!(sql_pg.contains("ORDER BY \"Name\" DESC LIMIT 500 OFFSET 1000;"));
+
+        let mongo_spec = RemoteTableSpec {
+            schema: "orders".into(),
+            table: "invoices".into(),
+            db_kind: DbKind::Mongo,
+            pk_columns: vec!["_id".into()],
+        };
+        let m_count = build_count_sql(&mongo_spec, &cols, "a.b");
+        assert_eq!(
+            m_count,
+            "db.getCollection(\"invoices\").countDocuments({ \"$or\": [{ \"Id\": { \"$regex\": \"a\\\\.b\", \"$options\": \"i\" } }, { \"Name\": { \"$regex\": \"a\\\\.b\", \"$options\": \"i\" } }] })"
+        );
+        let m_page = build_paged_select_sql(&mongo_spec, &cols, 2, 100, Some((1, false)), "", None);
+        assert_eq!(
+            m_page,
+            "db.getCollection(\"invoices\").find({}).sort({ \"Name\": -1 }).skip(200).limit(100)"
+        );
     }
 }

@@ -1,102 +1,17 @@
 use crate::app::command::AppCommand;
 use crate::app::state::{compute_result_visible_rows, QueryExecState, QueryTabState, ResultTabView};
 use crate::app::ZBaseApp;
-use zbase_core::{MessageSeverity, QueryOutput};
+use zbase_core::{DbKind, MessageSeverity, QueryOutput};
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_empty_state,
-    z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state,
-    z_toggle_button, Color, CursorKind, Element, StatusTone, UiContext, ZIcon,
+    box_el, col, row, spacer, text, z_button_ghost, z_card, z_empty_state, z_error_state, z_icon,
+    z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state, CursorKind, Element,
+    StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
     let s = app.tr();
-    let closable = app.tabs.len() > 1;
-
-    let mut tab_strip = row().flex_1().min_w(0.0).h(34.0).gap(2.0).items_center().clip();
-    for (idx, tab) in app.tabs.iter().enumerate() {
-        let active = idx == app.active_tab;
-        let label = match tab.bound_database.as_deref() {
-            Some(db) => format!("{} [{db}]", tab.title),
-            None => tab.title.clone(),
-        };
-        let mut tab_head = row()
-            .h(30.0)
-            .px(10.0)
-            .gap(6.0)
-            .items_center()
-            .hover_bg(t.bg_hover)
-            .cursor(CursorKind::Pointer)
-            .on_click(AppCommand::SelectTab(idx).to_id())
-            .child(
-                text(&label)
-                    .font_size(12.0)
-                    .when(active, |el| el.bold().color(t.primary_accent))
-                    .when(!active, |el| el.color(t.text_secondary)),
-            );
-        if closable {
-            tab_head = tab_head.child(
-                box_el()
-                    .w(16.0)
-                    .h(16.0)
-                    .rounded(3.0)
-                    .items_center()
-                    .justify_center()
-                    .hover_bg(t.bg_active)
-                    .cursor(CursorKind::Pointer)
-                    .on_click(AppCommand::CloseTab(idx).to_id())
-                    .child(z_icon(ZIcon::Close, 10.0, t.text_muted)),
-            );
-        }
-        tab_strip = tab_strip.child(
-            col()
-                .h(34.0)
-                .justify_between()
-                .child(tab_head)
-                .child(box_el().w_full().h(2.0).bg(if active {
-                    t.primary_accent
-                } else {
-                    Color::TRANSPARENT
-                })),
-        );
-    }
-
-    let tab_bar = row()
-        .w_full()
-        .h(34.0)
-        .px(6.0)
-        .gap(4.0)
-        .items_center()
-        .bg(t.bg_card)
-        .border_bottom(1.0, t.border_subtle)
-        .child(tab_strip)
-        .child(spacer())
-        .child(z_button_ghost(
-            s.format_sql,
-            AppCommand::FormatActiveSql.to_id(),
-            t,
-        ))
-        .child(z_button_ghost(
-            app.tr_ext().import_data,
-            AppCommand::OpenImportDataModal.to_id(),
-            t,
-        ))
-        .child(z_button_ghost(
-            app.tr_ext().schema_diff,
-            AppCommand::OpenSchemaDiffModal.to_id(),
-            t,
-        ))
-        .child(z_button_ghost(
-            app.tr_ext().open_file,
-            AppCommand::OpenSqlFileModal(false).to_id(),
-            t,
-        ))
-        .child(z_button_ghost(
-            s.save_sql,
-            AppCommand::OpenSqlFileModal(true).to_id(),
-            t,
-        ))
-        .child(z_button_ghost(s.new_tab, AppCommand::NewTab.to_id(), t));
+    let tab_bar = super::workspace_bars::view_tab_bar(app, ctx);
 
     let Some(active) = app.tabs.get(app.active_tab) else {
         return col().flex_1().h_full().p(12.0).child(tab_bar);
@@ -135,12 +50,17 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         QueryExecState::Ready(output) => view_ready_output(output, active, vis_rows, ctx, app),
     };
 
+    let ctx_status = if app.active_db_kind == DbKind::Mongo {
+        format!("MongoDB: {}", app.active_db)
+    } else {
+        format!("Active SP: {}", app.selected_sp_key)
+    };
     let mut info_row = row()
         .w_full()
         .gap(8.0)
         .items_center()
         .child(
-            text(format!("Active SP: {}", app.selected_sp_key))
+            text(ctx_status)
                 .font_size(11.5)
                 .mono()
                 .color(t.text_muted),
@@ -233,7 +153,9 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
     if let Some(vars_bar) = super::v3::bench_vars::view_sql_vars_bar(app, ctx) {
         root_col = root_col.child(vars_bar);
     }
-    root_col = root_col.child(editor_el);
+    root_col = root_col
+        .child(super::workspace_bars::view_editor_action_bar(app, ctx))
+        .child(editor_el);
     if let Some(strip) = ac_strip {
         root_col = root_col.child(strip);
     }
@@ -293,124 +215,9 @@ fn view_ready_output(
 ) -> Element {
     let t = &ctx.theme;
     let s = app.tr();
-    let result_view = active.result_view;
-    let mut sub_bar = row().w_full().gap(6.0).items_center();
-
-    for (idx, rs) in output.result_sets.iter().enumerate() {
-        let is_active = result_view == ResultTabView::ResultSet(idx);
-        sub_bar = sub_bar.child(z_toggle_button(
-            &format!("Result {} ({})", idx + 1, rs.row_count()),
-            is_active,
-            AppCommand::SelectResultSet(idx).to_id(),
-            t,
-        ));
-    }
-
-    sub_bar = sub_bar.child(z_toggle_button(
-        &format!("{} ({})", s.messages, output.messages.len()),
-        result_view == ResultTabView::Messages,
-        AppCommand::ShowMessagesTab.to_id(),
-        t,
-    ));
-    if let Some(ref plan) = active.execution_plan {
-        sub_bar = sub_bar.child(z_toggle_button(
-            &format!("Plan ({})", plan.nodes.len()),
-            result_view == ResultTabView::ExecutionPlan,
-            AppCommand::ShowPlanTab.to_id(),
-            t,
-        ));
-    }
     let v3 = app.tr_v3();
-    if !output.result_sets.is_empty() {
-        sub_bar = sub_bar
-            .child(z_toggle_button(
-                v3.profiler_tab,
-                result_view == ResultTabView::Profiler,
-                AppCommand::OpenColumnProfiler.to_id(),
-                t,
-            ))
-            .child(z_button_secondary(
-                v3.pin_baseline,
-                AppCommand::PinResultBaseline.to_id(),
-                t,
-            ));
-    }
-    if app.v2.v3.result_diff.baseline.is_some() {
-        sub_bar = sub_bar
-            .child(z_toggle_button(
-                v3.diff_baseline,
-                result_view == ResultTabView::ResultDiff,
-                AppCommand::CompareWithBaseline.to_id(),
-                t,
-            ))
-            .child(z_button_ghost(
-                v3.clear_baseline,
-                AppCommand::ClearResultBaseline.to_id(),
-                t,
-            ));
-    }
-    sub_bar = sub_bar
-        .child(spacer())
-        .child(z_button_secondary(
-            "Copy Cell",
-            AppCommand::CopySelectedCell.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.copy_row,
-            AppCommand::CopySelectedRow.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            "Copy w/ Hdr",
-            AppCommand::CopySelectedRowWithHeaders.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.export_csv,
-            AppCommand::ExportActiveCsv.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.export_json,
-            AppCommand::ExportActiveJson.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.export_md,
-            AppCommand::ExportActiveMarkdown.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            s.export_sql,
-            AppCommand::ExportActiveSqlInsert.to_id(),
-            t,
-        ))
-        .child(z_button_secondary(
-            app.tr_ext().export_xlsx,
-            AppCommand::ExportActiveXlsx.to_id(),
-            t,
-        ));
-    let staged_cnt = active.staged_edits.len() + active.staged_deletes.len();
-    if staged_cnt > 0 {
-        let se = app.tr_ext();
-        sub_bar = sub_bar
-            .child(z_status_pill(
-                &format!("{} ({staged_cnt})", se.staged_label),
-                StatusTone::Warning,
-                t,
-            ))
-            .child(z_button_secondary(
-                se.preview_dml,
-                AppCommand::PreviewStagedDml.to_id(),
-                t,
-            ))
-            .child(z_button_ghost(
-                se.clear_staged,
-                AppCommand::ClearStagedGridEdits.to_id(),
-                t,
-            ));
-    }
+    let result_view = active.result_view;
+    let sub_bar = super::workspace_bars::view_result_sub_bar(output, active, ctx, app);
 
     let body = match result_view {
         ResultTabView::Messages => {
@@ -470,7 +277,12 @@ fn view_ready_output(
             if let Some(rs) = output.result_sets.first() {
                 super::v3::profiler_view::view_profiler(rs, app, ctx)
             } else {
-                z_empty_state(v3.profiler_tab, "No tabular result sets to profile.", None, t)
+                let cols = active.active_columns();
+                if !cols.is_empty() {
+                    super::v3::profiler_view::view_profiler_virtual(&cols, app, ctx)
+                } else {
+                    z_empty_state(v3.profiler_tab, "No tabular result sets to profile.", None, t)
+                }
             }
         }
         ResultTabView::ResultDiff => super::v3::result_diff_view::view_result_diff(app, ctx),

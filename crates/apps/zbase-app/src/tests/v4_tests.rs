@@ -3,8 +3,11 @@ use crate::app::ZBaseApp;
 use std::collections::HashSet;
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
-use zbase_core::{DbKind, FileSecretVault, SshAuthKind, SslMode};
-use zero_ui::{run_headless_smoke_test, UiContext, ZTheme};
+use zbase_core::{
+    ColumnData, ColumnSchema, ColumnType, DbKind, FileSecretVault, ResultSet, SpilledColumnStore,
+    SshAuthKind, SslMode, VirtualGridSource,
+};
+use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZApplication, ZTheme};
 
 #[test]
 fn v4_commands_are_bijective() {
@@ -21,6 +24,11 @@ fn v4_commands_are_bijective() {
         AppCommand::FocusConnectField(ConnectField::SshUser),
         AppCommand::FocusConnectField(ConnectField::SshKeyPath),
         AppCommand::FocusConnectField(ConnectField::SshSecret),
+        AppCommand::PreviewImportFile,
+        AppCommand::ToggleImportColumn(0),
+        AppCommand::ToggleImportColumn(4),
+        AppCommand::SubmitBulkImportDirect,
+        AppCommand::CancelBulkImport,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -101,5 +109,67 @@ fn connect_modal_ssl_and_ssh_tunnel_vault_roundtrip_and_render() {
 
     let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes > 20);
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn virtual_export_profiler_and_streaming_bulk_import_work_end_to_end() {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("zbase_v4_m2_{nanos}"));
+    let _ = fs::create_dir_all(&tmp);
+
+    let mut app = ZBaseApp::new();
+    app.export_dir = tmp.join("exports");
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    // 1. Spilled virtual source export + profiler
+    let cols = vec![
+        ColumnSchema { name: "id".into(), col_type: ColumnType::Int64 },
+        ColumnSchema { name: "amount".into(), col_type: ColumnType::Float64 },
+    ];
+    let store = std::sync::Arc::new(SpilledColumnStore::create(cols.clone(), 2).expect("spill"));
+    store
+        .append_chunk(ResultSet {
+            columns: cols,
+            data: vec![
+                ColumnData::from_i64(vec![Some(1), Some(2), Some(3)]),
+                ColumnData::from_f64(vec![Some(10.0), Some(20.0), Some(30.0)]),
+            ],
+        })
+        .expect("chunk");
+    app.tabs[0].virtual_source = Some(VirtualGridSource::Spilled(store));
+    app.dispatch(AppCommand::ExportActiveCsv, &mut ctx);
+    app.dispatch(AppCommand::OpenColumnProfiler, &mut ctx);
+
+    for _ in 0..40 {
+        app.update(AppEvent::Wake, &mut ctx);
+        if app.v2.v3.profiler.profile.is_some()
+            && app.notice.as_ref().is_some_and(|n| n.message.contains("ready") || n.message.contains("Exported"))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(app.export_dir.join("Invoices_sql_export.csv").exists());
+    let prof = app.v2.v3.profiler.profile.as_ref().expect("virtual profile");
+    assert_eq!(prof.total_rows, 3);
+
+    // 2. Streaming Bulk Import preview -> column toggle -> direct DB insert
+    let csv_p = tmp.join("bulk.csv");
+    fs::write(&csv_p, "Id,Code,Branch,Amount,Status\n901,INV-901,HCM,450,OPEN\n902,INV-902,HN,550,PAID\n").expect("csv");
+    app.dispatch(AppCommand::OpenImportDataModal, &mut ctx);
+    app.v2.import_modal.path_input.value = csv_p.display().to_string();
+    app.v2.import_modal.table_input.value = "Invoices".into();
+    app.dispatch(AppCommand::PreviewImportFile, &mut ctx);
+    assert_eq!(app.v2.v4.import_state.mappings.len(), 5);
+    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 20);
+    app.dispatch(AppCommand::SubmitBulkImportDirect, &mut ctx);
+    assert_eq!(app.v2.v4.import_state.imported_rows, 2);
+
     let _ = fs::remove_dir_all(&tmp);
 }

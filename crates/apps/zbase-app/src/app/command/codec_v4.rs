@@ -18,6 +18,12 @@ pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
             Some(TAG_CONNECT_FIELD_SSH_KEY_PATH)
         }
         AppCommand::FocusConnectField(ConnectField::SshSecret) => Some(TAG_CONNECT_FIELD_SSH_SECRET),
+        AppCommand::PreviewImportFile => Some(TAG_PREVIEW_IMPORT_FILE),
+        AppCommand::ToggleImportColumn(i) => {
+            Some(BASE_TOGGLE_IMPORT_COL + (i as u64) % V4_RANGE_LEN)
+        }
+        AppCommand::SubmitBulkImportDirect => Some(TAG_SUBMIT_BULK_IMPORT_DIRECT),
+        AppCommand::CancelBulkImport => Some(TAG_CANCEL_BULK_IMPORT),
         _ => None,
     }
 }
@@ -39,6 +45,12 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         }
         TAG_CONNECT_FIELD_SSH_SECRET => {
             Some(AppCommand::FocusConnectField(ConnectField::SshSecret))
+        }
+        TAG_PREVIEW_IMPORT_FILE => Some(AppCommand::PreviewImportFile),
+        TAG_SUBMIT_BULK_IMPORT_DIRECT => Some(AppCommand::SubmitBulkImportDirect),
+        TAG_CANCEL_BULK_IMPORT => Some(AppCommand::CancelBulkImport),
+        x if x >= BASE_TOGGLE_IMPORT_COL && x < BASE_TOGGLE_IMPORT_COL + V4_RANGE_LEN => {
+            Some(AppCommand::ToggleImportColumn((x - BASE_TOGGLE_IMPORT_COL) as usize))
         }
         _ => None,
     }

@@ -9,6 +9,7 @@
     )
 )]
 
+pub mod bulk_import;
 pub mod catalog;
 pub mod codegen;
 pub mod column;
@@ -33,8 +34,15 @@ pub mod ssh_tunnel;
 pub mod value;
 pub mod vault;
 mod vault_crypto;
+pub mod virtual_export;
+mod virtual_export_fmt;
+pub mod virtual_profiler;
 pub mod virtual_store;
 
+pub use bulk_import::{
+    detect_import_format, preview_import_file, stream_import_batches, ColumnMapping, ImportFormat,
+    ImportPreview,
+};
 pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
     ParameterDirection, ProgrammableKind, ProgrammableObject, TableColumnInfo,
@@ -88,6 +96,8 @@ pub use value::{
     QueryOutput, ResultSet,
 };
 pub use vault::FileSecretVault;
+pub use virtual_export::{export_virtual_source, VirtualExportFormat, MAX_XLSX_DATA_ROWS};
+pub use virtual_profiler::profile_virtual_column;
 pub use virtual_store::{
     build_count_sql, build_paged_select_sql, CellDisplay, RemotePagedStore, RemoteTableSpec,
     SpilledColumnStore, VirtualGridSource, DEFAULT_CHUNK_MAX_BYTES, DEFAULT_CHUNK_ROWS,

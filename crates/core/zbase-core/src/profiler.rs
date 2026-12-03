@@ -152,7 +152,7 @@ pub fn profile_column(
 }
 
 #[inline]
-fn extract_numeric_col(col: &ColumnData, row: usize) -> Option<f64> {
+pub(crate) fn extract_numeric_col(col: &ColumnData, row: usize) -> Option<f64> {
     match col {
         ColumnData::Int64(v) => v.get(row).map(|n| n as f64),
         ColumnData::Float64(v) => v.get(row).filter(|f| f.is_finite()),
@@ -164,7 +164,7 @@ fn extract_numeric_col(col: &ColumnData, row: usize) -> Option<f64> {
     }
 }
 
-fn compute_numeric_stats_and_bins(nums: &mut [f64]) -> (Option<NumericStats>, Vec<(String, usize)>) {
+pub(crate) fn compute_numeric_stats_and_bins(nums: &mut [f64]) -> (Option<NumericStats>, Vec<(String, usize)>) {
     nums.sort_by(f64::total_cmp);
     let len = nums.len();
     let min = nums[0];

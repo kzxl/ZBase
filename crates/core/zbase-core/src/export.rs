@@ -90,7 +90,7 @@ pub fn export_json_file(rs: &ResultSet, path: &Path) -> Result<usize, DbError> {
     export_json(rs, &mut writer)
 }
 
-fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -> Result<(), DbError> {
+pub(crate) fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -> Result<(), DbError> {
     let Some(col) = col else {
         out.write_all(b"null")?;
         return Ok(());
@@ -127,7 +127,7 @@ fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -
     Ok(())
 }
 
-fn write_csv_field(out: &mut impl Write, field: &str) -> Result<(), DbError> {
+pub(crate) fn write_csv_field(out: &mut impl Write, field: &str) -> Result<(), DbError> {
     let needs_quotes = field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r');
     if !needs_quotes {
         out.write_all(field.as_bytes())?;

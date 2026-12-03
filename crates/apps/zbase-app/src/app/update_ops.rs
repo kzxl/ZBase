@@ -154,6 +154,25 @@ impl ZBaseApp {
                     self.active_read_only = read_only;
                     self.available_databases = databases;
                     self.db_picker_open = false;
+                    self.tools_menu_open = false;
+                    if kind == zbase_core::DbKind::Mongo {
+                        if matches!(
+                            self.right_drawer,
+                            super::state::RightDrawer::SpInspector
+                                | super::state::RightDrawer::DependencyGraph
+                                | super::state::RightDrawer::GitDiff
+                        ) {
+                            self.right_drawer = super::state::RightDrawer::None;
+                        }
+                        if matches!(
+                            self.explorer_kind_filter,
+                            super::state::ExplorerKindFilter::Views
+                                | super::state::ExplorerKindFilter::Procedures
+                                | super::state::ExplorerKindFilter::Functions
+                        ) {
+                            self.explorer_kind_filter = super::state::ExplorerKindFilter::All;
+                        }
+                    }
                     self.drawer.table_schema = None;
                     self.drawer.table_schema_error = None;
                     self.rebuild_explorer_nodes(&nodes);
@@ -407,10 +426,16 @@ impl ZBaseApp {
     }
 
     pub(crate) fn export_active_csv(&mut self) {
+        if self.try_export_virtual(zbase_core::VirtualExportFormat::Csv, "csv", "CSV") {
+            return;
+        }
         self.export_active_table("csv", "CSV", export_csv_file);
     }
 
     pub(crate) fn export_active_json(&mut self) {
+        if self.try_export_virtual(zbase_core::VirtualExportFormat::Json, "json", "JSON") {
+            return;
+        }
         self.export_active_table("json", "JSON", export_json_file);
     }
 
@@ -724,6 +749,20 @@ impl ZBaseApp {
         let Some(ref info) = self.drawer.table_schema else {
             return;
         };
+        if self.active_db_kind == DbKind::Mongo {
+            let proj = info
+                .columns
+                .iter()
+                .map(|c| format!("\"{}\": 1", c.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let script = format!(
+                "db.getCollection(\"{}\").find({{}}, {{ {proj} }}).limit(100);",
+                info.name
+            );
+            self.open_or_replace_tab(format!("{}.js", info.name), script);
+            return;
+        }
         let sql = info.build_select_sql(self.active_db_kind == DbKind::Mssql, 100);
         self.open_or_replace_tab(format!("{}.sql", info.name), sql);
     }

@@ -39,6 +39,7 @@ impl ZBaseApp {
             DbKind::Sqlite => SqlDialectKind::Sqlite,
             DbKind::Postgres => SqlDialectKind::Postgres,
             DbKind::Mysql => SqlDialectKind::Mysql,
+            DbKind::Mongo => SqlDialectKind::Mongo,
         }
     }
 
@@ -61,6 +62,13 @@ impl ZBaseApp {
     }
 
     pub(crate) fn export_active_markdown(&mut self) {
+        if self.try_export_virtual(
+            zbase_core::VirtualExportFormat::Markdown,
+            "md",
+            "Markdown",
+        ) {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
@@ -90,6 +98,13 @@ impl ZBaseApp {
     }
 
     pub(crate) fn export_active_sql_insert(&mut self) {
+        if self.try_export_virtual(
+            zbase_core::VirtualExportFormat::SqlInsert,
+            "sql",
+            "SQL INSERT",
+        ) {
+            return;
+        }
         let is_mssql = self.active_db_kind == DbKind::Mssql;
         let table_hint = self
             .drawer
@@ -129,6 +144,25 @@ impl ZBaseApp {
         let Some(ref info) = self.drawer.table_schema else {
             return;
         };
+        if self.active_db_kind == DbKind::Mongo {
+            let mut lines = vec![format!("// Indexes for collection {}", info.name)];
+            for ix in &info.indexes {
+                let spec: Vec<String> = ix
+                    .columns
+                    .iter()
+                    .map(|c| {
+                        if let Some(f) = c.strip_suffix(" DESC") {
+                            format!("\"{f}\": -1")
+                        } else {
+                            format!("\"{c}\": 1")
+                        }
+                    })
+                    .collect();
+                lines.push(format!("db.getCollection(\"{}\").createIndex({{ {} }});", info.name, spec.join(", ")));
+            }
+            self.open_or_replace_tab(format!("{}_indexes.js", info.name), lines.join("\n"));
+            return;
+        }
         let sql = info.build_create_table_sql(self.active_db_kind == DbKind::Mssql);
         let title = format!("{}_ddl.sql", info.name);
         self.open_or_replace_tab(title, sql);
@@ -138,6 +172,21 @@ impl ZBaseApp {
         let Some(ref info) = self.drawer.table_schema else {
             return;
         };
+        if self.active_db_kind == DbKind::Mongo {
+            let fields: Vec<String> = info
+                .columns
+                .iter()
+                .filter(|c| c.name != "_id")
+                .map(|c| format!("  \"{}\": null", c.name))
+                .collect();
+            let script = format!(
+                "db.getCollection(\"{}\").insertOne({{\n{}\n}});",
+                info.name,
+                fields.join(",\n")
+            );
+            self.open_or_replace_tab(format!("{}_insert.js", info.name), script);
+            return;
+        }
         let sql = info.build_insert_template_sql(self.active_db_kind == DbKind::Mssql);
         let title = format!("{}_insert.sql", info.name);
         self.open_or_replace_tab(title, sql);
@@ -147,6 +196,21 @@ impl ZBaseApp {
         let Some(ref info) = self.drawer.table_schema else {
             return;
         };
+        if self.active_db_kind == DbKind::Mongo {
+            let sets: Vec<String> = info
+                .columns
+                .iter()
+                .filter(|c| c.name != "_id")
+                .map(|c| format!("    \"{}\": null", c.name))
+                .collect();
+            let script = format!(
+                "db.getCollection(\"{}\").updateOne(\n  {{ \"_id\": ObjectId(\"...\") }},\n  {{ \"$set\": {{\n{}\n  }} }}\n);",
+                info.name,
+                sets.join(",\n")
+            );
+            self.open_or_replace_tab(format!("{}_update.js", info.name), script);
+            return;
+        }
         let sql = info.build_update_template_sql(self.active_db_kind == DbKind::Mssql);
         let title = format!("{}_update.sql", info.name);
         self.open_or_replace_tab(title, sql);
@@ -156,6 +220,14 @@ impl ZBaseApp {
         let Some(ref info) = self.drawer.table_schema else {
             return;
         };
+        if self.active_db_kind == DbKind::Mongo {
+            let script = format!(
+                "db.getCollection(\"{}\").deleteOne({{ \"_id\": ObjectId(\"...\") }});",
+                info.name
+            );
+            self.open_or_replace_tab(format!("{}_delete.js", info.name), script);
+            return;
+        }
         let sql = info.build_delete_template_sql(self.active_db_kind == DbKind::Mssql);
         let title = format!("{}_delete.sql", info.name);
         self.open_or_replace_tab(title, sql);

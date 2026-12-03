@@ -1,8 +1,13 @@
 pub mod connect_ext;
+pub mod import_ops;
+pub mod state;
+pub mod virtual_ops;
 
 use super::command::AppCommand;
+use super::state::NoticeBanner;
 use super::ZBaseApp;
-use zero_ui::UiContext;
+use state::V4JobMessage;
+use zero_ui::{StatusTone, UiContext};
 
 impl ZBaseApp {
     pub(crate) fn dispatch_v4_command(&mut self, cmd: AppCommand, ctx: &mut UiContext) {
@@ -28,8 +33,89 @@ impl ZBaseApp {
             AppCommand::ToggleSshSecretMask => {
                 self.connect_form.ssh.secret.password = !self.connect_form.ssh.secret.password;
             }
+            AppCommand::PreviewImportFile => self.preview_import_modal_file(),
+            AppCommand::ToggleImportColumn(idx) => self.toggle_import_column(idx),
+            AppCommand::SubmitBulkImportDirect => self.submit_bulk_import_direct(),
+            AppCommand::CancelBulkImport => self.cancel_bulk_import(),
             _ => {
                 let _ = ctx;
+            }
+        }
+    }
+
+    pub(crate) fn poll_v4_events(&mut self) {
+        let mut msgs = Vec::new();
+        if let Some(ref rx) = self.v2.v4.job_rx {
+            while let Ok(msg) = rx.try_recv() {
+                msgs.push(msg);
+            }
+        }
+        for msg in msgs {
+            match msg {
+                V4JobMessage::ExportProgress { done, total } => {
+                    self.notice = Some(NoticeBanner {
+                        message: format!(
+                            "Exporting: {} / {} rows...",
+                            crate::ui::result_grid::bars::format_u64_commas(done),
+                            crate::ui::result_grid::bars::format_u64_commas(total)
+                        ),
+                        tone: StatusTone::Info,
+                    });
+                }
+                V4JobMessage::ExportDone(res) => {
+                    self.v2.v4.export_cancel = None;
+                    match res {
+                        Ok((count, path)) => {
+                            self.notice = Some(NoticeBanner {
+                                message: format!("Exported {count} row(s) to {path}"),
+                                tone: StatusTone::Success,
+                            });
+                        }
+                        Err(err) => {
+                            self.notice = Some(NoticeBanner {
+                                message: format!("Export failed: {err}"),
+                                tone: StatusTone::Danger,
+                            });
+                        }
+                    }
+                }
+                V4JobMessage::VirtualProfileReady {
+                    tab_idx,
+                    col_idx,
+                    profile,
+                } => {
+                    if tab_idx == self.active_tab {
+                        self.v2.v3.profiler.selected_col = col_idx;
+                        self.v2.v3.profiler.profile = profile;
+                        self.notice = Some(NoticeBanner {
+                            message: "Column profile ready.".into(),
+                            tone: StatusTone::Success,
+                        });
+                    }
+                }
+                V4JobMessage::BulkImportProgress { rows } => {
+                    self.v2.v4.import_state.imported_rows = rows;
+                }
+                V4JobMessage::BulkImportDone(res) => {
+                    self.v2.v4.import_state.running = false;
+                    self.v2.v4.import_state.cancel = None;
+                    match res {
+                        Ok(total) => {
+                            self.v2.v4.import_state.imported_rows = total;
+                            self.notice = Some(NoticeBanner {
+                                message: format!("Bulk import completed: {total} row(s)."),
+                                tone: StatusTone::Success,
+                            });
+                        }
+                        Err(err) => {
+                            self.v2.v4.import_state.error = Some(err.clone());
+                            self.notice = Some(NoticeBanner {
+                                message: format!("Bulk import failed: {err}"),
+                                tone: StatusTone::Danger,
+                            });
+                        }
+                    }
+                }
             }
         }
     }

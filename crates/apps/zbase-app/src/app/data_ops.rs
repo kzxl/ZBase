@@ -10,6 +10,9 @@ use zero_ui::{StatusTone, UiContext};
 
 impl ZBaseApp {
     pub(crate) fn export_active_xlsx(&mut self) {
+        if self.try_export_virtual(zbase_core::VirtualExportFormat::Xlsx, "xlsx", "XLSX") {
+            return;
+        }
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };

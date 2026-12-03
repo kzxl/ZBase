@@ -510,6 +510,7 @@ impl ZApplication for ZBaseApp {
                     tab.poll_virtual_compute();
                 }
                 self.poll_worker_events();
+                self.poll_v4_events();
                 self.ensure_visible_remote_pages(vis_rows);
             }
             _ => {}
