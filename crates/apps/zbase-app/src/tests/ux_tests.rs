@@ -415,3 +415,34 @@ fn sql_editor_click_positions_caret_inside_query_and_accepts_vietnamese_input() 
     app.update(AppEvent::Click(editor_action), &mut ctx);
     assert_eq!(app.tabs[0].editor.selected_text(), Some("Invoices"));
 }
+
+#[test]
+fn connect_modal_kind_dropdown_toggles_selects_closes_and_renders() {
+    use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, ZApplication};
+
+    assert_eq!(
+        AppCommand::from_id(AppCommand::ToggleConnectKindPicker.to_id()),
+        Some(AppCommand::ToggleConnectKindPicker)
+    );
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    assert!(!app.connect_form.kind_picker_open);
+    let (closed_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+
+    app.dispatch(AppCommand::ToggleConnectKindPicker, &mut ctx);
+    assert!(app.connect_form.kind_picker_open);
+    let (open_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+    assert!(open_nodes > closed_nodes);
+
+    app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
+    assert!(!app.connect_form.kind_picker_open);
+    assert!(matches!(app.overlay, ActiveOverlay::ConnectModal));
+
+    app.dispatch(AppCommand::ToggleConnectKindPicker, &mut ctx);
+    app.dispatch(AppCommand::SelectConnectKind(DbKind::Mongo), &mut ctx);
+    assert_eq!(app.connect_form.db_kind, DbKind::Mongo);
+    assert_eq!(app.connect_form.port.value, "27017");
+    assert!(!app.connect_form.kind_picker_open);
+}

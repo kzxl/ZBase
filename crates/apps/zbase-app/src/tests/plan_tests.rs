@@ -113,3 +113,69 @@ fn renders_mssql_showplan_report_and_handles_copy_missing_index() {
     assert!(quads > 10);
     assert!(texts > 10);
 }
+
+#[test]
+fn estimated_plan_preserves_existing_results_and_virtual_grid_tab_switching() {
+    use std::sync::{Arc, Mutex};
+    use zbase_core::{
+        ColumnData, ColumnSchema, ColumnType, DbKind, RemotePagedStore, RemoteTableSpec, ResultSet,
+        VirtualGridSource,
+    };
+    use zero_ui::StatusTone;
+
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    assert!(app.tabs[0].output().is_some_and(|o| !o.result_sets.is_empty()));
+
+    // Case 1: Est. Plan switches to Plan view without wiping existing ResultSet.
+    app.tabs[0].editor.value = "SELECT * FROM Invoices ORDER BY Amount DESC;".into();
+    app.dispatch(AppCommand::RunEstimatedPlan, &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::ExecutionPlan);
+    assert!(app.tabs[0].execution_plan.is_some());
+    assert!(app.tabs[0].output().is_some_and(|o| !o.result_sets.is_empty()));
+
+    app.dispatch(AppCommand::SelectResultSet(0), &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::ResultSet(0));
+    assert!(app.tabs[0].active_result_set().is_some());
+
+    // Case 2: Failing Est. Plan preserves prior Ready results instead of replacing with Error.
+    app.tabs[0].editor.value = "SELECT * FROM nonexistent_table_xyz;".into();
+    app.dispatch(AppCommand::RunEstimatedPlan, &mut ctx);
+    assert!(app.tabs[0].output().is_some_and(|o| !o.result_sets.is_empty()));
+    assert!(app
+        .notice
+        .as_ref()
+        .is_some_and(|n| n.tone == StatusTone::Danger));
+
+    // Case 3: VirtualGridSource results stay intact and render Result 1 + Plan buttons headlessly.
+    let cols = vec![ColumnSchema {
+        name: "id".into(),
+        col_type: ColumnType::Int64,
+    }];
+    let first_page = ResultSet {
+        columns: cols.clone(),
+        data: vec![ColumnData::from_i64(vec![Some(1), Some(2)])],
+    };
+    let spec = RemoteTableSpec {
+        schema: "dbo".into(),
+        table: "Invoices".into(),
+        db_kind: DbKind::Sqlite,
+        pk_columns: vec!["id".into()],
+    };
+    let store = RemotePagedStore::new(spec, cols, 250, Some(first_page));
+    let source = VirtualGridSource::RemotePaged(Arc::new(Mutex::new(store)));
+    app.apply_virtual_table_opened(0, source);
+    app.tabs[0].editor.value = "SELECT * FROM Invoices;".into();
+
+    app.dispatch(AppCommand::RunEstimatedPlan, &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::ExecutionPlan);
+    assert!(app.tabs[0].virtual_source.is_some());
+    let (plan_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(plan_nodes > 50);
+
+    app.dispatch(AppCommand::SelectResultSet(0), &mut ctx);
+    assert_eq!(app.tabs[0].result_view, ResultTabView::ResultSet(0));
+    let (grid_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(grid_nodes > 50);
+}

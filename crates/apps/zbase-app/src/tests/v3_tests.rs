@@ -11,7 +11,10 @@ use zbase_core::{
     compute_quick_column_stats, export_erd_pdf_file, export_erd_svg_file, ErExportTheme,
     ErLayoutMode, ModelLang,
 };
-use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, Rect, UiContext, ZApplication, ZTheme};
+use zero_ui::{
+    run_headless_smoke_test, AppEvent, KeyCode, Rect, TextMeasurer, UiContext, UiTree,
+    ZApplication, ZTheme,
+};
 
 #[test]
 fn v3_commands_are_bijective_and_all_eight_languages_cover_v3_strings() {
@@ -64,6 +67,7 @@ fn v3_commands_are_bijective_and_all_eight_languages_cover_v3_strings() {
         AppCommand::FocusGoToRowInput,
         AppCommand::BrowseTableVirtual,
         AppCommand::StopStreamingQuery,
+        AppCommand::ToggleToolsMenu,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -390,4 +394,53 @@ fn er_diagram_supports_zoom_pan_drag_layouts_and_svg_png_pdf_export() {
     assert!(String::from_utf8_lossy(&pdf_bytes).trim_end().ends_with("%%EOF"));
 
     let _ = fs::remove_dir_all(&temp_root);
+}
+
+#[test]
+fn ide_layout_tools_menu_activity_rail_and_mongo_context_render() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    assert!(!app.tools_menu_open);
+    let (closed_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+    app.dispatch(AppCommand::ToggleToolsMenu, &mut ctx);
+    assert!(app.tools_menu_open);
+    let (open_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+    assert!(open_nodes > closed_nodes);
+    app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
+    assert!(!app.tools_menu_open);
+    app.dispatch(AppCommand::ToggleToolsMenu, &mut ctx);
+    app.dispatch(AppCommand::OpenErDiagramModal, &mut ctx);
+    assert!(!app.tools_menu_open);
+    assert!(matches!(app.overlay, ActiveOverlay::ErDiagramModal));
+    app.dispatch(AppCommand::CloseOverlay, &mut ctx);
+    app.active_db_kind = zbase_core::DbKind::Mongo;
+    app.active_db = "analytics".into();
+    let (mongo_nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+    assert!(mongo_nodes > 40);
+    struct M;
+    impl TextMeasurer for M {
+        fn measure(&mut self, t: &str, fs: f32, _: bool, _: bool, _: Option<f32>) -> (f32, f32) {
+            ((t.len() as f32 * fs * 0.6).max(6.0), (fs * 1.35).ceil())
+        }
+    }
+    let check = |app: &ZBaseApp, ctx: &UiContext, ids: &[u64], min_h: f32| {
+        let mut tree = UiTree::new();
+        tree.build_and_layout(app.view(ctx), 1360.0, 840.0, &mut M);
+        let rects: Vec<_> = ids.iter().map(|id| tree.action_rect(*id).expect("item rect")).collect();
+        for (i, r) in rects.iter().enumerate() {
+            assert!(r.h >= min_h && r.w >= 180.0, "squished rect {r:?}");
+            assert!(i == 0 || r.y >= rects[i - 1].y + min_h - 0.5, "overlapping rows: {rects:?}");
+        }
+    };
+    app.available_databases = (0..5).map(|i| format!("db_{i}")).collect();
+    app.db_picker_open = true;
+    let db_ids: Vec<_> = (0..5).map(|i| AppCommand::SelectDatabase(i).to_id()).collect();
+    check(&app, &ctx, &db_ids, 24.0);
+    app.dispatch(AppCommand::ToggleToolsMenu, &mut ctx);
+    check(&app, &ctx, &[AppCommand::OpenErDiagramModal.to_id(), AppCommand::OpenSchemaDiffModal.to_id(), AppCommand::OpenImportDataModal.to_id(), AppCommand::ToggleCommandPalette.to_id()], 26.0);
+    app.dispatch(AppCommand::OpenConnectModal, &mut ctx);
+    app.dispatch(AppCommand::ToggleConnectKindPicker, &mut ctx);
+    let kind_ids = [zbase_core::DbKind::Mssql, zbase_core::DbKind::Postgres, zbase_core::DbKind::Mysql, zbase_core::DbKind::Mongo, zbase_core::DbKind::Sqlite].map(|k| AppCommand::SelectConnectKind(k).to_id());
+    check(&app, &ctx, &kind_ids, 26.0);
 }

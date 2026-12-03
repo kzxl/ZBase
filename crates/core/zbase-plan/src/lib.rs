@@ -11,6 +11,7 @@
 
 pub mod diagnostics;
 pub mod model;
+pub mod mongo_json;
 mod mssql_sections;
 pub mod mssql_xml;
 pub mod mysql_json;
@@ -21,6 +22,7 @@ pub use model::{
     ExecutionPlanReport, MissingIndexAdvice, PlanDiagnostic, PlanMetricAxis, PlanMode, PlanNode,
     PlanSeverity, PlanSummary, ParameterDiff, WaitStatEntry,
 };
+pub use mongo_json::parse_mongo_explain_json;
 pub use mssql_xml::parse_mssql_showplan;
 pub use mysql_json::parse_mysql_explain_json;
 pub use postgres_json::parse_postgres_explain_json;

@@ -87,13 +87,20 @@ pub fn view_sidebar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         ));
     }
 
-    let chips = [
-        (s.filter_all, ExplorerKindFilter::All),
-        (s.filter_tables, ExplorerKindFilter::Tables),
-        (s.filter_views, ExplorerKindFilter::Views),
-        (s.filter_sps, ExplorerKindFilter::Procedures),
-        (s.filter_fns, ExplorerKindFilter::Functions),
-    ];
+    let chips: Vec<(&str, ExplorerKindFilter)> = if app.active_db_kind == zbase_core::DbKind::Mongo {
+        vec![
+            (s.filter_all, ExplorerKindFilter::All),
+            ("Collections", ExplorerKindFilter::Tables),
+        ]
+    } else {
+        vec![
+            (s.filter_all, ExplorerKindFilter::All),
+            (s.filter_tables, ExplorerKindFilter::Tables),
+            (s.filter_views, ExplorerKindFilter::Views),
+            (s.filter_sps, ExplorerKindFilter::Procedures),
+            (s.filter_fns, ExplorerKindFilter::Functions),
+        ]
+    };
     let mut chip_row = row().w_full().gap(3.0).items_center();
     for (label, filter_kind) in chips {
         let active = app.explorer_kind_filter == filter_kind;

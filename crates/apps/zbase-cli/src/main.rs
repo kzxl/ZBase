@@ -10,6 +10,7 @@
 )]
 
 mod export_cmd;
+mod mongo_cmd;
 mod monitor_cmd;
 mod mssql_cmd;
 mod mysql_cmd;
@@ -45,12 +46,13 @@ fn run(args: &[String]) -> Result<(), DbError> {
         Some("mssql") => mssql_cmd::cmd_mssql(&args[1..]),
         Some("mysql") => mysql_cmd::cmd_mysql(&args[1..]),
         Some("postgres") => pg_cmd::cmd_postgres(&args[1..]),
+        Some("mongo") => mongo_cmd::cmd_mongo(&args[1..]),
         Some("format") => cmd_format(&args[1..]),
         Some("sp-search") => cmd_sp_search(&args[1..]),
         Some("git-drift") => cmd_git_drift(&args[1..]),
         _ => {
             println!(
-                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\" [--plan [--actual]] [--export-csv|--export-json|--export-md|--export-sql <path>]\n  zbase-cli mssql [OPTIONS] <query|plan|sp-pull|git-drift|sp-search|schema>\n  zbase-cli postgres [OPTIONS] <query|plan|schema>\n  zbase-cli format [--dialect tsql|sqlite|postgres|mysql|ansi] [--indent <n>] [--no-upper] \"<sql>\"\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
+                "Usage:\n  zbase-cli sqlite <path-or-:memory:> --query \"<sql>\" [--plan [--actual]] [--export-csv|--export-json|--export-md|--export-sql <path>]\n  zbase-cli mssql [OPTIONS] <query|plan|sp-pull|git-drift|sp-search|schema>\n  zbase-cli postgres [OPTIONS] <query|plan|schema>\n  zbase-cli mongo [OPTIONS] <query|plan|schema|collections|monitor>\n  zbase-cli format [--dialect tsql|sqlite|postgres|mysql|mongo|ansi] [--indent <n>] [--no-upper] \"<sql>\"\n  zbase-cli sp-search --demo [term]\n  zbase-cli git-drift --demo"
             );
             Ok(())
         }
@@ -116,6 +118,7 @@ fn parse_and_format(args: &[String]) -> Result<String, DbError> {
                     "sqlite" => SqlDialectKind::Sqlite,
                     "postgres" | "pg" | "ansi" => SqlDialectKind::Postgres,
                     "mysql" => SqlDialectKind::Mysql,
+                    "mongo" | "mongodb" => SqlDialectKind::Mongo,
                     _ => return Err(DbError::InvalidArgument(format!("unknown dialect '{raw}'"))),
                 };
             }

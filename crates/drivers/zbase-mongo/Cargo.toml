@@ -1,0 +1,16 @@
+[package]
+name = "zbase-mongo"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust MongoDB driver (mongodb 3.x / rustls) with mongosh query parser, schema sampler, and explain JSON for ZBase"
+
+[dependencies]
+futures-util = { workspace = true }
+mongodb = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+zbase-core = { workspace = true }
+zbase-dialect = { workspace = true }

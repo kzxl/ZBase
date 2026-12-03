@@ -103,6 +103,10 @@ impl ZBaseApp {
             AppCommand::SelectCodegenLang(lang) => self.select_codegen_lang(lang),
             AppCommand::CopyGeneratedModel => self.copy_generated_model(),
             AppCommand::ToggleReadOnlyLock => self.toggle_read_only_lock(),
+            AppCommand::ToggleToolsMenu => {
+                self.db_picker_open = false;
+                self.tools_menu_open = !self.tools_menu_open;
+            }
             AppCommand::EstimateSafetyImpact => self.estimate_safety_impact(),
             AppCommand::ConfirmSafeRun => self.confirm_safe_run(),
             AppCommand::ToggleSqlVarsBar => self.toggle_sql_vars_bar(),

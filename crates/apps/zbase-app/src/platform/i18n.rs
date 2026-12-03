@@ -9,9 +9,13 @@ pub struct Strings {
     pub run_query: &'static str,
     pub quick_search: &'static str,
     pub history: &'static str,
+    #[allow(dead_code)]
     pub sp_inspector: &'static str,
+    #[allow(dead_code)]
     pub schema_inspector: &'static str,
+    #[allow(dead_code)]
     pub dep_graph: &'static str,
+    #[allow(dead_code)]
     pub git_diff: &'static str,
     pub no_results: &'static str,
     pub new_tab: &'static str,

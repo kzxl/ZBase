@@ -1,7 +1,7 @@
 use zbase_core::{DbError, DbSession};
 use zbase_plan::{
-    parse_mssql_showplan, parse_postgres_explain_json, parse_sqlite_eqp_raw, ExecutionPlanReport,
-    PlanMode, PlanSeverity,
+    parse_mongo_explain_json, parse_mssql_showplan, parse_mysql_explain_json,
+    parse_postgres_explain_json, parse_sqlite_eqp_raw, ExecutionPlanReport, PlanMode, PlanSeverity,
 };
 
 pub(crate) fn run_and_print_plan(
@@ -20,6 +20,12 @@ pub(crate) fn run_and_print_plan(
         parse_mssql_showplan(&raw_plan, mode)?
     } else if trimmed.starts_with('[') {
         parse_postgres_explain_json(sql, &raw_plan, mode)?
+    } else if trimmed.starts_with('{') {
+        if trimmed.contains("\"query_block\"") {
+            parse_mysql_explain_json(sql, &raw_plan, mode)?
+        } else {
+            parse_mongo_explain_json(sql, &raw_plan, mode)?
+        }
     } else {
         let elapsed = (actual && output.elapsed_ms > 0).then_some(output.elapsed_ms);
         parse_sqlite_eqp_raw(sql, &raw_plan, elapsed, mode)?

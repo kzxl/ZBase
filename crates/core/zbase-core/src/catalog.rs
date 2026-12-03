@@ -6,6 +6,7 @@ pub enum DbKind {
     Sqlite,
     Postgres,
     Mysql,
+    Mongo,
 }
 
 impl DbKind {
@@ -15,6 +16,17 @@ impl DbKind {
             Self::Sqlite => "sqlite",
             Self::Postgres => "postgres",
             Self::Mysql => "mysql",
+            Self::Mongo => "mongo",
+        }
+    }
+
+    pub fn default_port(self) -> u16 {
+        match self {
+            Self::Mssql => 1433,
+            Self::Postgres => 5432,
+            Self::Mysql => 3306,
+            Self::Mongo => 27017,
+            Self::Sqlite => 0,
         }
     }
 }

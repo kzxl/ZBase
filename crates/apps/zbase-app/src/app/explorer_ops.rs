@@ -1,7 +1,7 @@
 use super::state::{compute_explorer_visible_rows, ExplorerItem, ExplorerKindFilter, NoticeBanner};
 use super::ZBaseApp;
 use std::collections::HashMap;
-use zbase_core::{CatalogNode, CatalogNodeKind};
+use zbase_core::{CatalogNode, CatalogNodeKind, DbKind};
 use zero_ui::{scroll_offset_from_pointer, Rect, StatusTone, UiContext};
 
 impl ZBaseApp {
@@ -188,11 +188,7 @@ impl ZBaseApp {
         if !matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
             return;
         }
-        let sql = if schema == "main" {
-            format!("SELECT * FROM \"{label}\" LIMIT 100;")
-        } else {
-            format!("SELECT TOP 100 * FROM [{schema}].[{label}];")
-        };
+        let sql = build_preview_query(self.active_db_kind, &schema, &label);
         self.open_or_replace_tab(format!("{label} (Preview)"), sql);
         self.trigger_run_query();
         self.inspect_table(&schema, &label);
@@ -257,10 +253,12 @@ impl ZBaseApp {
         if !matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
             return;
         }
-        let sql = if schema == "main" {
-            format!("SELECT COUNT(*) AS TotalRows FROM \"{label}\";")
-        } else {
-            format!("SELECT COUNT(*) AS TotalRows FROM [{schema}].[{label}];")
+        let sql = match self.active_db_kind {
+            DbKind::Mongo => format!("{}.countDocuments({{}});", mongo_coll_expr(&label)),
+            DbKind::Sqlite => format!("SELECT COUNT(*) AS TotalRows FROM \"{label}\";"),
+            DbKind::Postgres => format!("SELECT COUNT(*) AS TotalRows FROM \"{schema}\".\"{label}\";"),
+            DbKind::Mysql => format!("SELECT COUNT(*) AS TotalRows FROM `{schema}`.`{label}`;"),
+            DbKind::Mssql => format!("SELECT COUNT(*) AS TotalRows FROM [{schema}].[{label}];"),
         };
         self.open_or_replace_tab(format!("{label} (Count)"), sql);
         self.trigger_run_query();
@@ -270,7 +268,7 @@ impl ZBaseApp {
         let Some((schema, label, _)) = self.selected_leaf_info() else {
             return;
         };
-        let qualified = if schema == "main" {
+        let qualified = if self.active_db_kind == DbKind::Mongo || schema == "main" {
             label
         } else {
             format!("[{schema}].[{label}]")
@@ -301,4 +299,27 @@ fn item_matches(node: &CatalogNode, needle: &str) -> bool {
             .badge
             .as_deref()
             .is_some_and(|b| b.to_ascii_lowercase().contains(needle))
+}
+
+pub(crate) fn build_preview_query(kind: DbKind, schema: &str, label: &str) -> String {
+    match kind {
+        DbKind::Mongo => format!("{}.find({{}}).limit(100);", mongo_coll_expr(label)),
+        DbKind::Sqlite => format!("SELECT * FROM \"{label}\" LIMIT 100;"),
+        DbKind::Postgres => format!("SELECT * FROM \"{schema}\".\"{label}\" LIMIT 100;"),
+        DbKind::Mysql => format!("SELECT * FROM `{schema}`.`{label}` LIMIT 100;"),
+        DbKind::Mssql => format!("SELECT TOP 100 * FROM [{schema}].[{label}];"),
+    }
+}
+
+fn mongo_coll_expr(name: &str) -> String {
+    let mut bytes = name.bytes();
+    let valid_ident = bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if valid_ident {
+        format!("db.{name}")
+    } else {
+        format!("db.getCollection(\"{}\")", name.replace('"', "\\\""))
+    }
 }

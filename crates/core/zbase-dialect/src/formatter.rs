@@ -106,11 +106,13 @@ impl FmtState {
 
 /// Formats SQL/T-SQL statements with consistent keyword casing, clause line breaks, and indentation.
 pub fn format_sql(sql: &str, dialect: SqlDialectKind, opts: &FormatOptions) -> String {
+    if dialect == SqlDialectKind::Mongo {
+        return crate::mongo_format::format_mongo_query(sql, opts.indent_spaces);
+    }
     let tokens = tokenize(sql);
     if tokens.is_empty() {
         return String::new();
     }
-
     let mut st = FmtState::new(sql.len() + sql.len() / 8, *opts);
     let mut i = 0usize;
 
@@ -432,7 +434,6 @@ fn format_word(
     st.need_space = true;
     st.after_dot = false;
 }
-
 fn is_unary_op(op: &str, idx: usize, tokens: &[Token<'_>]) -> bool {
     if op != "-" && op != "+" {
         return false;

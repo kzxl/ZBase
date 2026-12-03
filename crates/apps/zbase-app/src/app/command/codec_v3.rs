@@ -43,6 +43,7 @@ pub(super) const fn to_id_v3(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::FocusGoToRowInput => Some(TAG_FOCUS_GO_TO_ROW_INPUT),
         AppCommand::BrowseTableVirtual => Some(TAG_BROWSE_TABLE_VIRTUAL),
         AppCommand::StopStreamingQuery => Some(TAG_STOP_STREAMING_QUERY),
+        AppCommand::ToggleToolsMenu => Some(TAG_TOGGLE_TOOLS_MENU),
         AppCommand::SelectProfileColumn(i) => {
             Some(BASE_SELECT_PROFILE_COL + (i as u64) % V3_RANGE_LEN)
         }
@@ -92,6 +93,7 @@ pub(super) const fn from_id_v3(id: ActionId) -> Option<AppCommand> {
         TAG_FOCUS_GO_TO_ROW_INPUT => Some(AppCommand::FocusGoToRowInput),
         TAG_BROWSE_TABLE_VIRTUAL => Some(AppCommand::BrowseTableVirtual),
         TAG_STOP_STREAMING_QUERY => Some(AppCommand::StopStreamingQuery),
+        TAG_TOGGLE_TOOLS_MENU => Some(AppCommand::ToggleToolsMenu),
         x if x >= BASE_SELECT_PROFILE_COL && x < BASE_SELECT_PROFILE_COL + V3_RANGE_LEN => {
             Some(AppCommand::SelectProfileColumn((x - BASE_SELECT_PROFILE_COL) as usize))
         }

@@ -1,5 +1,6 @@
 use crate::catalog::EnvTier;
 use crate::error::DbError;
+use crate::mongo_guard::{analyze_mongo_command, check_mongo_command, is_mongo_syntax};
 
 /// Production and read-only SQL safety guard preventing accidental destructive statements.
 pub struct EnvGuard;
@@ -21,6 +22,10 @@ pub struct SqlSafetyReport {
 
 impl EnvGuard {
     pub fn analyze_sql(env: EnvTier, read_only: bool, sql: &str) -> SqlSafetyReport {
+        let trimmed_raw = sql.trim();
+        if is_mongo_syntax(trimmed_raw) {
+            return analyze_mongo_command(env, read_only, trimmed_raw);
+        }
         let scrubbed = strip_sql_comments_and_strings(sql);
         let upper = scrubbed.to_ascii_uppercase();
         let trimmed = upper.trim_start();
@@ -89,6 +94,10 @@ impl EnvGuard {
     pub fn check_sql(env: EnvTier, read_only: bool, sql: &str) -> Result<(), DbError> {
         if sql.trim().is_empty() {
             return Err(DbError::InvalidArgument("SQL batch is empty".into()));
+        }
+        let trimmed_raw = sql.trim();
+        if is_mongo_syntax(trimmed_raw) {
+            return check_mongo_command(env, read_only, trimmed_raw);
         }
         let scrubbed = strip_sql_comments_and_strings(sql);
         let upper = scrubbed.to_ascii_uppercase();
@@ -285,6 +294,23 @@ mod tests {
         assert_eq!(
             rep_upd.impact_preview_sql.as_deref(),
             Some("SELECT COUNT(*) AS AffectedRows FROM dbo.Invoices WHERE Id = 1;")
+        );
+    }
+
+    #[test]
+    fn env_guard_checks_mongo_read_only_and_prod_safety() {
+        assert!(EnvGuard::check_sql(EnvTier::Prod, true, "db.users.find({ active: true })").is_ok());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, true, "{\"ping\": 1}").is_ok());
+        assert!(EnvGuard::check_sql(EnvTier::Dev, true, "db.users.insertOne({ a: 1 })").is_err());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, false, "db.users.drop()").is_err());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, false, "db.users.deleteMany({})").is_err());
+        assert!(EnvGuard::check_sql(EnvTier::Prod, false, "db.users.deleteMany({ status: 'old' })").is_ok());
+        let rep = EnvGuard::analyze_sql(EnvTier::Prod, false, "db.users.deleteMany({})");
+        assert_eq!(rep.level, SqlRiskLevel::Danger);
+        assert!(rep.requires_confirmation);
+        assert_eq!(
+            EnvGuard::analyze_sql(EnvTier::Prod, true, "db.users.aggregate([{$match:{a:1}}])").level,
+            SqlRiskLevel::Safe
         );
     }
 }
