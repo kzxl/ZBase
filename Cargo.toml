@@ -37,8 +37,8 @@ license = "MIT"
 repository = "https://github.com/kzxl/ZBase"
 
 [workspace.dependencies]
-zero-ui = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808" }
-zero-concurrency = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808" }
+zero-ui = { git = "https://github.com/kzxl/ZeroUI-rs.git", tag = "v0.1.0" }
+zero-concurrency = { git = "https://github.com/kzxl/ZeroCore-rs.git", tag = "v0.1.0" }
 
 zbase-core = { path = "crates/core/zbase-core" }
 zbase-dialect = { path = "crates/core/zbase-dialect" }
