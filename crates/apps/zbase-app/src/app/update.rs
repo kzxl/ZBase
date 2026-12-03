@@ -114,19 +114,7 @@ impl ZBaseApp {
             AppCommand::NewTab => self.new_query_tab(),
             AppCommand::CloseTab(idx) => self.close_query_tab(idx),
             AppCommand::SelectTab(idx) => self.select_query_tab(idx),
-            AppCommand::FocusEditor => {
-                self.quick_search.input.set_focused(false);
-                self.explorer_filter.set_focused(false);
-                self.drawer.clear_param_focus();
-                self.clear_sql_vars_focus();
-                self.connect_form.clear_all_focus();
-                self.db_picker_open = false;
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.grid_filter.set_focused(false);
-                    tab.editor.set_focused(true);
-                }
-                ctx.set_focus(Some(AppCommand::FocusEditor.to_id()));
-            }
+            AppCommand::FocusEditor => self.focus_editor_only(ctx),
             AppCommand::FocusExplorerFilter => {
                 self.quick_search.input.set_focused(false);
                 self.drawer.clear_param_focus();
@@ -431,6 +419,23 @@ impl ZBaseApp {
             self.refresh_drawer_sp();
             self.refresh_drawer_deps();
         }
+    }
+
+    pub(crate) fn focus_editor_only(&mut self, ctx: &mut UiContext) {
+        self.quick_search.input.set_focused(false);
+        self.explorer_filter.set_focused(false);
+        self.drawer.clear_param_focus();
+        self.clear_sql_vars_focus();
+        self.connect_form.clear_all_focus();
+        self.v2.find_replace.find_input.set_focused(false);
+        self.v2.find_replace.replace_input.set_focused(false);
+        self.db_picker_open = false;
+        self.v2.context_menu = None;
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.grid_filter.set_focused(false);
+            tab.editor.set_focused(true);
+        }
+        ctx.set_focus(Some(AppCommand::FocusEditor.to_id()));
     }
 
     pub(crate) fn refresh_quick_search(&mut self) {

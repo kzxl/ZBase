@@ -329,3 +329,89 @@ fn object_explorer_filters_by_kind_expands_collapses_and_renders_states() {
         &ctx,
     );
 }
+
+#[test]
+fn sql_editor_click_positions_caret_inside_query_and_accepts_vietnamese_input() {
+    use zero_ui::{AppEvent, Rect, ZApplication};
+
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    app.tabs[0].editor.value = "SELECT * FROM Invoices\nWHERE Note = N''".into();
+    app.tabs[0].editor.cursor = app.tabs[0].editor.value.len();
+    app.tabs[0].editor.set_focused(false);
+
+    // Simulate find bar input previously holding focus.
+    app.v2.find_replace.open = true;
+    app.v2.find_replace.find_input.set_focused(true);
+
+    let editor_action = AppCommand::FocusEditor.to_id();
+    let layout = crate::ui::sql_editor::sql_editor_layout(
+        app.tabs[0].editor.line_count(),
+        app.editor_rows,
+    );
+    let rect = Rect::new(260.0, 100.0, 700.0, 220.0);
+
+    // Click inside line 1 at column 6 ("SELECT" | " * FROM Invoices") -> x = rect.x + left_pad + 6 * char_width.
+    let click_x = rect.x + layout.left_pad + 6.0 * layout.char_width;
+    let click_y = rect.y + layout.top_pad + 4.0;
+    app.update(
+        AppEvent::PointerDown {
+            action: editor_action,
+            x: click_x,
+            y: click_y,
+            rect,
+        },
+        &mut ctx,
+    );
+    // Trailing mouse-up Click(FocusEditor) must preserve the placed caret instead of jumping to the end.
+    app.update(AppEvent::Click(editor_action), &mut ctx);
+
+    assert!(app.tabs[0].editor.focused);
+    assert!(!app.v2.find_replace.find_input.focused);
+    assert_eq!(app.tabs[0].editor.line_col(), (1, 7));
+
+    // Type Vietnamese text right at the middle cursor position.
+    app.update(AppEvent::TextInput(" tiếng Việt".into()), &mut ctx);
+    assert_eq!(
+        app.tabs[0].editor.value,
+        "SELECT tiếng Việt * FROM Invoices\nWHERE Note = N''"
+    );
+
+    // Drag inside line 1 and double-click to select without losing focus or selection on trailing Click.
+    app.update(
+        AppEvent::PointerDrag {
+            action: editor_action,
+            x: rect.x + layout.left_pad + 6.0 * layout.char_width,
+            y: click_y,
+            dx: -20.0,
+            dy: 0.0,
+            rect,
+        },
+        &mut ctx,
+    );
+    app.update(AppEvent::Click(editor_action), &mut ctx);
+    assert_eq!(app.tabs[0].editor.selected_text(), Some(" tiếng Việt"));
+
+    // Double-clicking on "Invoices" on line 1 selects only that identifier.
+    app.update(
+        AppEvent::PointerDown {
+            action: editor_action,
+            x: rect.x + layout.left_pad + 27.0 * layout.char_width,
+            y: click_y,
+            rect,
+        },
+        &mut ctx,
+    );
+    app.update(
+        AppEvent::DoubleClick {
+            action: Some(editor_action),
+            x: rect.x + layout.left_pad + 27.0 * layout.char_width,
+            y: click_y,
+        },
+        &mut ctx,
+    );
+    app.update(AppEvent::Click(editor_action), &mut ctx);
+    assert_eq!(app.tabs[0].editor.selected_text(), Some("Invoices"));
+}

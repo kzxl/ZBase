@@ -137,7 +137,8 @@ pub(crate) fn tokenize(sql: &str) -> Vec<Token<'_>> {
                         continue;
                     }
                 }
-                i += 1;
+                let ch_len = sql[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+                i += ch_len;
                 out.push(Token::Op(&sql[start..i]));
             }
         }

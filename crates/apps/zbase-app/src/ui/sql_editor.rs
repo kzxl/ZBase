@@ -1,8 +1,39 @@
 use zbase_dialect::{highlight_sql_lines, HighlightSpan, SqlHighlightKind};
 use zero_ui::{
-    box_el, col, row, spacer, text, A11yRole, ActionId, Color, CursorKind, Element, TextAreaState,
-    ZTheme,
+    box_el, col, row, spacer, text, A11yRole, ActionId, Color, CursorKind, Element, TextAreaLayout,
+    TextAreaState, ZTheme,
 };
+
+pub const SQL_EDITOR_LINE_H: f32 = 18.0;
+pub const SQL_EDITOR_LINE_STEP: f32 = 19.0;
+pub const SQL_EDITOR_PAD: f32 = 8.0;
+pub const SQL_EDITOR_GUTTER_GAP: f32 = 8.0;
+pub const SQL_EDITOR_FOOTER_H: f32 = 20.0;
+pub const SQL_EDITOR_CHAR_W: f32 = 7.0;
+
+#[inline]
+pub fn sql_editor_gutter_width(total_lines: usize) -> f32 {
+    if total_lines >= 1000 {
+        40.0
+    } else if total_lines >= 100 {
+        34.0
+    } else {
+        28.0
+    }
+}
+
+#[inline]
+pub fn sql_editor_layout(total_lines: usize, visible_lines: usize) -> TextAreaLayout {
+    let gutter_w = sql_editor_gutter_width(total_lines);
+    TextAreaLayout {
+        left_pad: SQL_EDITOR_PAD + gutter_w + SQL_EDITOR_GUTTER_GAP,
+        top_pad: SQL_EDITOR_PAD,
+        line_step: SQL_EDITOR_LINE_STEP,
+        char_width: SQL_EDITOR_CHAR_W,
+        visible_lines: visible_lines.max(2),
+        footer_height: SQL_EDITOR_FOOTER_H,
+    }
+}
 
 /// Multi-line SQL editor with syntax highlighting, line-number gutter, caret, and selection highlight.
 pub fn view_sql_editor(
@@ -14,7 +45,7 @@ pub fn view_sql_editor(
     theme: &ZTheme,
 ) -> Element {
     let vis = visible_lines.max(2);
-    let line_h = 18.0;
+    let line_h = SQL_EDITOR_LINE_H;
     let total_lines = state.line_count();
     let max_scroll = total_lines.saturating_sub(vis);
     let start_line = state.scroll_line.min(max_scroll);
@@ -26,13 +57,7 @@ pub fn view_sql_editor(
     };
 
     let highlighted_lines = highlight_sql_lines(&state.value);
-    let gutter_w = if total_lines >= 1000 {
-        40.0
-    } else if total_lines >= 100 {
-        34.0
-    } else {
-        28.0
-    };
+    let gutter_w = sql_editor_gutter_width(total_lines);
 
     let mut lines_col = col().flex_1().min_w(0.0).gap(1.0).clip();
     if state.value.is_empty() && state.preedit.is_empty() && !state.focused {
@@ -112,7 +137,7 @@ pub fn view_sql_editor(
                 row()
                     .w_full()
                     .h(line_h)
-                    .gap(8.0)
+                    .gap(SQL_EDITOR_GUTTER_GAP)
                     .items_center()
                     .clip()
                     .child(line_no)
@@ -121,11 +146,11 @@ pub fn view_sql_editor(
         }
     }
 
-    let body_h = vis as f32 * (line_h + 1.0) + 12.0;
+    let body_h = vis as f32 * SQL_EDITOR_LINE_STEP + 12.0;
     let mut body = row()
         .w_full()
         .h(body_h)
-        .p(8.0)
+        .p(SQL_EDITOR_PAD)
         .gap(6.0)
         .clip()
         .child(lines_col);
@@ -155,8 +180,8 @@ pub fn view_sql_editor(
     let (cur_line, cur_col) = state.line_col();
     let footer = row()
         .w_full()
-        .h(20.0)
-        .px(8.0)
+        .h(SQL_EDITOR_FOOTER_H)
+        .px(SQL_EDITOR_PAD)
         .bg(theme.bg_card)
         .border_top(1.0, theme.border_subtle)
         .items_center()
@@ -186,6 +211,7 @@ pub fn view_sql_editor(
         .a11y_value(state.value.clone())
         .a11y_focused(state.focused)
         .on_click(action)
+        .on_drag(action)
         .clip()
         .child(body)
         .child(footer)
@@ -219,6 +245,22 @@ fn render_spans_with_selection(
     theme: &ZTheme,
 ) -> zero_ui::Element {
     if spans.is_empty() {
+        let s = clamp_boundary(line, sel_s);
+        let e = clamp_boundary(line, sel_e);
+        if e > s {
+            if s > 0 {
+                r = r.child(styled_piece(&line[..s], SqlHighlightKind::Plain, theme));
+            }
+            r = r.child(
+                box_el()
+                    .rounded(2.0)
+                    .bg(theme.selection_bg)
+                    .child(styled_piece(&line[s..e], SqlHighlightKind::Plain, theme)),
+            );
+            if e < line.len() {
+                r = r.child(styled_piece(&line[e..], SqlHighlightKind::Plain, theme));
+            }
+        }
         return r;
     }
     for sp in spans {

@@ -50,3 +50,15 @@ fn supports_case_end_inline_and_custom_options() {
     assert_eq!(format_sql(&formatted, SqlDialectKind::Sqlite, &opts), formatted);
     assert_eq!(format_sql("   \n\t ", SqlDialectKind::Sqlite, &opts), "");
 }
+
+#[test]
+fn formats_vietnamese_quoted_and_unquoted_text_without_panicking() {
+    let opts = FormatOptions::default();
+    let quoted = format_sql("select 'Tiếng Việt có dấu' as ghi_chu from hoa_don", SqlDialectKind::TSql, &opts);
+    assert!(quoted.contains("'Tiếng Việt có dấu'"));
+
+    let unquoted = format_sql("select tiếng_việt from bảng", SqlDialectKind::TSql, &opts);
+    assert!(unquoted.contains("SELECT"));
+    assert!(unquoted.contains("ế"));
+    assert!(unquoted.contains("ả"));
+}

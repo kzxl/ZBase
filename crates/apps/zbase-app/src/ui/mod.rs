@@ -16,7 +16,7 @@ mod settings_modal;
 mod sidebar;
 mod sidebar_rows;
 mod snippets_modal;
-mod sql_editor;
+pub(crate) mod sql_editor;
 mod sql_file_modal;
 mod statusbar;
 mod titlebar;

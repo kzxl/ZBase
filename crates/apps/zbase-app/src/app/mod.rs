@@ -362,18 +362,64 @@ impl ZApplication for ZBaseApp {
             return;
         }
 
+        if matches!(self.overlay, ActiveOverlay::None) {
+            let editor_action = AppCommand::FocusEditor.to_id();
+            match &event {
+                AppEvent::PointerDown { action, .. } if *action == editor_action => {
+                    self.focus_editor_only(ctx);
+                    let visible_lines = self.editor_rows;
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        let layout = crate::ui::sql_editor::sql_editor_layout(
+                            tab.editor.line_count(),
+                            visible_lines,
+                        );
+                        tab.editor.handle_event_for_action_with_layout(
+                            editor_action,
+                            &event,
+                            ctx.modifiers,
+                            layout,
+                        );
+                    }
+                    return;
+                }
+                AppEvent::PointerDrag { action, .. }
+                | AppEvent::DoubleClick {
+                    action: Some(action),
+                    ..
+                } if *action == editor_action => {
+                    let visible_lines = self.editor_rows;
+                    if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                        let layout = crate::ui::sql_editor::sql_editor_layout(
+                            tab.editor.line_count(),
+                            visible_lines,
+                        );
+                        tab.editor.handle_event_for_action_with_layout(
+                            editor_action,
+                            &event,
+                            ctx.modifiers,
+                            layout,
+                        );
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            tab.editor.visible_lines = self.editor_rows.max(2);
             let route_to_editor = tab.editor.focused
                 && !matches!(
                     event,
                     AppEvent::KeyPress(KeyCode::F5) | AppEvent::RightClick { .. }
                 )
                 && (!matches!(event, AppEvent::MouseWheel { .. }) || in_editor_band);
-            if route_to_editor
-                && tab.editor.handle_event(&event, ctx.modifiers)
-                && matches!(event, AppEvent::MouseWheel { .. })
-            {
-                return;
+            if route_to_editor {
+                if matches!(event, AppEvent::MouseWheel { .. }) {
+                    tab.editor.handle_event(&event, ctx.modifiers);
+                    return;
+                }
+                tab.editor.handle_event(&event, ctx.modifiers);
             }
         }
 
