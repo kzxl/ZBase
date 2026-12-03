@@ -176,7 +176,7 @@ fn explorer_refresh_quick_actions_and_grid_filter_compose_cleanly() {
     app.dispatch(AppCommand::SelectResultCell(0, 1), &mut ctx);
     let expected_actual = app.tabs[app.active_tab]
         .effective_row_indices()
-        .expect("filtered")[0];
+        .expect("filtered")[0] as usize;
     assert_eq!(
         app.tabs[app.active_tab].selected_row,
         Some(expected_actual)

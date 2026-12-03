@@ -1,3 +1,4 @@
+use crate::column::{BytesColumn, Float64Column, Int64Column, TextColumn};
 use crate::catalog::TableSchemaInfo;
 use crate::ddl::{qualified_table, quote_ident};
 use crate::error::DbError;
@@ -136,32 +137,47 @@ fn format_edited_literal(v: &str, dialect_mssql: bool) -> String {
 }
 
 /// Projects a subset of row indices from `rs` (e.g., to export filtered rows cleanly).
-pub fn project_result_set(rs: &ResultSet, indices: &[usize]) -> ResultSet {
+pub fn project_result_set(rs: &ResultSet, indices: &[u32]) -> ResultSet {
     let data = rs
         .data
         .iter()
         .map(|col| match col {
             ColumnData::Int64(v) => {
-                ColumnData::Int64(indices.iter().map(|&i| v.get(i).copied().flatten()).collect())
+                let mut out = Int64Column::with_capacity(indices.len());
+                for &i in indices {
+                    out.push(v.get(i as usize));
+                }
+                ColumnData::Int64(out)
             }
             ColumnData::Float64(v) => {
-                ColumnData::Float64(indices.iter().map(|&i| v.get(i).copied().flatten()).collect())
+                let mut out = Float64Column::with_capacity(indices.len());
+                for &i in indices {
+                    out.push(v.get(i as usize));
+                }
+                ColumnData::Float64(out)
             }
-            ColumnData::Bool(v) => {
-                ColumnData::Bool(indices.iter().map(|&i| v.get(i).copied().flatten()).collect())
-            }
-            ColumnData::Text(v) => ColumnData::Text(
+            ColumnData::Bool(v) => ColumnData::Bool(
                 indices
                     .iter()
-                    .map(|&i| v.get(i).and_then(|x| x.clone()))
+                    .map(|&i| v.get(i as usize).copied().flatten())
                     .collect(),
             ),
-            ColumnData::Bytes(v) => ColumnData::Bytes(
-                indices
-                    .iter()
-                    .map(|&i| v.get(i).and_then(|x| x.clone()))
-                    .collect(),
-            ),
+            ColumnData::Text(v) => {
+                let mut out = TextColumn::with_capacity(indices.len(), 16);
+                for &i in indices {
+                    out.push_str(v.get(i as usize));
+                }
+                out.shrink_to_fit();
+                ColumnData::Text(out)
+            }
+            ColumnData::Bytes(v) => {
+                let mut out = BytesColumn::with_capacity(indices.len(), 16);
+                for &i in indices {
+                    out.push_bytes(v.get(i as usize));
+                }
+                out.shrink_to_fit();
+                ColumnData::Bytes(out)
+            }
         })
         .collect();
     ResultSet {
@@ -171,7 +187,7 @@ pub fn project_result_set(rs: &ResultSet, indices: &[usize]) -> ResultSet {
 }
 
 /// Formats rows (all or filtered `indices`) as clipboard-ready TSV with optional column headers.
-pub fn format_tsv_rows(rs: &ResultSet, indices: Option<&[usize]>, include_headers: bool) -> String {
+pub fn format_tsv_rows(rs: &ResultSet, indices: Option<&[u32]>, include_headers: bool) -> String {
     let mut out = String::new();
     if include_headers && !rs.columns.is_empty() {
         let hdr = rs
@@ -183,18 +199,25 @@ pub fn format_tsv_rows(rs: &ResultSet, indices: Option<&[usize]>, include_header
         out.push_str(&hdr);
         out.push('\n');
     }
-    let row_iter: Vec<usize> = match indices {
-        Some(slice) => slice.to_vec(),
-        None => (0..rs.row_count()).collect(),
-    };
-    for (idx, r) in row_iter.into_iter().enumerate() {
-        if r >= rs.row_count() {
-            continue;
+    let row_count = rs.row_count();
+    if let Some(slice) = indices {
+        for (idx, &raw) in slice.iter().enumerate() {
+            let r = raw as usize;
+            if r >= row_count {
+                continue;
+            }
+            if idx > 0 {
+                out.push('\n');
+            }
+            out.push_str(&rs.format_row_tsv(r));
         }
-        if idx > 0 {
-            out.push('\n');
+    } else {
+        for r in 0..row_count {
+            if r > 0 {
+                out.push('\n');
+            }
+            out.push_str(&rs.format_row_tsv(r));
         }
-        out.push_str(&rs.format_row_tsv(r));
     }
     out
 }
@@ -235,8 +258,8 @@ mod tests {
                 ColumnSchema { name: "Note".into(), col_type: ColumnType::Text },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(10), Some(20)]),
-                ColumnData::Text(vec![Some("open".into()), Some("old".into())]),
+                ColumnData::from_i64(vec![Some(10), Some(20)]),
+                ColumnData::from_text(vec![Some("open".into()), Some("old".into())]),
             ],
         };
 

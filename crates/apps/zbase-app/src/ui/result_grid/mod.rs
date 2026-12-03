@@ -54,7 +54,7 @@ pub fn view_result_grid(
         for (vis_row, display_idx) in (start_row..end_row).enumerate() {
             let actual_idx = active
                 .effective_row_indices()
-                .and_then(|m| m.get(display_idx).copied())
+                .and_then(|m| m.get(display_idx).copied().map(|v| v as usize))
                 .unwrap_or(display_idx);
             body = body.child(render_data_row(
                 rs,
@@ -99,13 +99,11 @@ pub fn view_result_grid(
 
     if let Some((sel_r, sel_c)) = active.selected_cell {
         if sel_r < total_rows && sel_c < total_cols {
-            grid = grid.child(render_cell_preview(
-                rs,
-                sel_r,
-                sel_c,
-                active.effective_row_indices(),
-                t,
-            ));
+            let quick_stats = active
+                .cached_quick_stats
+                .as_ref()
+                .and_then(|(c, st)| (*c == sel_c).then_some(st.as_ref()).flatten());
+            grid = grid.child(render_cell_preview(rs, sel_r, sel_c, quick_stats, t));
         }
     }
 
@@ -257,7 +255,7 @@ fn render_data_row(
         .hover_bg(t.bg_hover)
         .cursor(CursorKind::Pointer)
         .items_center()
-        .on_click(AppCommand::SelectResultRow(actual_idx).to_id())
+        .on_click(AppCommand::SelectResultRow(vis_row).to_id())
         .child(
             text(format!("{}", display_idx + 1))
                 .font_size(11.0)

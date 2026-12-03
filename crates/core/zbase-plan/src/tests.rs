@@ -114,10 +114,10 @@ fn sqlite_eqp_builds_tree_and_flags_scan_and_temp_btree() {
                 ColumnSchema { name: "detail".into(), col_type: ColumnType::Text },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(2), Some(4), Some(5)]),
-                ColumnData::Int64(vec![Some(0), Some(0), Some(0)]),
-                ColumnData::Int64(vec![Some(0), Some(0), Some(0)]),
-                ColumnData::Text(vec![
+                ColumnData::from_i64(vec![Some(2), Some(4), Some(5)]),
+                ColumnData::from_i64(vec![Some(0), Some(0), Some(0)]),
+                ColumnData::from_i64(vec![Some(0), Some(0), Some(0)]),
+                ColumnData::from_text(vec![
                     Some("SCAN orders".into()),
                     Some("SEARCH customers USING INDEX idx_cust (id=?)".into()),
                     Some("USE TEMP B-TREE FOR ORDER BY".into()),

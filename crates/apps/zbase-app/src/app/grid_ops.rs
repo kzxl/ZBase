@@ -58,6 +58,25 @@ impl ZBaseApp {
         (start, end.max(start + 1))
     }
 
+    pub(crate) fn select_result_row(&mut self, vis_row: usize) -> Option<usize> {
+        let tab = self.tabs.get_mut(self.active_tab)?;
+        let rs = tab.active_result_set()?;
+        let vis_total = tab.effective_row_count();
+        if vis_total == 0 {
+            return None;
+        }
+        let display_row = (tab.scroll_row + vis_row).min(vis_total - 1);
+        let actual_row = tab
+            .effective_row_indices()
+            .and_then(|m| m.get(display_row).copied().map(|v| v as usize))
+            .unwrap_or(display_row)
+            .min(rs.row_count().saturating_sub(1));
+        tab.selected_row = Some(actual_row);
+        tab.selected_cell = None;
+        tab.cached_quick_stats = None;
+        Some(actual_row)
+    }
+
     pub(crate) fn select_result_cell(&mut self, vis_row: usize, vis_col: usize) {
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
@@ -73,12 +92,19 @@ impl ZBaseApp {
         let display_row = (tab.scroll_row + vis_row).min(vis_total - 1);
         let actual_row = tab
             .effective_row_indices()
-            .and_then(|m| m.get(display_row).copied())
+            .and_then(|m| m.get(display_row).copied().map(|v| v as usize))
             .unwrap_or(display_row)
             .min(rs.row_count().saturating_sub(1));
         let col_idx = (tab.scroll_col + vis_col).min(total_cols - 1);
+        let needs_stats = tab
+            .cached_quick_stats
+            .as_ref()
+            .is_none_or(|(cached_col, _)| *cached_col != col_idx);
         tab.selected_row = Some(actual_row);
         tab.selected_cell = Some((actual_row, col_idx));
+        if needs_stats {
+            tab.refresh_selected_cell_stats();
+        }
     }
 
     pub(crate) fn copy_selected_cell(&mut self) {

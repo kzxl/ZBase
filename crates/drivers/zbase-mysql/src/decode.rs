@@ -21,13 +21,7 @@ impl ColumnarResultBuilder {
                 name: col.name_str().into_owned(),
                 col_type: ct,
             });
-            data.push(match ct {
-                ColumnType::Int64 => ColumnData::Int64(Vec::new()),
-                ColumnType::Float64 => ColumnData::Float64(Vec::new()),
-                ColumnType::Bool => ColumnData::Bool(Vec::new()),
-                ColumnType::Bytes => ColumnData::Bytes(Vec::new()),
-                ColumnType::Text | ColumnType::Null => ColumnData::Text(Vec::new()),
-            });
+            data.push(ColumnData::empty_for_type(ct));
         }
         Self {
             columns,
@@ -41,19 +35,20 @@ impl ColumnarResultBuilder {
     }
 
     pub(crate) fn push_row(&mut self, row: &Row) {
-        let idx = self.rows;
         self.rows += 1;
         for (col_idx, slot) in self.data.iter_mut().enumerate() {
             let val = row.as_ref(col_idx).unwrap_or(&Value::NULL);
-            push_mysql_value(slot, idx, val);
+            push_mysql_value(slot, val);
         }
     }
 
     pub(crate) fn finish(self) -> ResultSet {
-        ResultSet {
+        let mut rs = ResultSet {
             columns: self.columns,
             data: self.data,
-        }
+        };
+        rs.shrink_to_fit();
+        rs
     }
 }
 
@@ -76,11 +71,10 @@ fn infer_column_type(t: mysql_async::consts::ColumnType) -> ColumnType {
     }
 }
 
-fn push_mysql_value(slot: &mut ColumnData, row_idx: usize, val: &Value) {
+fn push_mysql_value(slot: &mut ColumnData, val: &Value) {
     match slot {
         ColumnData::Int64(v) => {
-            v.resize(row_idx + 1, None);
-            v[row_idx] = match val {
+            v.push(match val {
                 Value::NULL => None,
                 Value::Int(n) => Some(*n),
                 Value::UInt(u) => i64::try_from(*u).ok(),
@@ -88,11 +82,10 @@ fn push_mysql_value(slot: &mut ColumnData, row_idx: usize, val: &Value) {
                 Value::Double(d) => Some(*d as i64),
                 Value::Bytes(b) => std::str::from_utf8(b).ok().and_then(|s| s.trim().parse().ok()),
                 _ => None,
-            };
+            });
         }
         ColumnData::Float64(v) => {
-            v.resize(row_idx + 1, None);
-            v[row_idx] = match val {
+            v.push(match val {
                 Value::NULL => None,
                 Value::Float(f) => Some(f64::from(*f)),
                 Value::Double(d) => Some(*d),
@@ -100,28 +93,25 @@ fn push_mysql_value(slot: &mut ColumnData, row_idx: usize, val: &Value) {
                 Value::UInt(u) => Some(*u as f64),
                 Value::Bytes(b) => std::str::from_utf8(b).ok().and_then(|s| s.trim().parse().ok()),
                 _ => None,
-            };
+            });
         }
         ColumnData::Bool(v) => {
-            v.resize(row_idx + 1, None);
-            v[row_idx] = match val {
+            v.push(match val {
                 Value::NULL => None,
                 Value::Int(n) => Some(*n != 0),
                 Value::UInt(u) => Some(*u != 0),
                 _ => None,
-            };
+            });
         }
         ColumnData::Text(v) => {
-            v.resize(row_idx + 1, None);
-            v[row_idx] = format_mysql_value(val);
+            v.push(format_mysql_value(val));
         }
         ColumnData::Bytes(v) => {
-            v.resize(row_idx + 1, None);
-            v[row_idx] = match val {
+            v.push(match val {
                 Value::NULL => None,
                 Value::Bytes(b) => Some(b.clone()),
                 other => format_mysql_value(other).map(String::into_bytes),
-            };
+            });
         }
     }
 }

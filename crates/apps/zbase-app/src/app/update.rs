@@ -259,11 +259,8 @@ impl ZBaseApp {
                     tab.toggle_sort_col(col_idx);
                 }
             }
-            AppCommand::SelectResultRow(row_idx) => {
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.selected_row = Some(row_idx);
-                    tab.selected_cell = None;
-                }
+            AppCommand::SelectResultRow(vis_row) => {
+                self.select_result_row(vis_row);
             }
             AppCommand::SelectResultCell(vis_row, vis_col) => {
                 self.select_result_cell(vis_row, vis_col);

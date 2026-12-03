@@ -223,7 +223,7 @@ impl ZBaseApp {
 }
 
 fn profile_matches_query(p: &ConnectionProfile, needle: &str) -> bool {
-    use super::state::contains_ascii_ci;
+    use zbase_core::contains_ascii_ci;
     if needle.is_empty() {
         return true;
     }

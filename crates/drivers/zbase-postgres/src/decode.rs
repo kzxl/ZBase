@@ -34,13 +34,7 @@ impl ColumnarResultBuilder {
                 name: c.name().to_string(),
                 col_type,
             });
-            data.push(match col_type {
-                ColumnType::Int64 => ColumnData::Int64(Vec::new()),
-                ColumnType::Float64 => ColumnData::Float64(Vec::new()),
-                ColumnType::Bool => ColumnData::Bool(Vec::new()),
-                ColumnType::Bytes => ColumnData::Bytes(Vec::new()),
-                ColumnType::Text | ColumnType::Null => ColumnData::Text(Vec::new()),
-            });
+            data.push(ColumnData::empty_for_type(col_type));
             col_types.push(c.type_().clone());
         }
         Self {
@@ -72,10 +66,12 @@ impl ColumnarResultBuilder {
     }
 
     pub(crate) fn finish(self) -> ResultSet {
-        ResultSet {
+        let mut rs = ResultSet {
             columns: self.schemas,
             data: self.data,
-        }
+        };
+        rs.shrink_to_fit();
+        rs
     }
 }
 

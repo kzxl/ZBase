@@ -481,6 +481,13 @@ impl ZApplication for ZBaseApp {
                 }
             }
             AppEvent::Wake | AppEvent::Tick { .. } | AppEvent::FrameRendered { .. } => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    if let Some(dirty_at) = tab.filter_dirty_at {
+                        if dirty_at.elapsed().as_millis() >= 120 {
+                            tab.rebuild_grid_view_indices();
+                        }
+                    }
+                }
                 self.poll_worker_events();
             }
             _ => {}

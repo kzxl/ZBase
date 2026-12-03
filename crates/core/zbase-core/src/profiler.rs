@@ -37,15 +37,10 @@ pub struct GridQuickStats {
 pub fn compute_quick_column_stats(
     rs: &ResultSet,
     col_idx: usize,
-    row_indices: Option<&[usize]>,
+    row_indices: Option<&[u32]>,
 ) -> Option<GridQuickStats> {
-    if col_idx >= rs.column_count() {
-        return None;
-    }
-    let indices: Vec<usize> = match row_indices {
-        Some(s) => s.to_vec(),
-        None => (0..rs.row_count()).collect(),
-    };
+    let col = rs.data.get(col_idx)?;
+    let row_count = rs.row_count();
     let mut non_null = 0usize;
     let mut null_count = 0usize;
     let mut sum = 0.0f64;
@@ -53,20 +48,30 @@ pub fn compute_quick_column_stats(
     let mut max = f64::NEG_INFINITY;
     let mut num_count = 0usize;
 
-    for r in indices {
-        if r >= rs.row_count() {
-            continue;
+    let mut visit = |r: usize| {
+        if r >= row_count {
+            return;
         }
-        if rs.is_null(r, col_idx) {
+        if col.is_null(r) {
             null_count += 1;
-            continue;
+            return;
         }
         non_null += 1;
-        if let Some(v) = extract_numeric_cell(rs, r, col_idx) {
+        if let Some(v) = extract_numeric_col(col, r) {
             sum += v;
             min = min.min(v);
             max = max.max(v);
             num_count += 1;
+        }
+    };
+
+    if let Some(indices) = row_indices {
+        for &raw in indices {
+            visit(raw as usize);
+        }
+    } else {
+        for r in 0..row_count {
+            visit(r);
         }
     }
 
@@ -83,29 +88,37 @@ pub fn compute_quick_column_stats(
 pub fn profile_column(
     rs: &ResultSet,
     col_idx: usize,
-    row_indices: Option<&[usize]>,
+    row_indices: Option<&[u32]>,
 ) -> Option<ColumnProfile> {
     let schema = rs.columns.get(col_idx)?;
-    let indices: Vec<usize> = match row_indices {
-        Some(s) => s.to_vec(),
-        None => (0..rs.row_count()).collect(),
-    };
-    let total_rows = indices.len();
+    let col = rs.data.get(col_idx)?;
+    let row_count = rs.row_count();
+    let total_rows = row_indices.map_or(row_count, |s| s.len());
     let mut non_null_count = 0usize;
     let mut distinct = HashSet::new();
     let mut freq: HashMap<String, usize> = HashMap::new();
     let mut nums = Vec::new();
 
-    for r in indices {
-        if r >= rs.row_count() || rs.is_null(r, col_idx) {
-            continue;
+    let mut visit = |r: usize| {
+        if r >= row_count || col.is_null(r) {
+            return;
         }
         non_null_count += 1;
         let text = rs.format_cell_single_line(r, col_idx, 120);
         distinct.insert(text.clone());
         *freq.entry(text).or_insert(0) += 1;
-        if let Some(v) = extract_numeric_cell(rs, r, col_idx) {
+        if let Some(v) = extract_numeric_col(col, r) {
             nums.push(v);
+        }
+    };
+
+    if let Some(indices) = row_indices {
+        for &raw in indices {
+            visit(raw as usize);
+        }
+    } else {
+        for r in 0..row_count {
+            visit(r);
         }
     }
 
@@ -138,13 +151,13 @@ pub fn profile_column(
     })
 }
 
-fn extract_numeric_cell(rs: &ResultSet, row: usize, col: usize) -> Option<f64> {
-    match rs.data.get(col)? {
-        ColumnData::Int64(v) => v.get(row).and_then(|x| *x).map(|n| n as f64),
-        ColumnData::Float64(v) => v.get(row).and_then(|x| *x).filter(|f| f.is_finite()),
+#[inline]
+fn extract_numeric_col(col: &ColumnData, row: usize) -> Option<f64> {
+    match col {
+        ColumnData::Int64(v) => v.get(row).map(|n| n as f64),
+        ColumnData::Float64(v) => v.get(row).filter(|f| f.is_finite()),
         ColumnData::Text(v) => v
             .get(row)
-            .and_then(|x| x.as_deref())
             .and_then(|s| s.trim().parse::<f64>().ok())
             .filter(|f| f.is_finite()),
         _ => None,
@@ -215,8 +228,8 @@ mod tests {
                 ColumnSchema { name: "Branch".into(), col_type: ColumnType::Text },
             ],
             data: vec![
-                ColumnData::Float64(vec![Some(10.0), Some(20.0), Some(30.0), Some(100.0), None]),
-                ColumnData::Text(vec![
+                ColumnData::from_f64(vec![Some(10.0), Some(20.0), Some(30.0), Some(100.0), None]),
+                ColumnData::from_text(vec![
                     Some("HCM".into()),
                     Some("HCM".into()),
                     Some("HN".into()),

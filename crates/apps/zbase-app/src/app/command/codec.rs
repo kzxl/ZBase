@@ -122,7 +122,14 @@ impl AppCommand {
             Self::ToggleSpParamNull(idx) => BASE_TOGGLE_SP_PARAM_NULL + (idx as u64),
             Self::SelectDriftEntry(idx) => BASE_SELECT_DRIFT + (idx as u64),
             Self::SortResultCol(idx) => BASE_SORT_RESULT_COL + (idx as u64),
-            Self::SelectResultRow(idx) => BASE_SELECT_RESULT_ROW + (idx as u64),
+            Self::SelectResultRow(idx) => {
+                let capped = if idx >= RANGE_LEN as usize {
+                    (RANGE_LEN - 1) as usize
+                } else {
+                    idx
+                };
+                BASE_SELECT_RESULT_ROW + (capped as u64)
+            }
             Self::SelectHistoryEntry(idx) => BASE_SELECT_HISTORY + (idx as u64),
             Self::DeleteSavedProfile(idx) => BASE_DELETE_PROFILE + (idx as u64),
             Self::QuickConnectSelect(idx) => BASE_QUICK_CONNECT_SELECT + (idx as u64),

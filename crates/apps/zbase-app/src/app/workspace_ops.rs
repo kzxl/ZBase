@@ -191,7 +191,14 @@ impl ZBaseApp {
             event,
             ctx.modifiers,
         ) {
-            tab.rebuild_grid_view_indices();
+            let row_count = tab.active_result_set().map_or(0, |rs| rs.row_count());
+            let commit_now =
+                row_count <= 25_000 || matches!(event, AppEvent::KeyPress(KeyCode::Enter));
+            if commit_now {
+                tab.rebuild_grid_view_indices();
+            } else {
+                tab.filter_dirty_at = Some(std::time::Instant::now());
+            }
             return true;
         }
         false

@@ -197,3 +197,296 @@ fn bench_zbase_layout_engine() {
         "erd_modal_resize_relayout",
     );
 }
+
+enum LegacyCol {
+    Int64(Vec<Option<i64>>),
+    Float64(Vec<Option<f64>>),
+    Text(Vec<Option<String>>),
+}
+
+fn legacy_heap_bytes(cols: &[LegacyCol]) -> usize {
+    let mut bytes = 0usize;
+    for col in cols {
+        match col {
+            LegacyCol::Int64(v) => bytes += v.capacity() * std::mem::size_of::<Option<i64>>(),
+            LegacyCol::Float64(v) => bytes += v.capacity() * std::mem::size_of::<Option<f64>>(),
+            LegacyCol::Text(v) => {
+                bytes += v.capacity() * std::mem::size_of::<Option<String>>();
+                for s in v.iter().flatten() {
+                    // Allocator metadata (~16B) + heap string capacity on 64-bit Windows
+                    bytes += s.capacity() + 16;
+                }
+            }
+        }
+    }
+    bytes
+}
+
+fn contains_ascii_ci_bench(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    h.windows(n.len())
+        .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b))
+}
+
+fn run_grid_scale_case(rows: usize) {
+    use crate::app::state::{QueryExecState, ResultTabView};
+    use zbase_core::{
+        compute_quick_column_stats, contains_ascii_ci, ColumnData, ColumnSchema, ColumnType,
+        Float64Column, Int64Column, QueryOutput, ResultSet, TextColumn,
+    };
+
+    let mut c0 = Int64Column::with_capacity(rows);
+    let mut c1 = Int64Column::with_capacity(rows);
+    let mut c2 = Int64Column::with_capacity(rows);
+    let mut c3 = Float64Column::with_capacity(rows);
+    let mut c4 = Float64Column::with_capacity(rows);
+    let mut t5 = TextColumn::with_capacity(rows, 16);
+    let mut t6 = TextColumn::with_capacity(rows, 20);
+    let mut t7 = TextColumn::with_capacity(rows, 24);
+    let mut t8 = TextColumn::with_capacity(rows, 24);
+    let mut t9 = TextColumn::with_capacity(rows, 24);
+
+    let mut leg0 = Vec::with_capacity(rows);
+    let mut leg1 = Vec::with_capacity(rows);
+    let mut leg2 = Vec::with_capacity(rows);
+    let mut leg3 = Vec::with_capacity(rows);
+    let mut leg4 = Vec::with_capacity(rows);
+    let mut leg5 = Vec::with_capacity(rows);
+    let mut leg6 = Vec::with_capacity(rows);
+    let mut leg7 = Vec::with_capacity(rows);
+    let mut leg8 = Vec::with_capacity(rows);
+    let mut leg9 = Vec::with_capacity(rows);
+
+    for r in 0..rows {
+        let is_null = r % 20 == 19;
+        let v_id = (r + 1) as i64;
+        let v_qty = ((r * 7) % 500) as i64;
+        let v_cust = ((r * 13) % 10_000) as i64;
+        let v_amt = (r % 9000) as f64 * 1.25 + 10.5;
+        let v_tax = v_amt * 0.1;
+        let s5 = format!("INV-{:07}", r);
+        let s6 = format!("2026-12-{:02} 10:15:{:02}", (r % 28) + 1, r % 60);
+        let s7 = format!("Kho Ha Noi khu vuc #{:03}", r % 120);
+        let s8 = if r % 17 == 0 {
+            format!("Cong ty Co phan Phan mem Z-{:03}", r % 50)
+        } else {
+            format!("Don hang thuong mai dien tu #{r}")
+        };
+        let s9 = format!("APPROVED_BATCH_{:04}_OK", r % 250);
+
+        c0.push(Some(v_id));
+        leg0.push(Some(v_id));
+        if is_null {
+            c1.push(None);
+            c2.push(None);
+            c3.push(None);
+            c4.push(None);
+            t5.push_str(None);
+            t6.push_str(None);
+            t7.push_str(None);
+            t8.push_str(None);
+            t9.push_str(None);
+            leg1.push(None);
+            leg2.push(None);
+            leg3.push(None);
+            leg4.push(None);
+            leg5.push(None);
+            leg6.push(None);
+            leg7.push(None);
+            leg8.push(None);
+            leg9.push(None);
+        } else {
+            c1.push(Some(v_qty));
+            c2.push(Some(v_cust));
+            c3.push(Some(v_amt));
+            c4.push(Some(v_tax));
+            t5.push_str(Some(&s5));
+            t6.push_str(Some(&s6));
+            t7.push_str(Some(&s7));
+            t8.push_str(Some(&s8));
+            t9.push_str(Some(&s9));
+            leg1.push(Some(v_qty));
+            leg2.push(Some(v_cust));
+            leg3.push(Some(v_amt));
+            leg4.push(Some(v_tax));
+            leg5.push(Some(s5));
+            leg6.push(Some(s6));
+            leg7.push(Some(s7));
+            leg8.push(Some(s8));
+            leg9.push(Some(s9));
+        }
+    }
+
+    let leg_cols = vec![
+        LegacyCol::Int64(leg0),
+        LegacyCol::Int64(leg1),
+        LegacyCol::Int64(leg2),
+        LegacyCol::Float64(leg3),
+        LegacyCol::Float64(leg4),
+        LegacyCol::Text(leg5),
+        LegacyCol::Text(leg6),
+        LegacyCol::Text(leg7),
+        LegacyCol::Text(leg8),
+        LegacyCol::Text(leg9),
+    ];
+    let old_rs_bytes = legacy_heap_bytes(&leg_cols);
+    let old_idx_bytes = rows * std::mem::size_of::<usize>() * 2;
+
+    let mut rs = ResultSet {
+        columns: vec![
+            ColumnSchema { name: "Id".into(), col_type: ColumnType::Int64 },
+            ColumnSchema { name: "Qty".into(), col_type: ColumnType::Int64 },
+            ColumnSchema { name: "CustomerId".into(), col_type: ColumnType::Int64 },
+            ColumnSchema { name: "Amount".into(), col_type: ColumnType::Float64 },
+            ColumnSchema { name: "Tax".into(), col_type: ColumnType::Float64 },
+            ColumnSchema { name: "Code".into(), col_type: ColumnType::Text },
+            ColumnSchema { name: "CreatedAt".into(), col_type: ColumnType::Text },
+            ColumnSchema { name: "Warehouse".into(), col_type: ColumnType::Text },
+            ColumnSchema { name: "CustomerName".into(), col_type: ColumnType::Text },
+            ColumnSchema { name: "BatchStatus".into(), col_type: ColumnType::Text },
+        ],
+        data: vec![
+            ColumnData::Int64(c0),
+            ColumnData::Int64(c1),
+            ColumnData::Int64(c2),
+            ColumnData::Float64(c3),
+            ColumnData::Float64(c4),
+            ColumnData::Text(t5),
+            ColumnData::Text(t6),
+            ColumnData::Text(t7),
+            ColumnData::Text(t8),
+            ColumnData::Text(t9),
+        ],
+    };
+    rs.shrink_to_fit();
+    let new_rs_bytes = rs.estimated_heap_bytes();
+    let new_idx_bytes = rows * std::mem::size_of::<u32>() * 2;
+
+    // 1. Filter benchmark (old format_cell_single_line vs new row_matches_ascii_ci)
+    let needle = "phan mem z";
+    let iters = if rows <= 50_000 { 10 } else { 3 };
+    let mut old_filter_ms = Vec::with_capacity(iters);
+    let mut new_filter_ms = Vec::with_capacity(iters);
+    let mut old_hits = 0usize;
+    let mut new_hits = 0usize;
+    for _ in 0..iters {
+        let t0 = Instant::now();
+        let matched_old: Vec<usize> = (0..rows)
+            .filter(|&r| {
+                (0..rs.column_count()).any(|c| {
+                    if rs.is_null(r, c) {
+                        "null".contains(needle)
+                    } else {
+                        let s = rs.format_cell_single_line(r, c, 240);
+                        contains_ascii_ci_bench(&s, needle)
+                    }
+                })
+            })
+            .collect();
+        old_filter_ms.push(t0.elapsed().as_secs_f64() * 1_000.0);
+        old_hits = matched_old.len();
+
+        let t1 = Instant::now();
+        let matched_new: Vec<u32> = (0..rows)
+            .filter(|&r| rs.row_matches_ascii_ci(r, needle))
+            .map(|r| r as u32)
+            .collect();
+        new_filter_ms.push(t1.elapsed().as_secs_f64() * 1_000.0);
+        new_hits = matched_new.len();
+    }
+    assert_eq!(old_hits, new_hits);
+
+    // 2. Quick stats scan (old Vec clone + sum vs new zero-alloc scan) + frame cost when cached
+    let mut old_stats_ms = Vec::with_capacity(iters);
+    let mut new_stats_ms = Vec::with_capacity(iters);
+    for _ in 0..iters {
+        let t0 = Instant::now();
+        let indices: Vec<usize> = (0..rows).collect();
+        let mut sum = 0.0f64;
+        for r in indices {
+            if let Some(v) = rs.data[3].get_f64(r) {
+                sum += v;
+            }
+        }
+        std::hint::black_box(sum);
+        old_stats_ms.push(t0.elapsed().as_secs_f64() * 1_000.0);
+
+        let t1 = Instant::now();
+        let st = compute_quick_column_stats(&rs, 3, None);
+        std::hint::black_box(st);
+        new_stats_ms.push(t1.elapsed().as_secs_f64() * 1_000.0);
+    }
+
+    // 3. Sort Int64 & Text
+    let t_si = Instant::now();
+    let si = rs.sorted_row_indices(1, true);
+    let sort_int_ms = t_si.elapsed().as_secs_f64() * 1_000.0;
+    std::hint::black_box(si.len());
+
+    let t_st = Instant::now();
+    let st = rs.sorted_row_indices(8, true);
+    let sort_text_ms = t_st.elapsed().as_secs_f64() * 1_000.0;
+    std::hint::black_box(st.len());
+
+    // 4. Real ZBaseApp UI frame with selected cell (cached quick stats -> O(1))
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    app.tabs[0].exec_state = QueryExecState::Ready(QueryOutput {
+        result_sets: vec![rs],
+        messages: Vec::new(),
+        affected_rows: rows as u64,
+        elapsed_ms: 10,
+    });
+    app.tabs[0].result_view = ResultTabView::ResultSet(0);
+    app.tabs[0].reset_result_view_state();
+    app.dispatch(AppCommand::SelectResultCell(0, 3), &mut ctx);
+
+    let mut frame_us = Vec::with_capacity(50);
+    let mut dl = DrawList::default();
+    for i in 0..60 {
+        let mut tree = UiTree::new();
+        let mut measurer = SimpleTextMeasurer;
+        let t0 = Instant::now();
+        let root = app.view(&ctx);
+        tree.build_and_layout(root, 1360.0, 840.0, &mut measurer);
+        tree.collect_draw_list(Rect::new(0.0, 0.0, 1360.0, 840.0), None, true, &mut dl);
+        let elapsed_us = t0.elapsed().as_secs_f64() * 1_000_000.0;
+        if i >= 10 {
+            frame_us.push(elapsed_us);
+        }
+    }
+
+    let of_med = summarize(&mut old_filter_ms).median_us;
+    let nf_med = summarize(&mut new_filter_ms).median_us;
+    let os_med = summarize(&mut old_stats_ms).median_us;
+    let ns_med = summarize(&mut new_stats_ms).median_us;
+    let fr_med = summarize(&mut frame_us).median_us;
+    let _ = contains_ascii_ci;
+
+    println!(
+        "rows={rows} | RAM_rs: old={:.2}MB new={:.2}MB (-{:.1}%) | RAM_idx(x2): old={:.2}MB new={:.2}MB | filter(hits={new_hits}): old={of_med:.2}ms new={nf_med:.2}ms ({:.2}x) | quick_stats_scan: old={os_med:.2}ms new={ns_med:.2}ms ({:.2}x) | sort_int={sort_int_ms:.2}ms sort_text={sort_text_ms:.2}ms | cached_selected_cell_frame={fr_med:.1}us",
+        old_rs_bytes as f64 / (1024.0 * 1024.0),
+        new_rs_bytes as f64 / (1024.0 * 1024.0),
+        (1.0 - (new_rs_bytes as f64 / old_rs_bytes as f64)) * 100.0,
+        old_idx_bytes as f64 / (1024.0 * 1024.0),
+        new_idx_bytes as f64 / (1024.0 * 1024.0),
+        of_med / nf_med.max(0.001),
+        os_med / ns_med.max(0.001),
+    );
+    drop(leg_cols);
+}
+
+#[test]
+#[ignore]
+fn bench_grid_scale_50k_500k() {
+    run_grid_scale_case(50_000);
+    run_grid_scale_case(500_000);
+}

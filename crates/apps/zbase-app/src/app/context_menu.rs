@@ -38,13 +38,11 @@ impl ZBaseApp {
                         ContextMenuTarget::ResultCell { row, col }
                     })
             }
-            AppCommand::SelectResultRow(actual_idx) => {
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.selected_row = Some(actual_idx);
-                    tab.selected_cell = None;
-                }
-                self.v2.context_row = Some(actual_idx);
-                Some(ContextMenuTarget::ResultRow(actual_idx))
+            AppCommand::SelectResultRow(vis_row) => {
+                self.select_result_row(vis_row).map(|actual_idx| {
+                    self.v2.context_row = Some(actual_idx);
+                    ContextMenuTarget::ResultRow(actual_idx)
+                })
             }
             AppCommand::SortResultCol(col_idx) => {
                 self.v2.context_col = Some(col_idx);
@@ -188,7 +186,7 @@ impl ZBaseApp {
         if rs.row_count() == 0 {
             return;
         }
-        let single = zbase_core::project_result_set(rs, &[row_idx]);
+        let single = zbase_core::project_result_set(rs, &[row_idx as u32]);
         let mut buf = Vec::new();
         if let Err(err) = export_sql_insert(&single, &table_hint, is_mssql, &mut buf) {
             self.notice = Some(NoticeBanner {
@@ -221,7 +219,7 @@ impl ZBaseApp {
             .or(tab.selected_row)
             .unwrap_or(0)
             .min(rs.row_count().saturating_sub(1));
-        let single = zbase_core::project_result_set(rs, &[row_idx]);
+        let single = zbase_core::project_result_set(rs, &[row_idx as u32]);
         let mut buf = Vec::new();
         if export_markdown(&single, &mut buf).is_ok() {
             let text = String::from_utf8_lossy(&buf).trim().to_string();

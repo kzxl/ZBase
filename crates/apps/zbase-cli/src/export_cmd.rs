@@ -65,8 +65,8 @@ mod tests {
                 },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(10)]),
-                ColumnData::Text(vec![Some("alpha".into())]),
+                ColumnData::from_i64(vec![Some(10)]),
+                ColumnData::from_text(vec![Some("alpha".into())]),
             ],
         };
 

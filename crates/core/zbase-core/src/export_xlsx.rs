@@ -63,12 +63,12 @@ fn build_sheet_xml(rs: &ResultSet) -> String {
             let cell_ref = cell_coord(c, excel_row);
             match rs.data.get(c) {
                 Some(ColumnData::Int64(v)) => {
-                    if let Some(Some(n)) = v.get(r) {
+                    if let Some(n) = v.get(r) {
                         let _ = write!(xml, "<c r=\"{cell_ref}\"><v>{n}</v></c>");
                     }
                 }
                 Some(ColumnData::Float64(v)) => {
-                    if let Some(Some(f)) = v.get(r) {
+                    if let Some(f) = v.get(r) {
                         if f.is_finite() {
                             let _ = write!(xml, "<c r=\"{cell_ref}\"><v>{f}</v></c>");
                         } else {
@@ -262,8 +262,8 @@ mod tests {
                 ColumnSchema { name: "note".into(), col_type: ColumnType::Text },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(1), None]),
-                ColumnData::Text(vec![Some("A & <B>".into()), Some("row2".into())]),
+                ColumnData::from_i64(vec![Some(1), None]),
+                ColumnData::from_text(vec![Some("A & <B>".into()), Some("row2".into())]),
             ],
         };
         let mut bytes = Vec::new();

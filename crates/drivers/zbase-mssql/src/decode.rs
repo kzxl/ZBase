@@ -1,5 +1,8 @@
 use mssql_rs::{Column, ColumnType as MsColType, ColumnValues, Row};
-use zbase_core::{ColumnData as CoreColData, ColumnSchema, ColumnType, DbError, ResultSet};
+use zbase_core::{
+    BytesColumn, ColumnData as CoreColData, ColumnSchema, ColumnType, DbError, Float64Column,
+    Int64Column, ResultSet, TextColumn,
+};
 
 /// Streaming columnar result builder avoiding intermediate `Vec<Row>` buffering.
 pub struct ColumnarResultBuilder {
@@ -17,7 +20,7 @@ impl ColumnarResultBuilder {
                 name: col.name().to_string(),
                 col_type: core_type,
             });
-            data.push(empty_col_data(core_type));
+            data.push(CoreColData::empty_for_type(core_type));
         }
         Self { columns, data }
     }
@@ -29,23 +32,23 @@ impl ColumnarResultBuilder {
                     Some(ColumnValues::Bit(b)) => Some(*b),
                     _ => None,
                 }),
-                CoreColData::Int64(vec) => vec.push(match row.raw_value(col_idx) {
+                CoreColData::Int64(col) => col.push(match row.raw_value(col_idx) {
                     Some(ColumnValues::TinyInt(v)) => Some(i64::from(*v)),
                     Some(ColumnValues::SmallInt(v)) => Some(i64::from(*v)),
                     Some(ColumnValues::Int(v)) => Some(i64::from(*v)),
                     Some(ColumnValues::BigInt(v)) => Some(*v),
                     _ => None,
                 }),
-                CoreColData::Float64(vec) => vec.push(match row.raw_value(col_idx) {
+                CoreColData::Float64(col) => col.push(match row.raw_value(col_idx) {
                     Some(ColumnValues::Real(v)) => Some(f64::from(*v)),
                     Some(ColumnValues::Float(v)) => Some(*v),
                     _ => None,
                 }),
-                CoreColData::Bytes(vec) => vec.push(match row.raw_value(col_idx) {
-                    Some(ColumnValues::Bytes(b)) => Some(b.clone()),
+                CoreColData::Bytes(col) => col.push_bytes(match row.raw_value(col_idx) {
+                    Some(ColumnValues::Bytes(b)) => Some(b.as_slice()),
                     _ => None,
                 }),
-                CoreColData::Text(vec) => vec.push(format_row_cell(row, col_idx)),
+                CoreColData::Text(col) => col.push(format_row_cell(row, col_idx)),
             }
         }
     }
@@ -55,10 +58,18 @@ impl ColumnarResultBuilder {
     }
 
     pub fn finish(self) -> ResultSet {
-        ResultSet {
+        let _ = (
+            Int64Column::new,
+            Float64Column::new,
+            TextColumn::new,
+            BytesColumn::new,
+        );
+        let mut rs = ResultSet {
             columns: self.columns,
             data: self.data,
-        }
+        };
+        rs.shrink_to_fit();
+        rs
     }
 }
 
@@ -69,16 +80,6 @@ pub fn rows_to_result_set(ms_cols: &[Column], rows: &[Row]) -> Result<ResultSet,
         builder.push_row(row);
     }
     Ok(builder.finish())
-}
-
-fn empty_col_data(core_type: ColumnType) -> CoreColData {
-    match core_type {
-        ColumnType::Bool => CoreColData::Bool(Vec::new()),
-        ColumnType::Int64 => CoreColData::Int64(Vec::new()),
-        ColumnType::Float64 => CoreColData::Float64(Vec::new()),
-        ColumnType::Bytes => CoreColData::Bytes(Vec::new()),
-        ColumnType::Text | ColumnType::Null => CoreColData::Text(Vec::new()),
-    }
 }
 
 fn map_column_type(ct: MsColType) -> ColumnType {

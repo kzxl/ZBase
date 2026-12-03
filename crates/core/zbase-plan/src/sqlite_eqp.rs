@@ -134,11 +134,8 @@ fn build_eqp_report(
 
 fn cell_i64(rs: &ResultSet, row_idx: usize, col_idx: usize) -> Option<i64> {
     match rs.data.get(col_idx)? {
-        ColumnData::Int64(v) => v.get(row_idx).copied().flatten(),
-        ColumnData::Text(v) => v
-            .get(row_idx)
-            .and_then(|s| s.as_deref())
-            .and_then(|s| s.parse::<i64>().ok()),
+        ColumnData::Int64(v) => v.get(row_idx),
+        ColumnData::Text(v) => v.get(row_idx).and_then(|s| s.parse::<i64>().ok()),
         _ => None,
     }
 }

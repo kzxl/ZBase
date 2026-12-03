@@ -172,15 +172,15 @@ mod tests {
         let base = ResultSet {
             columns: cols.clone(),
             data: vec![
-                ColumnData::Int64(vec![Some(1), Some(2), Some(3)]),
-                ColumnData::Float64(vec![Some(100.0), Some(200.0), Some(300.0)]),
+                ColumnData::from_i64(vec![Some(1), Some(2), Some(3)]),
+                ColumnData::from_f64(vec![Some(100.0), Some(200.0), Some(300.0)]),
             ],
         };
         let curr = ResultSet {
             columns: cols,
             data: vec![
-                ColumnData::Int64(vec![Some(1), Some(2), Some(4)]),
-                ColumnData::Float64(vec![Some(100.0), Some(250.0), Some(400.0)]),
+                ColumnData::from_i64(vec![Some(1), Some(2), Some(4)]),
+                ColumnData::from_f64(vec![Some(100.0), Some(250.0), Some(400.0)]),
             ],
         };
 

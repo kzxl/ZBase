@@ -11,6 +11,7 @@
 
 pub mod catalog;
 pub mod codegen;
+pub mod column;
 pub mod ddl;
 pub mod driver;
 pub mod er_diagram;
@@ -36,6 +37,7 @@ pub use catalog::{
     TableForeignKeyInfo, TableIndexInfo, TableSchemaInfo,
 };
 pub use codegen::{generate_model_from_result_set, generate_model_from_table, ModelLang};
+pub use column::{BytesColumn, Float64Column, Int64Column, NullBitmap, TextColumn};
 pub use driver::{
     load_profiles, save_profiles, AuthMode, ConnectionProfile, DbDriver, DbSession, EnvGuard,
     ProgrammableExt, RuntimeSecret,
@@ -74,6 +76,7 @@ pub use schema_diff::{
     TableDiffEntry,
 };
 pub use value::{
-    ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage, QueryOutput, ResultSet,
+    contains_ascii_ci, ColumnData, ColumnSchema, ColumnType, MessageSeverity, QueryMessage,
+    QueryOutput, ResultSet,
 };
 pub use vault::FileSecretVault;

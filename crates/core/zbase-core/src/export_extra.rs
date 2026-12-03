@@ -150,20 +150,20 @@ fn write_sql_literal(
         return Ok(());
     };
     match col {
-        ColumnData::Int64(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Int64(v) => match v.get(row) {
             Some(n) => write!(out, "{n}")?,
             None => out.write_all(b"NULL")?,
         },
-        ColumnData::Float64(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Float64(v) => match v.get(row) {
             Some(f) if f.is_finite() => write!(out, "{f}")?,
             _ => out.write_all(b"NULL")?,
         },
-        ColumnData::Bool(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Bool(v) => match v.get(row).copied().flatten() {
             Some(true) => out.write_all(if dialect_mssql { b"1" } else { b"TRUE" })?,
             Some(false) => out.write_all(if dialect_mssql { b"0" } else { b"FALSE" })?,
             None => out.write_all(b"NULL")?,
         },
-        ColumnData::Text(v) => match v.get(row).and_then(|x| x.as_deref()) {
+        ColumnData::Text(v) => match v.get(row) {
             Some(s) => {
                 if dialect_mssql && !s.is_ascii() {
                     out.write_all(b"N'")?;
@@ -182,7 +182,7 @@ fn write_sql_literal(
             }
             None => out.write_all(b"NULL")?,
         },
-        ColumnData::Bytes(v) => match v.get(row).and_then(|x| x.as_ref()) {
+        ColumnData::Bytes(v) => match v.get(row) {
             Some(bytes) => {
                 out.write_all(if dialect_mssql { b"0x" } else { b"X'" })?;
                 for b in bytes {
@@ -243,11 +243,11 @@ mod tests {
                 },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(1), None]),
-                ColumnData::Text(vec![Some("O'Reilly | Café".into()), Some("a\nb".into())]),
-                ColumnData::Bool(vec![Some(true), Some(false)]),
-                ColumnData::Float64(vec![Some(9.5), Some(f64::NAN)]),
-                ColumnData::Bytes(vec![Some(vec![0xAB, 0x0F]), None]),
+                ColumnData::from_i64(vec![Some(1), None]),
+                ColumnData::from_text(vec![Some("O'Reilly | Café".into()), Some("a\nb".into())]),
+                ColumnData::from_bool(vec![Some(true), Some(false)]),
+                ColumnData::from_f64(vec![Some(9.5), Some(f64::NAN)]),
+                ColumnData::from_bytes(vec![Some(vec![0xAB, 0x0F]), None]),
             ],
         }
     }

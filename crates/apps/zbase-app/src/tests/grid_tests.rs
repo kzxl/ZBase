@@ -17,13 +17,13 @@ fn wide_sample_output() -> QueryOutput {
                 name: "CacheId".into(),
                 col_type: ColumnType::Int64,
             });
-            data.push(ColumnData::Int64(vec![Some(3), Some(4), Some(7)]));
+            data.push(ColumnData::from_i64(vec![Some(3), Some(4), Some(7)]));
         } else if c == 3 {
             columns.push(ColumnSchema {
                 name: "CachedResponse".into(),
                 col_type: ColumnType::Text,
             });
-            data.push(ColumnData::Text(vec![
+            data.push(ColumnData::from_text(vec![
                 Some("Line 1\r\nLine 2\tAxit sunfuric là hợp chất vô cơ mạnh".into()),
                 None,
                 Some("Short OK".into()),
@@ -33,7 +33,7 @@ fn wide_sample_output() -> QueryOutput {
                 name: format!("Col_{c:02}"),
                 col_type: ColumnType::Text,
             });
-            data.push(ColumnData::Text(vec![
+            data.push(ColumnData::from_text(vec![
                 Some(format!("2026-11-18 16:56:2{c}.123")),
                 None,
                 Some(format!("Val_{c}")),
@@ -259,8 +259,8 @@ fn result_grid_long_cells_stay_single_line_and_vertically_aligned() {
                 },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(10), Some(10)]),
-                ColumnData::Text(vec![
+                ColumnData::from_i64(vec![Some(10), Some(10)]),
+                ColumnData::from_text(vec![
                     Some("short.pdf".into()),
                     Some("MDS.PPE.WI386 v1.4_HDCV_Dam bao chat luong tai lieu kiem tra dai nhieu ky tu.pdf".into()),
                 ]),
@@ -301,4 +301,156 @@ fn result_grid_long_cells_stay_single_line_and_vertically_aligned() {
         r0.rect.y,
         r1.rect.y
     );
+}
+
+#[test]
+fn select_result_row_beyond_1000_maps_visible_row_without_action_id_collision() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let total_rows = 2_500usize;
+    let ids: Vec<Option<i64>> = (0..total_rows as i64).map(Some).collect();
+    let labels: Vec<Option<String>> = (0..total_rows).map(|i| Some(format!("Row-{i:04}"))).collect();
+    let out = QueryOutput {
+        result_sets: vec![ResultSet {
+            columns: vec![
+                ColumnSchema {
+                    name: "Id".into(),
+                    col_type: ColumnType::Int64,
+                },
+                ColumnSchema {
+                    name: "Label".into(),
+                    col_type: ColumnType::Text,
+                },
+            ],
+            data: vec![ColumnData::from_i64(ids), ColumnData::from_text(labels)],
+        }],
+        messages: Vec::new(),
+        affected_rows: total_rows as u64,
+        elapsed_ms: 1,
+    };
+
+    app.tabs[0].exec_state = QueryExecState::Ready(out);
+    app.tabs[0].result_view = ResultTabView::ResultSet(0);
+    app.tabs[0].reset_result_view_state();
+    app.tabs[0].scroll_row = 2_050;
+
+    let cmd = AppCommand::SelectResultRow(3);
+    assert_eq!(AppCommand::from_id(cmd.to_id()), Some(cmd));
+    app.dispatch(cmd, &mut ctx);
+    assert_eq!(app.tabs[0].selected_row, Some(2_053));
+    assert_eq!(app.tabs[0].selected_cell, None);
+}
+
+#[test]
+fn quick_stats_cache_updates_on_cell_select_and_filter_without_per_frame_rescan() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let out = QueryOutput {
+        result_sets: vec![ResultSet {
+            columns: vec![
+                ColumnSchema {
+                    name: "Region".into(),
+                    col_type: ColumnType::Text,
+                },
+                ColumnSchema {
+                    name: "Amount".into(),
+                    col_type: ColumnType::Float64,
+                },
+            ],
+            data: vec![
+                ColumnData::from_text(vec![
+                    Some("HN".into()),
+                    Some("HCM".into()),
+                    Some("HN".into()),
+                    None,
+                ]),
+                ColumnData::from_f64(vec![Some(10.0), Some(20.0), Some(30.0), None]),
+            ],
+        }],
+        messages: Vec::new(),
+        affected_rows: 4,
+        elapsed_ms: 1,
+    };
+
+    app.tabs[0].exec_state = QueryExecState::Ready(out);
+    app.tabs[0].result_view = ResultTabView::ResultSet(0);
+    app.tabs[0].reset_result_view_state();
+
+    app.dispatch(AppCommand::SelectResultCell(0, 1), &mut ctx);
+    let (cached_col, stats_opt) = app.tabs[0]
+        .cached_quick_stats
+        .clone()
+        .expect("cached quick stats populated");
+    assert_eq!(cached_col, 1);
+    let stats = stats_opt.expect("stats present");
+    assert_eq!(stats.count, 3);
+    assert_eq!(stats.null_count, 1);
+    assert_eq!(stats.sum, Some(60.0));
+
+    app.tabs[0].grid_filter.value = "hn".into();
+    app.tabs[0].rebuild_grid_view_indices();
+    let (cached_col2, stats_opt2) = app.tabs[0]
+        .cached_quick_stats
+        .clone()
+        .expect("cached quick stats refreshed after filter");
+    assert_eq!(cached_col2, 1);
+    let stats2 = stats_opt2.expect("filtered stats present");
+    assert_eq!(stats2.count, 2);
+    assert_eq!(stats2.null_count, 0);
+    assert_eq!(stats2.sum, Some(40.0));
+}
+
+#[test]
+fn zero_alloc_filter_matches_numeric_null_and_utf8_text() {
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let out = QueryOutput {
+        result_sets: vec![ResultSet {
+            columns: vec![
+                ColumnSchema { name: "Id".into(), col_type: ColumnType::Int64 },
+                ColumnSchema { name: "Price".into(), col_type: ColumnType::Float64 },
+                ColumnSchema { name: "Active".into(), col_type: ColumnType::Bool },
+                ColumnSchema { name: "Note".into(), col_type: ColumnType::Text },
+            ],
+            data: vec![
+                ColumnData::from_i64(vec![Some(1024), None, Some(7)]),
+                ColumnData::from_f64(vec![Some(12.345), Some(99.0), None]),
+                ColumnData::from_bool(vec![Some(true), Some(false), None]),
+                ColumnData::from_text(vec![
+                    Some("Hóa đơn tháng 12".into()),
+                    Some("Khác".into()),
+                    Some("Alpha\nBeta".into()),
+                ]),
+            ],
+        }],
+        messages: Vec::new(),
+        affected_rows: 3,
+        elapsed_ms: 1,
+    };
+
+    app.tabs[0].exec_state = QueryExecState::Ready(out);
+    app.tabs[0].result_view = ResultTabView::ResultSet(0);
+    app.tabs[0].reset_result_view_state();
+
+    app.tabs[0].grid_filter.value = "12.3450".into();
+    app.tabs[0].rebuild_grid_view_indices();
+    assert_eq!(app.tabs[0].filtered_indices.as_deref(), Some(&[0][..]));
+
+    app.tabs[0].grid_filter.value = "hóa đơn".into();
+    app.tabs[0].rebuild_grid_view_indices();
+    assert_eq!(app.tabs[0].filtered_indices.as_deref(), Some(&[0][..]));
+
+    app.tabs[0].grid_filter.value = "alpha beta".into();
+    app.tabs[0].rebuild_grid_view_indices();
+    assert_eq!(app.tabs[0].filtered_indices.as_deref(), Some(&[2][..]));
+
+    app.tabs[0].grid_filter.value = "NULL".into();
+    app.tabs[0].rebuild_grid_view_indices();
+    assert_eq!(app.tabs[0].filtered_indices.as_deref(), Some(&[1, 2][..]));
 }

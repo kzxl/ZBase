@@ -1,6 +1,6 @@
 use crate::app::command::AppCommand;
 use crate::app::grid_ops::{GRID_ROW_H, VSCROLL_W};
-use zbase_core::{compute_quick_column_stats, ResultSet};
+use zbase_core::{GridQuickStats, ResultSet};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_icon, z_status_pill, CursorKind, Element,
     StatusTone, ZIcon, ZTheme,
@@ -104,7 +104,7 @@ pub(super) fn render_cell_preview(
     rs: &ResultSet,
     row_idx: usize,
     col_idx: usize,
-    row_indices: Option<&[usize]>,
+    quick_stats: Option<&GridQuickStats>,
     t: &ZTheme,
 ) -> Element {
     let col_name = rs
@@ -117,7 +117,7 @@ pub(super) fn render_cell_preview(
     } else {
         rs.format_cell_single_line(row_idx, col_idx, 200)
     };
-    let stats_text = compute_quick_column_stats(rs, col_idx, row_indices)
+    let stats_text = quick_stats
         .map(|st| {
             let nulls = if st.null_count > 0 {
                 format!(" · NULL:{}", st.null_count)

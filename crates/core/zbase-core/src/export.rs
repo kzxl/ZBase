@@ -96,30 +96,30 @@ fn write_json_cell(col: Option<&ColumnData>, row: usize, out: &mut impl Write) -
         return Ok(());
     };
     match col {
-        ColumnData::Int64(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Int64(v) => match v.get(row) {
             Some(n) => write!(out, "{n}")?,
             None => out.write_all(b"null")?,
         },
-        ColumnData::Float64(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Float64(v) => match v.get(row) {
             Some(f) if f.is_finite() => {
                 serde_json::to_writer(&mut *out, &f)
                     .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
             }
             _ => out.write_all(b"null")?,
         },
-        ColumnData::Bool(v) => match v.get(row).and_then(|x| *x) {
+        ColumnData::Bool(v) => match v.get(row).copied().flatten() {
             Some(true) => out.write_all(b"true")?,
             Some(false) => out.write_all(b"false")?,
             None => out.write_all(b"null")?,
         },
-        ColumnData::Text(v) => match v.get(row).and_then(|x| x.as_deref()) {
+        ColumnData::Text(v) => match v.get(row) {
             Some(s) => {
                 serde_json::to_writer(&mut *out, s)
                     .map_err(|e| DbError::InvalidArgument(e.to_string()))?;
             }
             None => out.write_all(b"null")?,
         },
-        ColumnData::Bytes(v) => match v.get(row).and_then(|x| x.as_ref()) {
+        ColumnData::Bytes(v) => match v.get(row) {
             Some(b) => write!(out, "\"<{} bytes>\"", b.len())?,
             None => out.write_all(b"null")?,
         },
@@ -173,10 +173,10 @@ mod tests {
                 },
             ],
             data: vec![
-                ColumnData::Int64(vec![Some(1), None]),
-                ColumnData::Text(vec![Some("a, \"quoted\"\nb\\c".into()), None]),
-                ColumnData::Float64(vec![Some(1.5), Some(f64::NAN)]),
-                ColumnData::Bytes(vec![Some(vec![1, 2, 3]), None]),
+                ColumnData::from_i64(vec![Some(1), None]),
+                ColumnData::from_text(vec![Some("a, \"quoted\"\nb\\c".into()), None]),
+                ColumnData::from_f64(vec![Some(1.5), Some(f64::NAN)]),
+                ColumnData::from_bytes(vec![Some(vec![1, 2, 3]), None]),
             ],
         };
 
@@ -208,7 +208,7 @@ mod tests {
                 name: "id".into(),
                 col_type: ColumnType::Int64,
             }],
-            data: vec![ColumnData::Int64(Vec::new())],
+            data: vec![ColumnData::from_i64(Vec::new())],
         };
         let mut json_buf = Vec::new();
         assert_eq!(export_json(&rs, &mut json_buf).expect("json"), 0);
