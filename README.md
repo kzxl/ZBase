@@ -1,15 +1,14 @@
 # ZBase
 
-High-performance, pure-Rust multi-database management workbench prioritizing **Microsoft SQL Server (MSSQL)** workflows alongside built-in **PostgreSQL**, **MySQL/MariaDB**, and **SQLite** drivers, visual Stored Procedure management, interactive ER diagrams, data profiling, FTS5 local catalog indexing, and two-way Git schema sync — built on `ZeroRust` (`zero-ui`, `zero-concurrency`).
+High-performance, pure-Rust multi-database management workbench prioritizing **Microsoft SQL Server (MSSQL)** workflows alongside built-in **PostgreSQL**, **MySQL/MariaDB**, **SQLite**, and **MongoDB** drivers, visual Stored Procedure management, interactive ER diagrams, virtual 10M+ row grids & analytics, FTS5 local catalog indexing, AI assistance, and two-way Git schema sync — built on `ZeroRust` (`zero-ui`, `zero-concurrency`).
 
 ## Highlights
 
-- **4 Built-in Pure-Rust Drivers**: Native **MSSQL** (SQL Auth, Windows SSPI, TLS, SQL Browser), **PostgreSQL**, **MySQL/MariaDB**, and **SQLite** with per-tab database binding, runtime cancellation/timeouts, and an encrypted local credential vault.
-- **GPU-Accelerated SQL Workbench (`zero-ui` / `wgpu`)**: Multi-tab SQL/T-SQL editor with syntax highlighting & line-number gutter, formatter (`Alt+Shift+F`), context autocomplete (`Ctrl+Space`), Find/Replace (`Ctrl+F` / `Ctrl+Shift+H`), line comments (`Ctrl+/`), Command Palette (`Ctrl+Shift+P`), Snippets (`Ctrl+Shift+S`), custom `.sql` Open/Save (`Ctrl+O`), 4-zone right-click context menus, JSON/XML Cell Inspector, and 8-language localization (`En`, `Vi`, `Ja`, `Zh`, `Ko`, `Fr`, `De`, `Es`) in Obsidian Dark / Clean Light themes.
-- **Data Analytics, GPU Charts & Result Diff**: Instant **Column Profiler** with KPI cards, distribution histograms, and donut charts (`z_donut_chart`), live **Grid Quick Aggregates** (`Sum` / `Avg` / `Min` / `Max` / `Nulls`), and **Result Set Diff** (`Pin Baseline` / `Diff` highlighting added, modified, and removed rows).
-- **Interactive GPU ER Diagram & FK Jump**: Cross-driver Foreign Key inspection, interactive GPU canvas ER graph with PK/FK cards and Mermaid ERD export, plus 1-click **`Go to Referenced Row (FK)`** navigation from any grid cell.
-- **Safety Guard, SQL Variables & Latency Benchmark**: Smart SQL Safety Guard (`DROP` / `TRUNCATE` / missing-`WHERE` confirmation modal with **Estimate Affected Rows**), 1-click Titlebar **`RO Lock`** read-only toggle, live **SQL Variables Bar** (`@var`, `:var`, `{{var}}`), and `5x` / `10x` **Query Benchmark** rendered with a GPU latency sparkline (`z_sparkline_auto`) and `Min` / `P50` / `P95` / `Max` KPIs.
-- **Schema Diff, Codegen, Import/Export & Git Sync**: Multi-language **Data Model Code Generator** (`C#`, `Rust`, `TypeScript`, `JSON Schema`), Cross-environment Schema Diff & migration scripts, Staged Grid Edits (transactional dry-run DML), CSV/JSON Import, 5-format Export (`CSV`, `JSON`, `Markdown`, `SQL INSERT`, `.xlsx`), multi-engine Execution Plan Analyzer (`Ctrl+L` / `Ctrl+M`), DBA Monitor with 2-step Session Kill, FTS5 Quick Search (`Ctrl+P`), and 2-way DB ⇄ Git sync.
+- **5 Built-in Native Drivers**: Native **MSSQL** (SQL Auth, Windows SSPI, TLS, SQL Browser), **PostgreSQL** (`rustls`), **MySQL/MariaDB** (`rustls`), **SQLite**, and **MongoDB** (with collapsible **Document Tree View** & `replaceOne` editor flow), per-tab database binding, runtime cancellation/timeouts, SSH bastion tunnels, and an encrypted ChaCha20-Poly1305/HMAC-SHA256 local credential vault.
+- **Concurrent Per-Tab Query Pool & Manual TX Mode**: Isolated worker lanes (`QueryPool`) let independent query tabs execute simultaneously without head-of-line blocking, paired with per-tab **Auto-Commit / Manual TX** mode (`Begin`, `Commit`, `Rollback`, `[TX]` badges, statusbar `OPEN TX`, auto-rollback on tab close).
+- **10M-Row Virtual Grid & Streaming Analytics / Bulk Import**: Disk-spilled and remote-paged virtual grids with streaming multi-format export (`CSV`, `JSON`, `Markdown`, `SQL INSERT`, `.xlsx`), chunked 1-column **Column Profiler**, streaming CSV/JSON/JSONL bulk importer with preview & column mapping, and power-user column pin/hide + `Copy as SQL IN (...)` / `JSON` / `CSV`.
+- **SQL Editor IDE & GPU Workbench (`zero-ui` / `wgpu`)**: Cached syntax highlighting (FNV-1a), 128-deep coalescing Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), Run Statement at Cursor (`Ctrl+Enter`), horizontal scroll, red error-line gutter & clickable Messages jump, formatter (`Alt+Shift+F`), context autocomplete (`Ctrl+Space`), Find/Replace (`Ctrl+F` / `Ctrl+Shift+H`), Command Palette (`Ctrl+Shift+P`), Snippets (`Ctrl+Shift+S`), OS-native file pickers (`rfd`), and 8-language localization (`En`, `Vi`, `Ja`, `Zh`, `Ko`, `Fr`, `De`, `Es`) in Obsidian Dark / Clean Light themes.
+- **BYOK / Ollama AI Assistant & Cross-Env Table Data Diff/Sync**: Privacy-first metadata-only **AI SQL & Plan Assistant** (`Ollama` local or `OpenAI`-compatible HTTPS via `rustls` with Vault-stored keys), **Cross-Env Table Data Diff & Sync** (PK-keyed SHA-256 diff generating transactional sync SQL), Cross-env Schema Diff, interactive GPU ER Diagram with FK Jump, SQL Safety Guard (`RO Lock`, `EnvGuard`), live **SQL Variables Bar**, `5x`/`10x` latency sparkline benchmarks, multi-engine Execution Plan Analyzer (`Ctrl+L`/`Ctrl+M`), DBA Monitor, FTS5 Quick Search (`Ctrl+P`), and 2-way DB ⇄ Git sync.
 
 ## Screenshots
 
@@ -28,8 +27,11 @@ High-performance, pure-Rust multi-database management workbench prioritizing **M
 ## Quick Start
 
 ```bash
-# Run full workspace test suite & strict lint checks
+# Run headless workspace crate tests
 cargo test --workspace
+
+# Run full GUI + headless layout smoke-tests (zbase-app is excluded from default-members)
+cargo test -p zbase-app
 cargo clippy --workspace --no-deps --all-targets -- -D warnings
 
 # Run desktop smoke-test (headless GPU UI layout verification)
