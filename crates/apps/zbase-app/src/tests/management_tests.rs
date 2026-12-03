@@ -179,7 +179,7 @@ fn explorer_refresh_quick_actions_and_grid_filter_compose_cleanly() {
         .expect("filtered")[0] as usize;
     assert_eq!(
         app.tabs[app.active_tab].selected_row,
-        Some(expected_actual)
+        Some(expected_actual as u64)
     );
 
     // No-match filter renders 4-state empty match cleanly; ClearGridFilter restores all rows.

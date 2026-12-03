@@ -1,4 +1,5 @@
-use super::plan_worker::{collect_catalog_nodes, handle_execute_with_cancel};
+use super::plan_worker::collect_catalog_nodes;
+use super::virtual_worker::handle_execute_streaming_with_cancel;
 use super::worker::WorkerResponse;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -95,6 +96,8 @@ pub(crate) fn handle_execute_maybe_override(
     primary_session: Option<&dyn DbSession>,
     tab_sessions: &mut HashMap<(String, String), Box<dyn DbSession>>,
     cancel_slot: &Arc<Mutex<Option<QueryCancelHandle>>>,
+    tx: &zero_concurrency::ZeroSender<WorkerResponse>,
+    waker: &Arc<Mutex<Option<zero_ui::UiWaker>>>,
 ) -> WorkerResponse {
     let ExecDispatchParams {
         gen_token,
@@ -104,13 +107,15 @@ pub(crate) fn handle_execute_maybe_override(
         override_target,
     } = params;
     let Some((profile, secret)) = override_target else {
-        return handle_execute_with_cancel(
+        return handle_execute_streaming_with_cancel(
             gen_token,
             tab_idx,
             &sql,
             timeout_secs,
             primary_session,
             cancel_slot,
+            tx,
+            waker,
         );
     };
 
@@ -130,13 +135,15 @@ pub(crate) fn handle_execute_maybe_override(
         }
     }
     let target_sess = tab_sessions.get(&key).map(|s| s.as_ref());
-    handle_execute_with_cancel(
+    handle_execute_streaming_with_cancel(
         gen_token,
         tab_idx,
         &sql,
         timeout_secs,
         target_sess,
         cancel_slot,
+        tx,
+        waker,
     )
 }
 

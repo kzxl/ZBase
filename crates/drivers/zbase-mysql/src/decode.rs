@@ -42,6 +42,21 @@ impl ColumnarResultBuilder {
         }
     }
 
+    pub(crate) fn take_chunk(&mut self) -> ResultSet {
+        let mut next_data = Vec::with_capacity(self.columns.len());
+        for s in &self.columns {
+            next_data.push(ColumnData::empty_for_type(s.col_type));
+        }
+        let chunk_data = std::mem::replace(&mut self.data, next_data);
+        self.rows = 0;
+        let mut rs = ResultSet {
+            columns: self.columns.clone(),
+            data: chunk_data,
+        };
+        rs.shrink_to_fit();
+        rs
+    }
+
     pub(crate) fn finish(self) -> ResultSet {
         let mut rs = ResultSet {
             columns: self.columns,

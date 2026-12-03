@@ -165,11 +165,74 @@ impl ZBaseApp {
         }
     }
 
+    pub(crate) fn handle_go_to_row_event(
+        &mut self,
+        event: &AppEvent,
+        ctx: &mut UiContext,
+    ) -> bool {
+        let is_open_focused = self
+            .tabs
+            .get(self.active_tab)
+            .is_some_and(|t| t.go_to_row_open && t.go_to_row_input.focused);
+        if !is_open_focused {
+            return false;
+        }
+        if matches!(event, AppEvent::KeyPress(KeyCode::Escape)) {
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                tab.go_to_row_open = false;
+                tab.go_to_row_input.set_focused(false);
+                ctx.set_focus(None);
+            }
+            return true;
+        }
+        if matches!(event, AppEvent::KeyPress(KeyCode::Enter)) {
+            let vis_rows = super::state::compute_result_visible_rows(
+                ctx.window_size.1,
+                self.editor_rows,
+            );
+            if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                let raw: String = tab
+                    .go_to_row_input
+                    .value
+                    .chars()
+                    .filter(|c| c.is_ascii_digit())
+                    .collect();
+                let total = tab.effective_row_count_u64();
+                if total > 0 {
+                    if let Ok(one_based) = raw.parse::<u64>() {
+                        let clamped = one_based.clamp(1, total);
+                        let zero_based = clamped - 1;
+                        let max_scroll = total.saturating_sub(vis_rows as u64);
+                        tab.scroll_row = zero_based.min(max_scroll);
+                        tab.selected_row = tab
+                            .map_display_to_actual_row(zero_based)
+                            .or(Some(zero_based));
+                        tab.selected_cell = None;
+                    }
+                }
+                tab.go_to_row_open = false;
+                tab.go_to_row_input.set_focused(false);
+                ctx.set_focus(None);
+            }
+            self.ensure_visible_remote_pages(vis_rows);
+            return true;
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            return tab.go_to_row_input.handle_event_for_action(
+                AppCommand::FocusGoToRowInput.to_id(),
+                event,
+                ctx.modifiers,
+            );
+        }
+        false
+    }
+
     pub(crate) fn handle_grid_filter_event(
         &mut self,
         event: &AppEvent,
         ctx: &mut UiContext,
     ) -> bool {
+        let waker = self.engine.get_waker().unwrap_or_default();
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return false;
         };
@@ -179,11 +242,16 @@ impl ZBaseApp {
         if let AppEvent::KeyPress(KeyCode::Escape) = event {
             if !tab.grid_filter.value.is_empty() {
                 tab.grid_filter.clear();
-                tab.rebuild_grid_view_indices();
+                tab.rebuild_grid_view_indices_with_waker(waker);
             } else {
                 tab.grid_filter.set_focused(false);
                 ctx.set_focus(None);
             }
+            let vis_rows = super::state::compute_result_visible_rows(
+                ctx.window_size.1,
+                self.editor_rows,
+            );
+            self.ensure_visible_remote_pages(vis_rows);
             return true;
         }
         if tab.grid_filter.handle_event_for_action(
@@ -191,11 +259,16 @@ impl ZBaseApp {
             event,
             ctx.modifiers,
         ) {
-            let row_count = tab.active_result_set().map_or(0, |rs| rs.row_count());
+            let row_count = tab.total_source_rows_u64();
             let commit_now =
                 row_count <= 25_000 || matches!(event, AppEvent::KeyPress(KeyCode::Enter));
             if commit_now {
-                tab.rebuild_grid_view_indices();
+                tab.rebuild_grid_view_indices_with_waker(waker);
+                let vis_rows = super::state::compute_result_visible_rows(
+                    ctx.window_size.1,
+                    self.editor_rows,
+                );
+                self.ensure_visible_remote_pages(vis_rows);
             } else {
                 tab.filter_dirty_at = Some(std::time::Instant::now());
             }

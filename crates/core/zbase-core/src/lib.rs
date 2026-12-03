@@ -30,6 +30,7 @@ pub mod schema_diff;
 pub mod value;
 pub mod vault;
 mod vault_crypto;
+pub mod virtual_store;
 
 pub use catalog::{
     CatalogNode, CatalogNodeKind, DbKind, EnvTier, ObjectDependency, ParameterDef,
@@ -80,3 +81,9 @@ pub use value::{
     QueryOutput, ResultSet,
 };
 pub use vault::FileSecretVault;
+pub use virtual_store::{
+    build_count_sql, build_paged_select_sql, CellDisplay, RemotePagedStore, RemoteTableSpec,
+    SpilledColumnStore, VirtualGridSource, DEFAULT_CHUNK_ROWS, DEFAULT_FIRST_STREAM_CHUNK,
+    DEFAULT_LRU_CHUNKS, DEFAULT_REMOTE_LRU_PAGES, DEFAULT_REMOTE_PAGE_SIZE,
+    MAX_SPILLED_FILTER_MATCHES, MAX_SPILLED_SORT_ROWS, SPILL_THRESHOLD_ROWS,
+};

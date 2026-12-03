@@ -10,7 +10,7 @@ mod monitor_drawer;
 mod plan_view;
 mod quick_connect;
 mod quick_search;
-mod result_grid;
+pub(crate) mod result_grid;
 mod schema_diff_modal;
 mod settings_modal;
 mod sidebar;

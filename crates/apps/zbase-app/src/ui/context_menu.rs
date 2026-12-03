@@ -76,6 +76,7 @@ fn build_explorer_items<'a>(
     match entry.node.kind {
         CatalogNodeKind::Table | CatalogNodeKind::View => vec![
             item(s.ctx_select_top, None, AppCommand::ExplorerQuickSelect),
+            item("Browse Virtual (>10M)", None, AppCommand::BrowseTableVirtual),
             item(s.ctx_count_rows, None, AppCommand::ExplorerQuickCount),
             item(
                 s.ctx_inspect_schema,

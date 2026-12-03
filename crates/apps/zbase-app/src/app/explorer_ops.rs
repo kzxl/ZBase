@@ -198,6 +198,58 @@ impl ZBaseApp {
         self.inspect_table(&schema, &label);
     }
 
+    pub(crate) fn browse_selected_table_virtual(&mut self) {
+        let Some((schema, label, kind)) = self.selected_leaf_info() else {
+            return;
+        };
+        if !matches!(kind, CatalogNodeKind::Table | CatalogNodeKind::View) {
+            return;
+        }
+        let db_kind = self.active_db_kind;
+        let pk_columns = self
+            .drawer
+            .table_schema
+            .as_ref()
+            .filter(|t| t.name == label && t.schema == schema)
+            .map(|t| {
+                t.columns
+                    .iter()
+                    .filter(|c| c.is_primary_key)
+                    .map(|c| c.name.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let spec = zbase_core::RemoteTableSpec {
+            schema: schema.clone(),
+            table: label.clone(),
+            db_kind,
+            pk_columns,
+        };
+        let preview_sql = zbase_core::build_paged_select_sql(&spec, &[], 0, 1000, None, "", None);
+        self.open_or_replace_tab(format!("{label} (Virtual)"), preview_sql);
+        let tab_idx = self.active_tab;
+        if let Some(tab) = self.tabs.get_mut(tab_idx) {
+            tab.virtual_source = None;
+            tab.virtual_streaming = false;
+            tab.exec_state = super::state::QueryExecState::Executing;
+        }
+        if !self.engine.dispatch_open_virtual_table(tab_idx, spec.clone()) {
+            match self.engine.open_virtual_table_sync(spec) {
+                Ok(source) => self.apply_virtual_table_opened(tab_idx, source),
+                Err(err) => {
+                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        tab.exec_state = super::state::QueryExecState::Error(err.clone());
+                    }
+                    self.notice = Some(NoticeBanner {
+                        message: err,
+                        tone: StatusTone::Danger,
+                    });
+                }
+            }
+        }
+        self.inspect_table(&schema, &label);
+    }
+
     pub(crate) fn explorer_quick_count(&mut self) {
         let Some((schema, label, kind)) = self.selected_leaf_info() else {
             return;

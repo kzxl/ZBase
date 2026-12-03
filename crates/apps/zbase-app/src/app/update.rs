@@ -1,12 +1,11 @@
 use super::command::AppCommand;
-use super::grid_ops::GRID_ROW_H;
 use super::state::{
     compute_result_visible_rows, ActiveOverlay, NoticeBanner, QueryExecState, ResultTabView,
     SessionState,
 };
 use super::ZBaseApp;
 use zbase_core::{load_profiles, CatalogNodeKind, EnvTier};
-use zero_ui::{scroll_offset_from_pointer, splitter_size_from_pointer, StatusTone, UiContext, ZTheme};
+use zero_ui::{splitter_size_from_pointer, StatusTone, UiContext, ZTheme};
 
 impl ZBaseApp {
     pub fn bootstrap(&mut self, ctx: &mut UiContext) {
@@ -255,9 +254,12 @@ impl ZBaseApp {
                 }
             }
             AppCommand::SortResultCol(col_idx) => {
+                let waker = self.engine.get_waker().unwrap_or_default();
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    tab.toggle_sort_col(col_idx);
+                    tab.toggle_sort_col_with_waker(col_idx, waker);
                 }
+                let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
+                self.ensure_visible_remote_pages(vis_rows);
             }
             AppCommand::SelectResultRow(vis_row) => {
                 self.select_result_row(vis_row);
@@ -369,18 +371,26 @@ impl ZBaseApp {
                 self.editor_rows = ((y - 118.0) / 18.0).round().clamp(4.0, 24.0) as usize;
             }
             AppCommand::ResultScrollTrack => {
+                let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                    let total = tab.effective_row_count();
-                    let row_h = GRID_ROW_H;
-                    let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
-                    let offset = scroll_offset_from_pointer(
-                        y,
-                        rect,
-                        vis_rows as f32 * row_h,
-                        total as f32 * row_h,
-                    );
-                    tab.scroll_row = (offset / row_h).round() as usize;
+                    let total = tab.effective_row_count_u64();
+                    let max_scroll = total.saturating_sub(vis_rows as u64);
+                    if max_scroll == 0 || rect.h <= 1.0 {
+                        tab.scroll_row = 0;
+                    } else {
+                        let track_h = rect.h as f64;
+                        let thumb_h = ((vis_rows as f64 / total.max(1) as f64) * track_h)
+                            .clamp(24.0, track_h);
+                        let ratio = if track_h <= thumb_h + 0.5 {
+                            ((y - rect.y) as f64 / track_h).clamp(0.0, 1.0)
+                        } else {
+                            let scrollable = (track_h - thumb_h).max(1.0);
+                            (((y - rect.y) as f64 - thumb_h * 0.5) / scrollable).clamp(0.0, 1.0)
+                        };
+                        tab.scroll_row = (ratio * max_scroll as f64).round() as u64;
+                    }
                 }
+                self.ensure_visible_remote_pages(vis_rows);
             }
             AppCommand::ResultHScrollTrack => self.drag_result_h_scroll(x, rect),
             AppCommand::ResizeResultCol(col_idx) => self.drag_resize_result_col(col_idx, x),

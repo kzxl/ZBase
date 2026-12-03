@@ -171,6 +171,85 @@ impl MysqlSession {
             out
         })
     }
+
+    pub(crate) fn stream_raw_query_with_timeout(
+        &self,
+        sql: &str,
+        chunk_rows: usize,
+        timeout_secs: Option<u64>,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<Vec<usize>, DbError> {
+        let pool = self.pool.clone();
+        let active_conn_id = Arc::clone(&self.active_conn_id);
+        let cancel_notify = Arc::clone(&self.cancel_notify);
+        let first_limit = chunk_rows.clamp(1, zbase_core::DEFAULT_FIRST_STREAM_CHUNK);
+
+        self.rt.block_on(async move {
+            let mut conn = pool.get_conn().await.map_err(map_mysql_err)?;
+            let conn_id = u64::from(conn.id());
+            active_conn_id.store(conn_id, Ordering::SeqCst);
+
+            let fut = async {
+                let mut result = conn.query_iter(sql).await.map_err(map_mysql_err)?;
+                let mut counts = Vec::new();
+                while !result.is_empty() {
+                    let cols = result.columns_ref().to_vec();
+                    if cols.is_empty() {
+                        result.for_each(|_| {}).await.map_err(map_mysql_err)?;
+                        continue;
+                    }
+                    let mut builder = ColumnarResultBuilder::new(&cols);
+                    let mut total = 0usize;
+                    let mut emitted = 0usize;
+                    let mut stopped_early = false;
+                    result
+                        .for_each(|row| {
+                            if stopped_early {
+                                return;
+                            }
+                            builder.push_row(&row);
+                            total += 1;
+                            let limit = if emitted == 0 { first_limit } else { chunk_rows };
+                            if limit > 0 && builder.row_count() >= limit {
+                                let rs = builder.take_chunk();
+                                emitted += 1;
+                                if !on_chunk(rs, false) {
+                                    stopped_early = true;
+                                }
+                            }
+                        })
+                        .await
+                        .map_err(map_mysql_err)?;
+                    if !stopped_early {
+                        let _ = on_chunk(builder.finish(), true);
+                    }
+                    counts.push(total);
+                }
+                Ok(counts)
+            };
+
+            let timeout_fut = async {
+                match timeout_secs.filter(|&s| s > 0) {
+                    Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+
+            let out = tokio::select! {
+                res = fut => res,
+                _ = cancel_notify.notified() => {
+                    issue_kill_query(&pool, conn_id).await;
+                    Err(DbError::Cancelled)
+                }
+                _ = timeout_fut => {
+                    issue_kill_query(&pool, conn_id).await;
+                    Err(DbError::Timeout(timeout_secs.unwrap_or(0)))
+                }
+            };
+            active_conn_id.store(0, Ordering::SeqCst);
+            out
+        })
+    }
 }
 
 async fn issue_kill_query(pool: &Pool, conn_id: u64) {
@@ -238,6 +317,55 @@ impl DbSession for MysqlSession {
                             ),
                         });
                     }
+                }
+            }
+        }
+        output.elapsed_ms = started.elapsed().as_millis() as u64;
+        Ok(output)
+    }
+
+    fn execute_streaming(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+        chunk_rows: usize,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<QueryOutput, DbError> {
+        EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
+        let batches = split_batches(sql, SqlDialectKind::Mysql);
+        if batches.is_empty() {
+            return Err(DbError::InvalidArgument("no executable MySQL statements".into()));
+        }
+
+        self.cancel_flag.store(false, Ordering::SeqCst);
+        let started = Instant::now();
+        let mut output = QueryOutput::default();
+        for (idx, batch) in batches.iter().enumerate() {
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return Err(DbError::Cancelled);
+            }
+            let remaining = timeout_secs
+                .filter(|&s| s > 0)
+                .map(|s| s.saturating_sub(started.elapsed().as_secs()).max(1));
+            let counts = self.stream_raw_query_with_timeout(
+                batch,
+                chunk_rows.max(1),
+                remaining,
+                on_chunk,
+            )?;
+            if counts.is_empty() {
+                output.messages.push(QueryMessage {
+                    severity: MessageSeverity::Info,
+                    line: None,
+                    text: format!("Statement {} completed.", idx + 1),
+                });
+            } else {
+                for count in counts {
+                    output.messages.push(QueryMessage {
+                        severity: MessageSeverity::Info,
+                        line: None,
+                        text: format!("{count} row(s) returned."),
+                    });
                 }
             }
         }

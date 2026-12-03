@@ -167,6 +167,74 @@ impl PostgresSession {
             }
         })
     }
+
+    pub(crate) fn stream_raw_query_with_timeout(
+        &self,
+        sql: &str,
+        chunk_rows: usize,
+        timeout_secs: Option<u64>,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<Option<usize>, DbError> {
+        let client = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        let cancel_notify = Arc::clone(&self.cancel_notify);
+        let cancel_token = self.cancel_token.clone();
+        let first_limit = chunk_rows.clamp(1, zbase_core::DEFAULT_FIRST_STREAM_CHUNK);
+
+        self.rt.block_on(async move {
+            let fut = async {
+                let stmt = client.prepare(sql).await.map_err(map_pg_err)?;
+                let cols = stmt.columns();
+                if cols.is_empty() {
+                    client.execute(&stmt, &[]).await.map_err(map_pg_err)?;
+                    return Ok(None);
+                }
+
+                let mut builder = ColumnarResultBuilder::new(cols);
+                let mut total = 0usize;
+                let mut emitted = 0usize;
+                let mut stopped_early = false;
+                let empty_params: [&(dyn ToSql + Sync); 0] = [];
+                let stream = client
+                    .query_raw(&stmt, empty_params)
+                    .await
+                    .map_err(map_pg_err)?;
+                tokio::pin!(stream);
+                while let Some(row) = stream.try_next().await.map_err(map_pg_err)? {
+                    builder.push_row(&row);
+                    total += 1;
+                    let limit = if emitted == 0 { first_limit } else { chunk_rows };
+                    if limit > 0 && builder.row_count() >= limit {
+                        let rs = builder.take_chunk();
+                        emitted += 1;
+                        if !on_chunk(rs, false) {
+                            stopped_early = true;
+                            break;
+                        }
+                    }
+                }
+                if !stopped_early {
+                    let _ = on_chunk(builder.finish(), true);
+                }
+                Ok(Some(total))
+            };
+
+            let timeout_fut = async {
+                match timeout_secs.filter(|&s| s > 0) {
+                    Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+
+            tokio::select! {
+                res = fut => res,
+                _ = cancel_notify.notified() => Err(DbError::Cancelled),
+                _ = timeout_fut => {
+                    let _ = cancel_token.cancel_query(NoTls).await;
+                    Err(DbError::Timeout(timeout_secs.unwrap_or(0)))
+                }
+            }
+        })
+    }
 }
 
 impl DbSession for PostgresSession {
@@ -226,6 +294,46 @@ impl DbSession for PostgresSession {
                         });
                     }
                 }
+            }
+        }
+        output.elapsed_ms = started.elapsed().as_millis() as u64;
+        Ok(output)
+    }
+
+    fn execute_streaming(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+        chunk_rows: usize,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<QueryOutput, DbError> {
+        EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
+        let batches = split_batches(sql, SqlDialectKind::Postgres);
+        if batches.is_empty() {
+            return Err(DbError::InvalidArgument("no executable PostgreSQL statements".into()));
+        }
+
+        self.cancel_flag.store(false, Ordering::SeqCst);
+        let started = Instant::now();
+        let mut output = QueryOutput::default();
+        for (idx, batch) in batches.iter().enumerate() {
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return Err(DbError::Cancelled);
+            }
+            let remaining = timeout_secs
+                .filter(|&s| s > 0)
+                .map(|s| s.saturating_sub(started.elapsed().as_secs()).max(1));
+            match self.stream_raw_query_with_timeout(batch, chunk_rows.max(1), remaining, on_chunk)? {
+                None => output.messages.push(QueryMessage {
+                    severity: MessageSeverity::Info,
+                    line: None,
+                    text: format!("Statement {} completed.", idx + 1),
+                }),
+                Some(count) => output.messages.push(QueryMessage {
+                    severity: MessageSeverity::Info,
+                    line: None,
+                    text: format!("{count} row(s) returned."),
+                }),
             }
         }
         output.elapsed_ms = started.elapsed().as_millis() as u64;

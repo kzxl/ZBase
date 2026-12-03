@@ -60,6 +60,10 @@ fn v3_commands_are_bijective_and_all_eight_languages_cover_v3_strings() {
         AppCommand::SelectCodegenLang(ModelLang::TypeScript),
         AppCommand::SelectCodegenLang(ModelLang::JsonSchema),
         AppCommand::CopyGeneratedModel,
+        AppCommand::ToggleGoToRow,
+        AppCommand::FocusGoToRowInput,
+        AppCommand::BrowseTableVirtual,
+        AppCommand::StopStreamingQuery,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {

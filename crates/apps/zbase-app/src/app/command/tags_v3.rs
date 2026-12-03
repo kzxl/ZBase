@@ -29,6 +29,10 @@ pub(super) const TAG_ER_RESET_LAYOUT: u64 = 227;
 pub(super) const TAG_EXPORT_ER_SVG: u64 = 228;
 pub(super) const TAG_EXPORT_ER_PNG: u64 = 229;
 pub(super) const TAG_EXPORT_ER_PDF: u64 = 230;
+pub(super) const TAG_TOGGLE_GO_TO_ROW: u64 = 231;
+pub(super) const TAG_FOCUS_GO_TO_ROW_INPUT: u64 = 232;
+pub(super) const TAG_BROWSE_TABLE_VIRTUAL: u64 = 233;
+pub(super) const TAG_STOP_STREAMING_QUERY: u64 = 234;
 
 pub(super) const BASE_SELECT_PROFILE_COL: u64 = 40_000;
 pub(super) const BASE_FOCUS_SQL_VAR: u64 = 41_000;

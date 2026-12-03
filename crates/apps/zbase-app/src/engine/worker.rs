@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbKind, DbSession, DbaMonitorSnapshot, EnvTier,
-    ObjectDependency, ProgrammableObject, QueryCancelHandle, QueryOutput, RuntimeSecret,
-    SchemaDiffReport, TableSchemaInfo,
+    ObjectDependency, ProgrammableObject, QueryCancelHandle, QueryOutput, RemotePagedStore,
+    RemoteTableSpec, RuntimeSecret, SchemaDiffReport, TableSchemaInfo, VirtualGridSource,
 };
 use zbase_plan::ExecutionPlanReport;
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
@@ -67,6 +67,18 @@ pub enum WorkerRequest {
         gen_token: u64,
         op: V3WorkerOp,
     },
+    OpenVirtualTable {
+        gen_token: u64,
+        tab_idx: usize,
+        spec: RemoteTableSpec,
+    },
+    FetchVirtualPage {
+        gen_token: u64,
+        tab_idx: usize,
+        store: Arc<Mutex<RemotePagedStore>>,
+        page_idx: u64,
+        requery_total: bool,
+    },
 }
 
 pub enum WorkerResponse {
@@ -94,6 +106,34 @@ pub enum WorkerResponse {
         gen_token: u64,
         tab_idx: usize,
         output: QueryOutput,
+    },
+    StreamProgress {
+        gen_token: u64,
+        tab_idx: usize,
+        source: VirtualGridSource,
+        elapsed_ms: u64,
+    },
+    StreamFinished {
+        gen_token: u64,
+        tab_idx: usize,
+        source: Option<VirtualGridSource>,
+        output: QueryOutput,
+    },
+    VirtualTableOpened {
+        gen_token: u64,
+        tab_idx: usize,
+        source: VirtualGridSource,
+    },
+    VirtualPageLoaded {
+        gen_token: u64,
+        tab_idx: usize,
+        page_idx: u64,
+    },
+    VirtualPageFailed {
+        gen_token: u64,
+        tab_idx: usize,
+        page_idx: u64,
+        error: String,
     },
     QueryFailed {
         gen_token: u64,
@@ -220,6 +260,8 @@ impl DbWorkerHandle {
                     session.as_deref(),
                     &mut tab_sessions,
                     &cancel_bg,
+                    &tx,
+                    &waker_bg,
                 ),
                 WorkerRequest::InspectTable {
                     gen_token,
@@ -278,6 +320,30 @@ impl DbWorkerHandle {
                     gen_token,
                     out: handle_v3_op(op, session.as_deref()),
                 },
+                WorkerRequest::OpenVirtualTable {
+                    gen_token,
+                    tab_idx,
+                    spec,
+                } => super::virtual_worker::handle_open_virtual_table(
+                    gen_token,
+                    tab_idx,
+                    spec,
+                    session.as_deref(),
+                ),
+                WorkerRequest::FetchVirtualPage {
+                    gen_token,
+                    tab_idx,
+                    store,
+                    page_idx,
+                    requery_total,
+                } => super::virtual_worker::handle_fetch_virtual_page(
+                    gen_token,
+                    tab_idx,
+                    store,
+                    page_idx,
+                    requery_total,
+                    session.as_deref(),
+                ),
             };
             let _ = tx.send(resp);
             super::diff_worker::wake_ui(&waker_bg);
@@ -318,6 +384,11 @@ impl DbWorkerHandle {
     pub fn attach_waker(&self, waker: UiWaker) {
         let mut guard = self.waker.lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(waker);
+    }
+
+    pub fn cloned_waker(&self) -> Option<UiWaker> {
+        let guard = self.waker.lock().unwrap_or_else(|e| e.into_inner());
+        guard.clone()
     }
 
     pub fn send_connect(&self, profile: ConnectionProfile, secret: RuntimeSecret) -> u64 {
@@ -427,6 +498,34 @@ impl DbWorkerHandle {
             tab_idx,
             sql,
             actual,
+        });
+        gen_token
+    }
+
+    pub fn send_open_virtual_table(&self, tab_idx: usize, spec: RemoteTableSpec) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::OpenVirtualTable {
+            gen_token,
+            tab_idx,
+            spec,
+        });
+        gen_token
+    }
+
+    pub fn send_fetch_virtual_page(
+        &self,
+        tab_idx: usize,
+        store: Arc<Mutex<RemotePagedStore>>,
+        page_idx: u64,
+        requery_total: bool,
+    ) -> u64 {
+        let gen_token = self.gate.current();
+        let _ = self.worker.send(WorkerRequest::FetchVirtualPage {
+            gen_token,
+            tab_idx,
+            store,
+            page_idx,
+            requery_total,
         });
         gen_token
     }

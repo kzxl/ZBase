@@ -65,6 +65,9 @@ pub fn map_key_to_command(
     if modifiers.ctrl && key == KeyCode::KeyM {
         return Some(AppCommand::RunActualPlan);
     }
+    if modifiers.ctrl && key == KeyCode::KeyG {
+        return Some(AppCommand::ToggleGoToRow);
+    }
     if key == KeyCode::F5 {
         return Some(AppCommand::RunQuery);
     }

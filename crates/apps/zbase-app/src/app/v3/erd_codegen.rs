@@ -656,9 +656,12 @@ impl ZBaseApp {
             });
             return;
         };
-        let (row_idx, col_idx) = tab
+        let (row_idx_u64, col_idx) = tab
             .selected_cell
             .unwrap_or((tab.selected_row.unwrap_or(0), 0));
+        let Ok(row_idx) = usize::try_from(row_idx_u64) else {
+            return;
+        };
         let Some(col) = rs.columns.get(col_idx) else {
             return;
         };

@@ -490,3 +490,176 @@ fn bench_grid_scale_50k_500k() {
     run_grid_scale_case(50_000);
     run_grid_scale_case(500_000);
 }
+
+#[test]
+#[ignore]
+fn bench_virtual_grid_10m_rows() {
+    use std::fmt::Write as _;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use zbase_core::{
+        CellDisplay, ColumnData, ColumnSchema, ColumnType, Float64Column, Int64Column, ResultSet,
+        SpilledColumnStore, TextColumn, VirtualGridSource, DEFAULT_CHUNK_ROWS, DEFAULT_LRU_CHUNKS,
+    };
+
+    const TOTAL_ROWS: usize = 10_000_000;
+    const CHUNK_ROWS: usize = DEFAULT_CHUNK_ROWS;
+    const REGIONS: [&str; 4] = ["HN-01", "HCM-02", "DN-03", "CT-04"];
+
+    let cols = vec![
+        ColumnSchema {
+            name: "id".into(),
+            col_type: ColumnType::Int64,
+        },
+        ColumnSchema {
+            name: "code".into(),
+            col_type: ColumnType::Text,
+        },
+        ColumnSchema {
+            name: "amount".into(),
+            col_type: ColumnType::Float64,
+        },
+        ColumnSchema {
+            name: "region".into(),
+            col_type: ColumnType::Text,
+        },
+        ColumnSchema {
+            name: "note".into(),
+            col_type: ColumnType::Text,
+        },
+    ];
+
+    let store = Arc::new(
+        SpilledColumnStore::create(cols.clone(), DEFAULT_LRU_CHUNKS).expect("create spill store"),
+    );
+    let spill_path = store.file_path();
+
+    let t_write0 = Instant::now();
+    let mut written = 0usize;
+    let mut code_buf = String::with_capacity(24);
+    let mut note_buf = String::with_capacity(48);
+
+    while written < TOTAL_ROWS {
+        let count = (TOTAL_ROWS - written).min(CHUNK_ROWS);
+        let mut c0 = Int64Column::with_capacity(count);
+        let mut c1 = TextColumn::with_capacity(count, 16);
+        let mut c2 = Float64Column::with_capacity(count);
+        let mut c3 = TextColumn::with_capacity(count, 8);
+        let mut c4 = TextColumn::with_capacity(count, 32);
+
+        for i in 0..count {
+            let id = (written + i) as i64;
+            c0.push(Some(id));
+
+            code_buf.clear();
+            let _ = write!(code_buf, "ORD-{id}");
+            c1.push_str(Some(&code_buf));
+
+            if id % 10 == 0 {
+                c2.push(None);
+            } else {
+                c2.push(Some((id as f64) * 1.25));
+            }
+
+            c3.push_str(Some(REGIONS[(id as usize) & 3]));
+
+            note_buf.clear();
+            let _ = write!(note_buf, "Batch ledger line #{id}");
+            c4.push_str(Some(&note_buf));
+        }
+
+        let chunk = ResultSet {
+            columns: cols.clone(),
+            data: vec![
+                ColumnData::Int64(c0),
+                ColumnData::Text(c1),
+                ColumnData::Float64(c2),
+                ColumnData::Text(c3),
+                ColumnData::Text(c4),
+            ],
+        };
+        store.append_chunk(chunk).expect("append spill chunk");
+        written += count;
+    }
+
+    let write_ms = t_write0.elapsed().as_secs_f64() * 1000.0;
+    let throughput = (TOTAL_ROWS as f64) / (write_ms / 1000.0);
+    let disk_mb = (store.disk_bytes() as f64) / (1024.0 * 1024.0);
+    let cache_ram_mb = (store.estimated_ram_bytes() as f64) / (1024.0 * 1024.0);
+
+    assert_eq!(store.total_rows(), TOTAL_ROWS as u64);
+    assert!(
+        store.estimated_ram_bytes() < 64 * 1024 * 1024,
+        "LRU cache RAM exceeded 64 MB: {:.2} MB",
+        cache_ram_mb
+    );
+
+    let t_seek0 = Instant::now();
+    let v0 = store.format_cell_single_line(0, 1, 64);
+    let v5m = store.format_cell_single_line(5_000_000, 1, 64);
+    let v_end = store.format_cell_single_line(9_999_990, 1, 64);
+    let seek_ms = t_seek0.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(v0, "ORD-0");
+    assert_eq!(v5m, "ORD-5000000");
+    assert_eq!(v_end, "ORD-9999990");
+
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+    let source = VirtualGridSource::Spilled(Arc::clone(&store));
+    assert_eq!(source.cell_full(9_999_973, 1).as_deref(), Some("ORD-9999973"));
+    if let CellDisplay::Loaded { text, .. } = source.cell_single_line(9_999_973, 1, 64) {
+        assert_eq!(text, "ORD-9999973");
+    }
+    app.tabs[0].virtual_source = Some(source);
+    app.tabs[0].scroll_row = 9_999_970;
+    app.tabs[0].selected_row = Some(9_999_973);
+    app.tabs[0].selected_cell = Some((9_999_973, 1));
+
+    let mut frame_us = Vec::with_capacity(50);
+    let mut dl = DrawList::default();
+    for i in 0..60 {
+        let mut tree = UiTree::new();
+        let mut measurer = SimpleTextMeasurer;
+        let t0 = Instant::now();
+        let root = app.view(&ctx);
+        tree.build_and_layout(root, 1360.0, 840.0, &mut measurer);
+        tree.collect_draw_list(Rect::new(0.0, 0.0, 1360.0, 840.0), None, true, &mut dl);
+        let us = t0.elapsed().as_secs_f64() * 1_000_000.0;
+        if i >= 10 {
+            frame_us.push(us);
+        }
+    }
+    let frame_stats = summarize(&mut frame_us);
+
+    let cancel = AtomicBool::new(false);
+    let t_flt0 = Instant::now();
+    let hits = store.filter_streaming("ord-999999", &cancel, 1_000_000);
+    let filter_ms = t_flt0.elapsed().as_secs_f64() * 1000.0;
+    // Matches ORD-999999 plus ORD-9999990..ORD-9999999 (11 rows total across 10M rows).
+    assert_eq!(hits.len(), 11);
+
+    let ram_after_mb = (store.estimated_ram_bytes() as f64) / (1024.0 * 1024.0);
+    println!(
+        "10M_BENCH | rows={} | chunks={} | write_ms={:.1} | throughput={:.0} rows/s | disk={:.2} MB | cache_ram={:.2} MB | seek_3_spots={:.2} ms | ui_frame_at_9_99M_med={:.1} us (p95={:.1} us) | filter_10M_ms={:.1} ms (hits={})",
+        TOTAL_ROWS,
+        store.chunk_count(),
+        write_ms,
+        throughput,
+        disk_mb,
+        ram_after_mb,
+        seek_ms,
+        frame_stats.median_us,
+        frame_stats.p95_us,
+        filter_ms,
+        hits.len(),
+    );
+
+    drop(app);
+    drop(store);
+    assert!(
+        !spill_path.exists(),
+        "spill file {} must be deleted on Drop on Windows",
+        spill_path.display()
+    );
+}

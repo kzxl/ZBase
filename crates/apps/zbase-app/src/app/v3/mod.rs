@@ -108,6 +108,28 @@ impl ZBaseApp {
             AppCommand::ToggleSqlVarsBar => self.toggle_sql_vars_bar(),
             AppCommand::FocusSqlVar(idx) => self.focus_sql_var(idx, ctx),
             AppCommand::RunBenchmark(runs) => self.run_benchmark(runs),
+            AppCommand::ToggleGoToRow => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.go_to_row_open = !tab.go_to_row_open;
+                    if tab.go_to_row_open {
+                        tab.go_to_row_input.clear();
+                        tab.go_to_row_input.set_focused(true);
+                        ctx.set_focus(Some(AppCommand::FocusGoToRowInput.to_id()));
+                    } else {
+                        tab.go_to_row_input.set_focused(false);
+                        ctx.set_focus(None);
+                    }
+                }
+            }
+            AppCommand::FocusGoToRowInput => {
+                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                    tab.go_to_row_open = true;
+                    tab.go_to_row_input.set_focused(true);
+                    ctx.set_focus(Some(AppCommand::FocusGoToRowInput.to_id()));
+                }
+            }
+            AppCommand::BrowseTableVirtual => self.browse_selected_table_virtual(),
+            AppCommand::StopStreamingQuery => self.stop_streaming_query(),
             _ => {}
         }
     }

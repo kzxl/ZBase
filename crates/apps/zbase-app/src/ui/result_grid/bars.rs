@@ -1,27 +1,41 @@
 use crate::app::command::AppCommand;
 use crate::app::grid_ops::{GRID_ROW_H, VSCROLL_W};
-use zbase_core::{GridQuickStats, ResultSet};
+use zbase_core::{CellDisplay, GridQuickStats, ResultSet, VirtualGridSource};
 use zero_ui::{
     box_el, col, row, spacer, text, z_button_ghost, z_icon, z_status_pill, CursorKind, Element,
     StatusTone, ZIcon, ZTheme,
 };
 
+pub fn format_u64_commas(n: u64) -> String {
+    let s = n.to_string();
+    let bytes = s.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (i, &b) in bytes.iter().enumerate() {
+        if i > 0 && (len - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(b as char);
+    }
+    out
+}
+
 pub(super) fn render_vscroll(
-    total_rows: usize,
+    total_rows: u64,
     vis_rows: usize,
-    start_row: usize,
-    max_start_row: usize,
+    start_row: u64,
+    max_start_row: u64,
     t: &ZTheme,
 ) -> Element {
-    let vis_h = (vis_rows as f32 * GRID_ROW_H).max(64.0);
-    let thumb_ratio = (vis_rows as f32 / total_rows as f32).clamp(0.08, 1.0);
-    let thumb_h = (vis_h * thumb_ratio).max(18.0);
+    let vis_h = (vis_rows as f64 * GRID_ROW_H as f64).max(64.0);
+    let thumb_ratio = (vis_rows as f64 / total_rows.max(1) as f64).clamp(0.0, 1.0);
+    let thumb_h = (vis_h * thumb_ratio).clamp(24.0, vis_h) as f32;
     let offset_ratio = if max_start_row > 0 {
-        start_row as f32 / max_start_row as f32
+        (start_row as f64 / max_start_row as f64).clamp(0.0, 1.0)
     } else {
         0.0
     };
-    let thumb_top = (vis_h - thumb_h).max(0.0) * offset_ratio;
+    let thumb_top = ((vis_h - thumb_h as f64).max(0.0) * offset_ratio) as f32;
 
     let mut track = col()
         .w(VSCROLL_W)
@@ -117,6 +131,31 @@ pub(super) fn render_cell_preview(
     } else {
         rs.format_cell_single_line(row_idx, col_idx, 200)
     };
+    render_preview_bar(row_idx as u64, col_name, preview, quick_stats, t)
+}
+
+pub(super) fn render_virtual_cell_preview(
+    vs: &VirtualGridSource,
+    col_name: &str,
+    row_idx: u64,
+    col_idx: usize,
+    quick_stats: Option<&GridQuickStats>,
+    t: &ZTheme,
+) -> Element {
+    let preview = match vs.cell_single_line(row_idx, col_idx, 200) {
+        CellDisplay::Loaded { text, .. } => text,
+        CellDisplay::Loading => "Loading page...".to_string(),
+    };
+    render_preview_bar(row_idx, col_name, preview, quick_stats, t)
+}
+
+fn render_preview_bar(
+    row_idx: u64,
+    col_name: &str,
+    preview: String,
+    quick_stats: Option<&GridQuickStats>,
+    t: &ZTheme,
+) -> Element {
     let stats_text = quick_stats
         .map(|st| {
             let nulls = if st.null_count > 0 {
@@ -142,7 +181,7 @@ pub(super) fn render_cell_preview(
         .items_center()
         .clip()
         .child(z_status_pill(
-            &format!("R{} · {col_name}", row_idx + 1),
+            &format!("R{} · {col_name}", format_u64_commas(row_idx + 1)),
             StatusTone::Info,
             t,
         ))
@@ -179,48 +218,82 @@ pub(super) fn render_cell_preview(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_footer(
-    total_rows: usize,
-    visible_total: usize,
+    total_rows: u64,
+    visible_total: u64,
     is_filtered: bool,
-    start_row: usize,
-    end_row: usize,
+    start_row: u64,
+    end_row: u64,
     total_cols: usize,
     start_col: usize,
     end_col: usize,
     has_hscroll: bool,
+    mode_badge: Option<&str>,
+    busy_label: Option<&str>,
+    streaming: bool,
     t: &ZTheme,
 ) -> Element {
+    let total_str = format_u64_commas(total_rows);
+    let vis_str = format_u64_commas(visible_total);
     let rows_label = if total_rows == 0 {
-        "0 rows".to_string()
+        if streaming {
+            "Streaming 0 rows...".to_string()
+        } else {
+            "0 rows".to_string()
+        }
     } else if is_filtered && visible_total == 0 {
-        format!("Matched 0 of {total_rows} rows")
+        format!("Matched 0 of {total_str} rows")
     } else if is_filtered {
         format!(
-            "Matched {visible_total} of {total_rows} · {}..{}",
-            start_row + 1,
-            end_row
+            "Matched {vis_str} of {total_str} · {}..{}",
+            format_u64_commas(start_row + 1),
+            format_u64_commas(end_row)
         )
     } else {
-        format!("Showing rows {}..{} of {total_rows}", start_row + 1, end_row)
+        format!(
+            "Showing rows {}..{} of {total_str}",
+            format_u64_commas(start_row + 1),
+            format_u64_commas(end_row)
+        )
     };
     let cols_label = if has_hscroll {
         format!(
-            "Cols {}..{} of {total_cols} · Shift+Wheel",
+            "Ctrl+G Go to · Cols {}..{} of {total_cols} · Shift+Wheel",
             start_col + 1,
             end_col
         )
     } else {
-        format!("Cols {}..{} of {total_cols}", start_col + 1, end_col)
+        format!(
+            "Ctrl+G Go to · Cols {}..{} of {total_cols}",
+            start_col + 1,
+            end_col
+        )
     };
 
-    row()
+    let mut footer = row()
         .w_full()
         .h(24.0)
         .px(10.0)
+        .gap(8.0)
         .bg(t.bg_input)
         .border_top(1.0, t.border_subtle)
         .items_center()
-        .child(text(rows_label).font_size(11.0).mono().color(t.text_muted))
+        .child(text(rows_label).font_size(11.0).mono().color(t.text_muted));
+
+    if let Some(badge) = mode_badge {
+        footer = footer.child(z_status_pill(badge, StatusTone::Info, t));
+    }
+    if let Some(busy) = busy_label {
+        footer = footer.child(text(busy).font_size(10.5).mono().color(t.primary_accent));
+    }
+    if streaming {
+        footer = footer.child(z_button_ghost(
+            "Stop",
+            AppCommand::StopStreamingQuery.to_id(),
+            t,
+        ));
+    }
+
+    footer
         .child(spacer())
         .child(
             text(cols_label)

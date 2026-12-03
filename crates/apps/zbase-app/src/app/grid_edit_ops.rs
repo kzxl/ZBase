@@ -16,11 +16,14 @@ impl ZBaseApp {
             });
             return;
         };
-        let Some((row_idx, col_idx)) = tab.selected_cell else {
+        let Some((row_idx_u64, col_idx)) = tab.selected_cell else {
             self.notice = Some(NoticeBanner {
                 message: "Select a grid cell first.".into(),
                 tone: StatusTone::Warning,
             });
+            return;
+        };
+        let Ok(row_idx) = usize::try_from(row_idx_u64) else {
             return;
         };
         if row_idx >= rs.row_count() || col_idx >= rs.column_count() {
@@ -93,8 +96,8 @@ impl ZBaseApp {
         let row_idx = self
             .v2
             .context_row
-            .or(tab.selected_row)
-            .or_else(|| tab.selected_cell.map(|(r, _)| r));
+            .or_else(|| tab.selected_row.and_then(|r| usize::try_from(r).ok()))
+            .or_else(|| tab.selected_cell.and_then(|(r, _)| usize::try_from(r).ok()));
         let Some(row_idx) = row_idx else {
             self.notice = Some(NoticeBanner {
                 message: "Select a row first.".into(),

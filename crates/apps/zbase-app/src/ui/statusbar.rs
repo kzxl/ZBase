@@ -14,7 +14,7 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
         .and_then(|tab| tab.output())
         .map(|o| o.elapsed_ms)
         .unwrap_or(0);
-    let rows = app.active_row_count();
+    let rows = app.active_row_count_u64();
 
     let mut bar = row()
         .w_full()
@@ -48,10 +48,13 @@ pub fn view_statusbar(app: &ZBaseApp, ctx: &UiContext) -> Element {
             .color(t.text_muted),
     )
     .child(
-        text(format!("Rows: {rows}"))
-            .font_size(11.0)
-            .mono()
-            .color(t.text_muted),
+        text(format!(
+            "Rows: {}",
+            crate::ui::result_grid::bars::format_u64_commas(rows)
+        ))
+        .font_size(11.0)
+        .mono()
+        .color(t.text_muted),
     )
     .child(spacer())
     .child(

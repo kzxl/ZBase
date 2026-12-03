@@ -184,6 +184,96 @@ impl MssqlSession {
             }
         })
     }
+
+    pub(crate) fn stream_raw_query_with_timeout(
+        &self,
+        sql: &str,
+        chunk_rows: usize,
+        timeout_secs: Option<u64>,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<Vec<usize>, DbError> {
+        let mut client = self.client.lock().unwrap_or_else(|e| e.into_inner());
+        let cancel_flag = Arc::clone(&self.cancel_flag);
+        let cancel_notify = Arc::clone(&self.cancel_notify);
+        let first_limit = chunk_rows.clamp(1, zbase_core::DEFAULT_FIRST_STREAM_CHUNK);
+
+        self.rt.block_on(async move {
+            let fut = async {
+                let mut stream = client.simple_query_compat(sql);
+                let mut current: Option<ColumnarResultBuilder> = None;
+                let mut counts = Vec::new();
+                let mut cur_total = 0usize;
+                let mut cur_emitted = 0usize;
+                let mut stopped_early = false;
+
+                while let Some(item) = stream.try_next().await.map_err(map_ms_err)? {
+                    match item {
+                        QueryItem::Metadata(meta) => {
+                            if let Some(prev) = current.take() {
+                                if !stopped_early {
+                                    let _ = on_chunk(prev.finish(), true);
+                                }
+                                counts.push(cur_total);
+                            }
+                            cur_total = 0;
+                            cur_emitted = 0;
+                            stopped_early = false;
+                            current = Some(ColumnarResultBuilder::new(meta.columns()));
+                        }
+                        QueryItem::Row(row) => {
+                            if stopped_early {
+                                // Drain remaining TDS tokens so connection state stays clean.
+                                continue;
+                            }
+                            if current.is_none() {
+                                current = Some(ColumnarResultBuilder::new(row.columns()));
+                            }
+                            if let Some(ref mut builder) = current {
+                                builder.push_row(&row);
+                                cur_total += 1;
+                                let limit = if cur_emitted == 0 {
+                                    first_limit
+                                } else {
+                                    chunk_rows
+                                };
+                                if limit > 0 && builder.row_count() >= limit {
+                                    let rs = builder.take_chunk();
+                                    cur_emitted += 1;
+                                    if !on_chunk(rs, false) {
+                                        stopped_early = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(last) = current.take() {
+                    if !stopped_early {
+                        let _ = on_chunk(last.finish(), true);
+                    }
+                    counts.push(cur_total);
+                }
+                Ok(counts)
+            };
+
+            let timeout_fut = async {
+                match timeout_secs.filter(|&s| s > 0) {
+                    Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            };
+
+            tokio::select! {
+                res = fut => res,
+                _ = cancel_notify.notified() => Err(DbError::Cancelled),
+                _ = timeout_fut => {
+                    cancel_flag.store(false, Ordering::SeqCst);
+                    Err(DbError::Timeout(timeout_secs.unwrap_or(0)))
+                }
+            }
+        })
+    }
 }
 
 impl DbSession for MssqlSession {
@@ -243,6 +333,57 @@ impl DbSession for MssqlSession {
                             ),
                         });
                     }
+                }
+            }
+        }
+
+        output.elapsed_ms = started.elapsed().as_millis() as u64;
+        Ok(output)
+    }
+
+    fn execute_streaming(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+        chunk_rows: usize,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<QueryOutput, DbError> {
+        EnvGuard::check_sql(self.profile.env, self.profile.read_only, sql)?;
+        let batches = split_batches(sql, SqlDialectKind::TSql);
+        if batches.is_empty() {
+            return Err(DbError::InvalidArgument("no executable T-SQL batches".into()));
+        }
+
+        self.cancel_flag.store(false, Ordering::SeqCst);
+        let started = Instant::now();
+        let mut output = QueryOutput::default();
+
+        for (idx, batch) in batches.iter().enumerate() {
+            if self.cancel_flag.load(Ordering::SeqCst) {
+                return Err(DbError::Cancelled);
+            }
+            let remaining = timeout_secs
+                .filter(|&s| s > 0)
+                .map(|s| s.saturating_sub(started.elapsed().as_secs()).max(1));
+            let counts = self.stream_raw_query_with_timeout(
+                batch,
+                chunk_rows.max(1),
+                remaining,
+                on_chunk,
+            )?;
+            if counts.is_empty() {
+                output.messages.push(QueryMessage {
+                    severity: MessageSeverity::Info,
+                    line: None,
+                    text: format!("Batch {} completed.", idx + 1),
+                });
+            } else {
+                for count in counts {
+                    output.messages.push(QueryMessage {
+                        severity: MessageSeverity::Info,
+                        line: None,
+                        text: format!("{count} row(s) returned."),
+                    });
                 }
             }
         }

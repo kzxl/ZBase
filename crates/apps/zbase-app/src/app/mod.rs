@@ -213,6 +213,13 @@ impl ZBaseApp {
         let _ = save_config(&self.config_path, &cfg);
     }
 
+    pub fn active_row_count_u64(&self) -> u64 {
+        self.tabs
+            .get(self.active_tab)
+            .map(|t| t.effective_row_count_u64())
+            .unwrap_or(0)
+    }
+
     pub fn active_row_count(&self) -> usize {
         self.tabs
             .get(self.active_tab)
@@ -314,7 +321,8 @@ impl ZApplication for ZBaseApp {
             }
         }
         if matches!(self.overlay, ActiveOverlay::None)
-            && self.handle_grid_filter_event(&event, ctx)
+            && (self.handle_go_to_row_event(&event, ctx)
+                || self.handle_grid_filter_event(&event, ctx))
         {
             return;
         }
@@ -471,24 +479,31 @@ impl ZApplication for ZBaseApp {
                 } else {
                     let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                     if let Some(tab) = self.tabs.get_mut(self.active_tab) {
-                        let max_scroll = tab.effective_row_count().saturating_sub(vis_rows);
+                        let max_scroll = tab
+                            .effective_row_count_u64()
+                            .saturating_sub(vis_rows as u64);
                         if delta_y < 0.0 {
-                            tab.scroll_row = (tab.scroll_row + 2).min(max_scroll);
+                            tab.scroll_row = tab.scroll_row.saturating_add(2).min(max_scroll);
                         } else if delta_y > 0.0 {
                             tab.scroll_row = tab.scroll_row.saturating_sub(2);
                         }
                     }
+                    self.ensure_visible_remote_pages(vis_rows);
                 }
             }
             AppEvent::Wake | AppEvent::Tick { .. } | AppEvent::FrameRendered { .. } => {
+                let waker = self.engine.get_waker().unwrap_or_default();
+                let vis_rows = compute_result_visible_rows(ctx.window_size.1, self.editor_rows);
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {
                     if let Some(dirty_at) = tab.filter_dirty_at {
                         if dirty_at.elapsed().as_millis() >= 120 {
-                            tab.rebuild_grid_view_indices();
+                            tab.rebuild_grid_view_indices_with_waker(waker);
                         }
                     }
+                    tab.poll_virtual_compute();
                 }
                 self.poll_worker_events();
+                self.ensure_visible_remote_pages(vis_rows);
             }
             _ => {}
         }

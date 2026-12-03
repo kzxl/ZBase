@@ -264,6 +264,10 @@ pub enum AppCommand {
     OpenCodegenModal(bool),
     SelectCodegenLang(ModelLang),
     CopyGeneratedModel,
+    ToggleGoToRow,
+    FocusGoToRowInput,
+    BrowseTableVirtual,
+    StopStreamingQuery,
 }
 
 impl AppCommand {

@@ -1,5 +1,6 @@
 pub mod diff_worker;
 pub mod plan_worker;
+pub mod virtual_worker;
 pub mod worker;
 
 use std::path::Path;
@@ -13,7 +14,8 @@ use worker::{DbWorkerHandle, WorkerResponse};
 use zbase_catalog::{CatalogIndex, HistoryEntry, HistoryStore, SearchHit, SnippetStore, SqlSnippet};
 use zbase_core::{
     CatalogNode, ConnectionProfile, DbError, DbSession, DbaMonitorSnapshot, ObjectDependency,
-    ProgrammableObject, QueryOutput, RuntimeSecret, SchemaDiffReport, TableSchemaInfo,
+    ProgrammableObject, QueryOutput, RemotePagedStore, RemoteTableSpec, RuntimeSecret,
+    SchemaDiffReport, TableSchemaInfo, VirtualGridSource,
 };
 use zbase_plan::ExecutionPlanReport;
 use zbase_dialect::BenchmarkStats;
@@ -309,6 +311,58 @@ impl WorkbenchEngine {
         }
     }
 
+    pub fn dispatch_open_virtual_table(&self, tab_idx: usize, spec: RemoteTableSpec) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_open_virtual_table(tab_idx, spec);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn open_virtual_table_sync(&self, spec: RemoteTableSpec) -> Result<VirtualGridSource, String> {
+        let Some(ref sess) = self.demo_session else {
+            return Err("no active database session".into());
+        };
+        virtual_worker::open_virtual_table_on_session(sess.as_ref(), spec)
+    }
+
+    pub fn dispatch_fetch_virtual_page(
+        &self,
+        tab_idx: usize,
+        store: Arc<std::sync::Mutex<RemotePagedStore>>,
+        page_idx: u64,
+        requery_total: bool,
+    ) -> bool {
+        if let Some(ref worker) = self.worker {
+            worker.send_fetch_virtual_page(tab_idx, store, page_idx, requery_total);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn fetch_virtual_page_sync(
+        &self,
+        tab_idx: usize,
+        store: Arc<std::sync::Mutex<RemotePagedStore>>,
+        page_idx: u64,
+        requery_total: bool,
+    ) -> WorkerResponse {
+        virtual_worker::handle_fetch_virtual_page(
+            0,
+            tab_idx,
+            store,
+            page_idx,
+            requery_total,
+            self.demo_session.as_deref(),
+        )
+    }
+
+    pub fn get_waker(&self) -> Option<UiWaker> {
+        self.worker.as_ref().and_then(DbWorkerHandle::cloned_waker)
+    }
+
     pub fn refresh_catalog_sync(&self) -> Vec<CatalogNode> {
         self.demo_session
             .as_deref()
@@ -329,6 +383,11 @@ impl WorkbenchEngine {
                 | WorkerResponse::CatalogSynced { gen_token, .. }
                 | WorkerResponse::ConnectFailed { gen_token, .. }
                 | WorkerResponse::QueryDone { gen_token, .. }
+                | WorkerResponse::StreamProgress { gen_token, .. }
+                | WorkerResponse::StreamFinished { gen_token, .. }
+                | WorkerResponse::VirtualTableOpened { gen_token, .. }
+                | WorkerResponse::VirtualPageLoaded { gen_token, .. }
+                | WorkerResponse::VirtualPageFailed { gen_token, .. }
                 | WorkerResponse::QueryFailed { gen_token, .. }
                 | WorkerResponse::TableSchemaLoaded { gen_token, .. }
                 | WorkerResponse::TableSchemaFailed { gen_token, .. }

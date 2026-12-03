@@ -12,6 +12,15 @@ impl NullBitmap {
         Self::default()
     }
 
+    pub fn from_raw(words: Option<Vec<u64>>, len: usize) -> Self {
+        Self { words, len }
+    }
+
+    #[inline]
+    pub fn words(&self) -> Option<&[u64]> {
+        self.words.as_deref()
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.len
@@ -95,6 +104,10 @@ impl Int64Column {
             values: Vec::with_capacity(cap),
             nulls: NullBitmap::new(),
         }
+    }
+
+    pub fn from_raw(values: Vec<i64>, nulls: NullBitmap) -> Self {
+        Self { values, nulls }
     }
 
     #[inline]
@@ -190,6 +203,10 @@ impl Float64Column {
             values: Vec::with_capacity(cap),
             nulls: NullBitmap::new(),
         }
+    }
+
+    pub fn from_raw(values: Vec<f64>, nulls: NullBitmap) -> Self {
+        Self { values, nulls }
     }
 
     #[inline]
@@ -299,6 +316,29 @@ impl TextColumn {
             data: String::with_capacity(rows.saturating_mul(avg_bytes_per_row)),
             nulls: NullBitmap::new(),
         }
+    }
+
+    pub fn from_raw(offsets: Vec<u32>, data: String, nulls: NullBitmap) -> Self {
+        Self {
+            offsets,
+            data,
+            nulls,
+        }
+    }
+
+    #[inline]
+    pub fn offsets(&self) -> &[u32] {
+        &self.offsets
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        self.data.as_bytes()
+    }
+
+    #[inline]
+    pub fn nulls(&self) -> &NullBitmap {
+        &self.nulls
     }
 
     #[inline]
@@ -424,6 +464,29 @@ impl BytesColumn {
             data: Vec::with_capacity(rows.saturating_mul(avg_bytes_per_row)),
             nulls: NullBitmap::new(),
         }
+    }
+
+    pub fn from_raw(offsets: Vec<u32>, data: Vec<u8>, nulls: NullBitmap) -> Self {
+        Self {
+            offsets,
+            data,
+            nulls,
+        }
+    }
+
+    #[inline]
+    pub fn offsets(&self) -> &[u32] {
+        &self.offsets
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.data
+    }
+
+    #[inline]
+    pub fn nulls(&self) -> &NullBitmap {
+        &self.nulls
     }
 
     #[inline]

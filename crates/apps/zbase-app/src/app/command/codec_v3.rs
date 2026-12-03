@@ -39,6 +39,10 @@ pub(super) const fn to_id_v3(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::OpenCodegenModal(false) => Some(TAG_OPEN_CODEGEN_TABLE),
         AppCommand::OpenCodegenModal(true) => Some(TAG_OPEN_CODEGEN_RESULT),
         AppCommand::CopyGeneratedModel => Some(TAG_COPY_GENERATED_MODEL),
+        AppCommand::ToggleGoToRow => Some(TAG_TOGGLE_GO_TO_ROW),
+        AppCommand::FocusGoToRowInput => Some(TAG_FOCUS_GO_TO_ROW_INPUT),
+        AppCommand::BrowseTableVirtual => Some(TAG_BROWSE_TABLE_VIRTUAL),
+        AppCommand::StopStreamingQuery => Some(TAG_STOP_STREAMING_QUERY),
         AppCommand::SelectProfileColumn(i) => {
             Some(BASE_SELECT_PROFILE_COL + (i as u64) % V3_RANGE_LEN)
         }
@@ -84,6 +88,10 @@ pub(super) const fn from_id_v3(id: ActionId) -> Option<AppCommand> {
         TAG_OPEN_CODEGEN_TABLE => Some(AppCommand::OpenCodegenModal(false)),
         TAG_OPEN_CODEGEN_RESULT => Some(AppCommand::OpenCodegenModal(true)),
         TAG_COPY_GENERATED_MODEL => Some(AppCommand::CopyGeneratedModel),
+        TAG_TOGGLE_GO_TO_ROW => Some(AppCommand::ToggleGoToRow),
+        TAG_FOCUS_GO_TO_ROW_INPUT => Some(AppCommand::FocusGoToRowInput),
+        TAG_BROWSE_TABLE_VIRTUAL => Some(AppCommand::BrowseTableVirtual),
+        TAG_STOP_STREAMING_QUERY => Some(AppCommand::StopStreamingQuery),
         x if x >= BASE_SELECT_PROFILE_COL && x < BASE_SELECT_PROFILE_COL + V3_RANGE_LEN => {
             Some(AppCommand::SelectProfileColumn((x - BASE_SELECT_PROFILE_COL) as usize))
         }

@@ -118,6 +118,25 @@ impl DbSession for SqliteSession {
         )
     }
 
+    fn execute_streaming(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+        chunk_rows: usize,
+        on_chunk: &mut dyn FnMut(zbase_core::ResultSet, bool) -> bool,
+    ) -> Result<QueryOutput, DbError> {
+        monitor::execute_sqlite_streaming(
+            &self.conn,
+            &self.profile,
+            &self.interrupt,
+            &self.cancelled,
+            sql,
+            timeout_secs,
+            chunk_rows,
+            on_chunk,
+        )
+    }
+
     fn cancel_handle(&self) -> Option<QueryCancelHandle> {
         let int_handle = Arc::clone(&self.interrupt);
         let flag = Arc::clone(&self.cancelled);
@@ -420,5 +439,36 @@ mod tests {
         );
         let _ = thread.join();
         assert!(matches!(res, Err(DbError::Cancelled)));
+    }
+
+    #[test]
+    fn sqlite_execute_streaming_emits_multiple_chunks_beyond_single_chunk() {
+        let session = SqliteSession::open_in_memory(ConnectionProfile::sqlite_memory("stream"))
+            .expect("open")
+            .with_max_rows(50);
+        let mut chunks = Vec::new();
+        let mut flags = Vec::new();
+        let out = session
+            .execute_streaming(
+                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 10000)
+                 SELECT x, 'row-' || x AS label FROM cnt;",
+                None,
+                2_000,
+                &mut |chunk, is_last| {
+                    chunks.push(chunk.row_count());
+                    flags.push(is_last);
+                    true
+                },
+            )
+            .expect("streaming");
+        let total: usize = chunks.iter().sum();
+        assert_eq!(total, 10_000);
+        assert!(chunks.len() >= 5, "expected >=5 chunks, got {:?}", chunks);
+        assert_eq!(flags.last().copied(), Some(true));
+        assert!(out.result_sets.is_empty());
+        assert!(out
+            .messages
+            .iter()
+            .any(|m| m.text.contains("10000 row(s) returned")));
     }
 }

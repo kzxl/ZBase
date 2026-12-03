@@ -5,7 +5,7 @@ use crate::catalog::{
 use crate::error::DbError;
 pub use crate::guard::EnvGuard;
 use crate::monitor::{DbaMonitorSnapshot, QueryCancelHandle};
-use crate::value::QueryOutput;
+use crate::value::{QueryOutput, ResultSet};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fs;
@@ -254,6 +254,24 @@ pub trait DbSession: Send {
         _timeout_secs: Option<u64>,
     ) -> Result<QueryOutput, DbError> {
         self.execute(sql)
+    }
+    /// Streams result sets chunk-by-chunk (`on_chunk(chunk, is_last_chunk_of_set)`). Returning
+    /// `false` from `on_chunk` requests early termination of remaining rows.
+    fn execute_streaming(
+        &self,
+        sql: &str,
+        timeout_secs: Option<u64>,
+        _chunk_rows: usize,
+        on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    ) -> Result<QueryOutput, DbError> {
+        let mut out = self.execute_with_timeout(sql, timeout_secs)?;
+        let sets = std::mem::take(&mut out.result_sets);
+        for rs in sets {
+            if !on_chunk(rs, true) {
+                break;
+            }
+        }
+        Ok(out)
     }
     /// Captures active/blocking sessions and table storage metrics for DBA Monitor.
     fn monitor_snapshot(&self) -> Result<DbaMonitorSnapshot, DbError> {

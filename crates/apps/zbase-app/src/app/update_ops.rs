@@ -1,9 +1,13 @@
 use super::drawer_state::sanitize_db_alias;
-use super::state::{NoticeBanner, QueryExecState, QueryTabState, ResultTabView, SessionState};
+use super::state::{
+    compute_virtual_col_widths, NoticeBanner, QueryExecState, QueryTabState, ResultTabView,
+    SessionState,
+};
 use super::ZBaseApp;
 use crate::engine::worker::WorkerResponse;
 use std::path::Path;
-use zbase_core::{export_csv_file, export_json_file, DbError, DbKind, ResultSet};
+use std::sync::atomic::Ordering;
+use zbase_core::{export_csv_file, export_json_file, DbError, DbKind, ResultSet, VirtualGridSource};
 use zbase_dialect::SqlDialectKind;
 use zbase_git::{compute_drift, pull_objects_to_dir};
 use zero_ui::StatusTone;
@@ -22,6 +26,15 @@ impl ZBaseApp {
             };
             let timeout_secs = (self.query_timeout_secs > 0).then_some(self.query_timeout_secs);
             tab.last_executed_sql = sql.clone();
+            if let Some(ref c) = tab.virtual_cancel {
+                c.store(true, Ordering::Relaxed);
+            }
+            tab.virtual_source = None;
+            tab.virtual_streaming = false;
+            tab.virtual_busy_label = None;
+            tab.virtual_filtered_rows = None;
+            tab.virtual_sorted_rows = None;
+            tab.virtual_compute_rx = None;
             tab.exec_state = QueryExecState::Executing;
             let override_target = self.resolve_tab_override_target(tab_idx);
             self.engine
@@ -48,7 +61,23 @@ impl ZBaseApp {
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
+        if let Some(ref c) = tab.virtual_cancel {
+            c.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        tab.virtual_source = None;
+        tab.virtual_streaming = false;
+        tab.virtual_busy_label = None;
+        tab.virtual_filtered_rows = None;
+        tab.virtual_sorted_rows = None;
+        tab.virtual_compute_rx = None;
+        tab.virtual_cancel = None;
         tab.last_executed_sql = sql.clone();
+        tab.virtual_source = None;
+        tab.virtual_streaming = false;
+        tab.virtual_busy_label = None;
+        tab.virtual_filtered_rows = None;
+        tab.virtual_sorted_rows = None;
+        tab.virtual_compute_rx = None;
         let db_name = self.active_db.clone();
         match self.engine.execute_sql_sync(&sql) {
             Ok(out) => {
@@ -173,6 +202,9 @@ impl ZBaseApp {
                     let mut ran_sql = String::new();
                     if let Some(tab) = self.tabs.get_mut(tab_idx) {
                         ran_sql = tab.last_executed_sql.clone();
+                        tab.virtual_source = None;
+                        tab.virtual_streaming = false;
+                        tab.virtual_busy_label = None;
                         tab.result_view = if output.result_sets.is_empty() {
                             ResultTabView::Messages
                         } else {
@@ -188,10 +220,136 @@ impl ZBaseApp {
                         tone: StatusTone::Success,
                     });
                 }
+                WorkerResponse::StreamProgress {
+                    tab_idx,
+                    source,
+                    elapsed_ms,
+                    ..
+                } => {
+                    let total = source.total_rows();
+                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        let cols = source.columns();
+                        if tab.col_widths.len() != cols.len() {
+                            tab.col_widths = compute_virtual_col_widths(&source, &cols);
+                        }
+                        tab.result_view = ResultTabView::ResultSet(0);
+                        tab.virtual_source = Some(source);
+                        tab.virtual_streaming = true;
+                        tab.virtual_busy_label = Some(format!(
+                            "Streaming {} rows ({} ms)...",
+                            crate::ui::result_grid::bars::format_u64_commas(total),
+                            elapsed_ms
+                        ));
+                    }
+                }
+                WorkerResponse::StreamFinished {
+                    tab_idx,
+                    source,
+                    output,
+                    ..
+                } => {
+                    let elapsed = output.elapsed_ms;
+                    let total = source
+                        .as_ref()
+                        .map(VirtualGridSource::total_rows)
+                        .unwrap_or_else(|| {
+                            output
+                                .result_sets
+                                .first()
+                                .map(|r| r.row_count() as u64)
+                                .unwrap_or(0)
+                        });
+                    let mut ran_sql = String::new();
+                    let waker = self.engine.get_waker().unwrap_or_default();
+                    let mut needs_refilter = false;
+                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        ran_sql = tab.last_executed_sql.clone();
+                        tab.virtual_streaming = false;
+                        tab.virtual_busy_label = None;
+                        if let Some(src) = source {
+                            let cols = src.columns();
+                            if tab.col_widths.len() != cols.len() {
+                                tab.col_widths = compute_virtual_col_widths(&src, &cols);
+                            }
+                            tab.virtual_source = Some(src);
+                            needs_refilter = !tab.grid_filter.value.trim().is_empty()
+                                || tab.sort_col.is_some();
+                        } else {
+                            tab.virtual_source = None;
+                        }
+                        tab.result_view = if tab.virtual_source.is_some()
+                            || !output.result_sets.is_empty()
+                        {
+                            ResultTabView::ResultSet(0)
+                        } else {
+                            ResultTabView::Messages
+                        };
+                        tab.exec_state = QueryExecState::Ready(output);
+                        if !needs_refilter {
+                            tab.reset_result_view_state();
+                        } else {
+                            tab.rebuild_grid_view_indices_with_waker(waker);
+                        }
+                    }
+                    let hist_rows = usize::try_from(total).unwrap_or(usize::MAX);
+                    self.engine
+                        .record_history(&self.active_db, &ran_sql, elapsed, hist_rows, None);
+                    self.notice = Some(NoticeBanner {
+                        message: format!(
+                            "Query completed: {} row(s) in {elapsed} ms",
+                            crate::ui::result_grid::bars::format_u64_commas(total)
+                        ),
+                        tone: StatusTone::Success,
+                    });
+                }
+                WorkerResponse::VirtualTableOpened {
+                    tab_idx, source, ..
+                } => {
+                    self.apply_virtual_table_opened(tab_idx, source);
+                }
+                WorkerResponse::VirtualPageLoaded {
+                    tab_idx, page_idx, ..
+                } => {
+                    let _ = page_idx;
+                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        tab.virtual_busy_label = None;
+                        if let Some(VirtualGridSource::RemotePaged(ref store)) = tab.virtual_source
+                        {
+                            let cols = store
+                                .lock()
+                                .map(|g| g.columns.clone())
+                                .unwrap_or_default();
+                            if tab.col_widths.len() != cols.len() {
+                                if let Some(ref vs) = tab.virtual_source {
+                                    tab.col_widths = compute_virtual_col_widths(vs, &cols);
+                                }
+                            }
+                        }
+                    }
+                }
+                WorkerResponse::VirtualPageFailed {
+                    tab_idx,
+                    page_idx,
+                    error,
+                    ..
+                } => {
+                    if let Some(tab) = self.tabs.get_mut(tab_idx) {
+                        tab.virtual_busy_label = None;
+                    }
+                    self.notice = Some(NoticeBanner {
+                        message: format!(
+                            "Virtual page {} load failed: {error}",
+                            page_idx.saturating_add(1)
+                        ),
+                        tone: StatusTone::Warning,
+                    });
+                }
                 WorkerResponse::QueryFailed { tab_idx, error, .. } => {
                     let mut ran_sql = String::new();
                     if let Some(tab) = self.tabs.get_mut(tab_idx) {
                         ran_sql = tab.last_executed_sql.clone();
+                        tab.virtual_streaming = false;
+                        tab.virtual_busy_label = None;
                         tab.exec_state = QueryExecState::Error(error.clone());
                     }
                     self.engine
@@ -294,10 +452,146 @@ impl ZBaseApp {
         }
     }
 
+    pub(crate) fn apply_virtual_table_opened(
+        &mut self,
+        tab_idx: usize,
+        source: VirtualGridSource,
+    ) {
+        let total = source.total_rows();
+        let cols = source.columns();
+        let col_widths = compute_virtual_col_widths(&source, &cols);
+        if let Some(tab) = self.tabs.get_mut(tab_idx) {
+            tab.virtual_source = Some(source);
+            tab.virtual_streaming = false;
+            tab.virtual_busy_label = None;
+            tab.virtual_filtered_rows = None;
+            tab.virtual_sorted_rows = None;
+            tab.result_view = ResultTabView::ResultSet(0);
+            tab.exec_state = QueryExecState::Ready(zbase_core::QueryOutput {
+                result_sets: Vec::new(),
+                messages: vec![zbase_core::QueryMessage {
+                    severity: zbase_core::MessageSeverity::Info,
+                    line: None,
+                    text: format!(
+                        "Virtual table opened: {} rows (keyset/paged LRU)",
+                        crate::ui::result_grid::bars::format_u64_commas(total)
+                    ),
+                }],
+                affected_rows: 0,
+                elapsed_ms: 0,
+            });
+            tab.reset_result_view_state();
+            tab.col_widths = col_widths;
+        }
+        self.notice = Some(NoticeBanner {
+            message: format!(
+                "Virtual table browser ready ({} rows)",
+                crate::ui::result_grid::bars::format_u64_commas(total)
+            ),
+            tone: StatusTone::Success,
+        });
+    }
+
+    pub(crate) fn ensure_visible_remote_pages(&mut self, vis_rows: usize) {
+        let tab_idx = self.active_tab;
+        let Some(tab) = self.tabs.get_mut(tab_idx) else {
+            return;
+        };
+        let Some(VirtualGridSource::RemotePaged(ref store)) = tab.virtual_source else {
+            return;
+        };
+        let store_c = std::sync::Arc::clone(store);
+        let start_row = tab.scroll_row;
+        let end_row = start_row.saturating_add(vis_rows.max(1) as u64);
+        let (pages_to_fetch, requery_total) = {
+            let Ok(mut guard) = store_c.lock() else {
+                return;
+            };
+            let requery_total = !guard.has_cached_pages();
+            let missing = guard.needs_pages_for_range(start_row, end_row);
+            let mut claimed = Vec::with_capacity(missing.len());
+            for p in missing {
+                if guard.mark_in_flight(p) {
+                    claimed.push(p);
+                }
+            }
+            (claimed, requery_total)
+        };
+        if pages_to_fetch.is_empty() {
+            return;
+        }
+        tab.virtual_busy_label = Some(format!(
+            "Loading page {}...",
+            pages_to_fetch[0].saturating_add(1)
+        ));
+        for (i, page_idx) in pages_to_fetch.into_iter().enumerate() {
+            let need_total = requery_total && i == 0;
+            if !self.engine.dispatch_fetch_virtual_page(
+                tab_idx,
+                std::sync::Arc::clone(&store_c),
+                page_idx,
+                need_total,
+            ) {
+                let _ = self.engine.fetch_virtual_page_sync(
+                    tab_idx,
+                    std::sync::Arc::clone(&store_c),
+                    page_idx,
+                    need_total,
+                );
+                if let Some(t) = self.tabs.get_mut(tab_idx) {
+                    t.virtual_busy_label = None;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn stop_streaming_query(&mut self) {
+        let cancelled = self.engine.cancel_active_query();
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            if let Some(ref c) = tab.virtual_cancel {
+                c.store(true, Ordering::Relaxed);
+            }
+            tab.virtual_streaming = false;
+            tab.virtual_busy_label = None;
+        }
+        self.notice = Some(NoticeBanner {
+            message: if cancelled {
+                "Stopping streaming query...".into()
+            } else {
+                "Streaming paused / cancelled.".into()
+            },
+            tone: StatusTone::Warning,
+        });
+    }
+
     pub(crate) fn copy_selected_row(&mut self) {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
+        if let Some(ref vs) = tab.virtual_source {
+            let total = vs.total_rows();
+            if total == 0 {
+                self.notice = Some(NoticeBanner {
+                    message: "Result set has 0 rows.".into(),
+                    tone: StatusTone::Warning,
+                });
+                return;
+            }
+            let row_idx = tab.selected_row.unwrap_or(0).min(total - 1);
+            let Some(tsv) = vs.row_tsv(row_idx) else {
+                self.notice = Some(NoticeBanner {
+                    message: "Row page is still loading.".into(),
+                    tone: StatusTone::Info,
+                });
+                return;
+            };
+            let _ = zero_ui::clipboard::set_text(&tsv);
+            self.notice = Some(NoticeBanner {
+                message: format!("Copied row {} ({} chars)", row_idx + 1, tsv.len()),
+                tone: StatusTone::Success,
+            });
+            return;
+        }
         let Some(rs) = tab.active_result_set() else {
             self.notice = Some(NoticeBanner {
                 message: "No active result set to copy.".into(),
@@ -312,9 +606,8 @@ impl ZBaseApp {
             });
             return;
         }
-        let row_idx = tab
-            .selected_row
-            .unwrap_or(0)
+        let row_idx = usize::try_from(tab.selected_row.unwrap_or(0))
+            .unwrap_or(usize::MAX)
             .min(rs.row_count().saturating_sub(1));
         let tsv = rs.format_row_tsv(row_idx);
         let _ = zero_ui::clipboard::set_text(&tsv);

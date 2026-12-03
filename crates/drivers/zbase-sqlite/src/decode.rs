@@ -1,7 +1,7 @@
 use rusqlite::types::ValueRef;
 use zbase_core::{
     BytesColumn, ColumnData, ColumnSchema, ColumnType, DbError, Float64Column, Int64Column,
-    ResultSet, TextColumn,
+    ResultSet, TextColumn, DEFAULT_FIRST_STREAM_CHUNK,
 };
 
 enum DynamicColumnBuilder {
@@ -175,6 +175,35 @@ pub(crate) fn collect_result_set(
     col_count: usize,
     max_rows: usize,
 ) -> Result<(ResultSet, bool), DbError> {
+    let mut final_rs = ResultSet::default();
+    let mut truncated = false;
+    let total = stream_result_set(
+        stmt,
+        col_count,
+        max_rows,
+        0,
+        &mut |chunk, _is_last| {
+            final_rs = chunk;
+            true
+        },
+        &mut truncated,
+    )?;
+    if total == 0 && final_rs.columns.is_empty() {
+        // Unreachable because stream_result_set always emits at least header metadata on is_last=true.
+    }
+    Ok((final_rs, truncated))
+}
+
+/// Streams rows in chunks (first chunk early for responsive UI, then `chunk_rows`).
+/// Returns total rows streamed across all chunks.
+pub(crate) fn stream_result_set(
+    stmt: &mut rusqlite::Statement<'_>,
+    col_count: usize,
+    max_rows: usize,
+    chunk_rows: usize,
+    on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+    truncated_out: &mut bool,
+) -> Result<usize, DbError> {
     let mut col_names = Vec::with_capacity(col_count);
     let mut builders = Vec::with_capacity(col_count);
     for idx in 0..col_count {
@@ -186,30 +215,69 @@ pub(crate) fn collect_result_set(
         builders.push(DynamicColumnBuilder::Unknown(0));
     }
 
-    let mut row_count = 0usize;
-    let mut truncated = false;
+    let mut total_rows = 0usize;
+    let mut chunk_count = 0usize;
+    let mut emitted_chunks = 0usize;
+    let mut stopped_early = false;
+    let first_limit = if chunk_rows > 0 {
+        chunk_rows.min(DEFAULT_FIRST_STREAM_CHUNK)
+    } else {
+        0
+    };
+
     let mut rows = stmt.query([]).map_err(|e| DbError::Query(e.to_string()))?;
     while let Some(row) = rows.next().map_err(|e| DbError::Query(e.to_string()))? {
-        if max_rows > 0 && row_count >= max_rows {
-            truncated = true;
+        if max_rows > 0 && total_rows >= max_rows {
+            *truncated_out = true;
             break;
         }
         for (idx, builder) in builders.iter_mut().enumerate() {
             let val = row.get_ref(idx).map_err(|e| DbError::Query(e.to_string()))?;
             builder.push(val);
         }
-        row_count += 1;
+        total_rows += 1;
+        chunk_count += 1;
+
+        let target = if emitted_chunks == 0 {
+            first_limit
+        } else {
+            chunk_rows
+        };
+        if target > 0 && chunk_count >= target {
+            let flushed = std::mem::replace(
+                &mut builders,
+                (0..col_count).map(|_| DynamicColumnBuilder::Unknown(0)).collect(),
+            );
+            let rs = finalize_builders(&col_names, flushed);
+            chunk_count = 0;
+            emitted_chunks += 1;
+            if !on_chunk(rs, false) {
+                stopped_early = true;
+                break;
+            }
+        }
     }
 
-    let mut columns = Vec::with_capacity(col_count);
-    let mut data = Vec::with_capacity(col_count);
-    for (name, builder) in col_names.into_iter().zip(builders) {
+    if !stopped_early {
+        let rs = finalize_builders(&col_names, builders);
+        let _ = on_chunk(rs, true);
+    }
+
+    Ok(total_rows)
+}
+
+fn finalize_builders(col_names: &[String], builders: Vec<DynamicColumnBuilder>) -> ResultSet {
+    let mut columns = Vec::with_capacity(col_names.len());
+    let mut data = Vec::with_capacity(col_names.len());
+    for (name, builder) in col_names.iter().zip(builders) {
         let (col_type, col_data) = builder.finish();
-        columns.push(ColumnSchema { name, col_type });
+        columns.push(ColumnSchema {
+            name: name.clone(),
+            col_type,
+        });
         data.push(col_data);
     }
-
-    Ok((ResultSet { columns, data }, truncated))
+    ResultSet { columns, data }
 }
 
 #[cfg(test)]

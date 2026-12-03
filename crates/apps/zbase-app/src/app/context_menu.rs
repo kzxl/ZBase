@@ -32,16 +32,18 @@ impl ZBaseApp {
                 self.tabs
                     .get(self.active_tab)
                     .and_then(|t| t.selected_cell)
-                    .map(|(row, col)| {
+                    .and_then(|(row_u64, col)| {
+                        let row = usize::try_from(row_u64).ok()?;
                         self.v2.context_row = Some(row);
                         self.v2.context_col = Some(col);
-                        ContextMenuTarget::ResultCell { row, col }
+                        Some(ContextMenuTarget::ResultCell { row, col })
                     })
             }
             AppCommand::SelectResultRow(vis_row) => {
-                self.select_result_row(vis_row).map(|actual_idx| {
+                self.select_result_row(vis_row).and_then(|actual_u64| {
+                    let actual_idx = usize::try_from(actual_u64).ok()?;
                     self.v2.context_row = Some(actual_idx);
-                    ContextMenuTarget::ResultRow(actual_idx)
+                    Some(ContextMenuTarget::ResultRow(actual_idx))
                 })
             }
             AppCommand::SortResultCol(col_idx) => {
@@ -93,22 +95,42 @@ impl ZBaseApp {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
-        let Some(rs) = tab.active_result_set() else {
-            self.notice = Some(NoticeBanner {
-                message: "Select a cell first.".into(),
-                tone: StatusTone::Warning,
-            });
-            return;
-        };
-        let (r, c) = tab.selected_cell.unwrap_or((0, 0));
-        if r >= rs.row_count() || c >= rs.column_count() {
-            return;
-        }
-        let col_name = rs.columns[c].name.clone();
-        let raw_value = if rs.is_null(r, c) {
-            "NULL".to_string()
+        let (col_name, raw_value) = if let Some(ref vs) = tab.virtual_source {
+            let total = vs.total_rows();
+            let cols = vs.columns();
+            let (r, c) = tab.selected_cell.unwrap_or((0, 0));
+            if r >= total || c >= cols.len() {
+                return;
+            }
+            let raw = match vs.cell_single_line(r, c, 16) {
+                zbase_core::CellDisplay::Loaded { is_null: true, .. } => "NULL".to_string(),
+                zbase_core::CellDisplay::Loaded { is_null: false, .. } => {
+                    vs.cell_full(r, c).unwrap_or_default()
+                }
+                zbase_core::CellDisplay::Loading => "Loading...".to_string(),
+            };
+            (cols[c].name.clone(), raw)
         } else {
-            rs.format_cell(r, c).into_owned()
+            let Some(rs) = tab.active_result_set() else {
+                self.notice = Some(NoticeBanner {
+                    message: "Select a cell first.".into(),
+                    tone: StatusTone::Warning,
+                });
+                return;
+            };
+            let (r_u64, c) = tab.selected_cell.unwrap_or((0, 0));
+            let Ok(r) = usize::try_from(r_u64) else {
+                return;
+            };
+            if r >= rs.row_count() || c >= rs.column_count() {
+                return;
+            }
+            let raw = if rs.is_null(r, c) {
+                "NULL".to_string()
+            } else {
+                rs.format_cell(r, c).into_owned()
+            };
+            (rs.columns[c].name.clone(), raw)
         };
 
         let (kind, formatted) = detect_and_format_cell(&raw_value);
@@ -143,24 +165,43 @@ impl ZBaseApp {
     }
 
     pub(crate) fn filter_grid_by_selected_cell(&mut self) {
+        let waker = self.engine.get_waker().unwrap_or_default();
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
-        let Some(rs) = tab.active_result_set() else {
-            return;
-        };
-        let (r, c) = tab.selected_cell.unwrap_or((0, 0));
-        if r >= rs.row_count() || c >= rs.column_count() {
-            return;
-        }
-        let val = if rs.is_null(r, c) {
-            "NULL".to_string()
+        let val = if let Some(ref vs) = tab.virtual_source {
+            let total = vs.total_rows();
+            let cols = vs.columns();
+            let (r, c) = tab.selected_cell.unwrap_or((0, 0));
+            if r >= total || c >= cols.len() {
+                return;
+            }
+            match vs.cell_single_line(r, c, 120) {
+                zbase_core::CellDisplay::Loaded { text, .. } => text,
+                zbase_core::CellDisplay::Loading => return,
+            }
         } else {
-            rs.format_cell_single_line(r, c, 120)
+            let Some(rs) = tab.active_result_set() else {
+                return;
+            };
+            let (r_u64, c) = tab.selected_cell.unwrap_or((0, 0));
+            let Ok(r) = usize::try_from(r_u64) else {
+                return;
+            };
+            if r >= rs.row_count() || c >= rs.column_count() {
+                return;
+            }
+            if rs.is_null(r, c) {
+                "NULL".to_string()
+            } else {
+                rs.format_cell_single_line(r, c, 120)
+            }
         };
         tab.grid_filter.value = val;
         tab.grid_filter.cursor = tab.grid_filter.value.len();
-        tab.rebuild_grid_view_indices();
+        tab.rebuild_grid_view_indices_with_waker(waker);
+        let vis_rows = super::state::compute_result_visible_rows(820.0, self.editor_rows);
+        self.ensure_visible_remote_pages(vis_rows);
     }
 
     pub(crate) fn copy_row_as_sql_insert(&mut self) {
@@ -180,7 +221,7 @@ impl ZBaseApp {
         let row_idx = self
             .v2
             .context_row
-            .or(tab.selected_row)
+            .or_else(|| tab.selected_row.and_then(|r| usize::try_from(r).ok()))
             .unwrap_or(0)
             .min(rs.row_count().saturating_sub(1));
         if rs.row_count() == 0 {
@@ -216,7 +257,7 @@ impl ZBaseApp {
         let row_idx = self
             .v2
             .context_row
-            .or(tab.selected_row)
+            .or_else(|| tab.selected_row.and_then(|r| usize::try_from(r).ok()))
             .unwrap_or(0)
             .min(rs.row_count().saturating_sub(1));
         let single = zbase_core::project_result_set(rs, &[row_idx as u32]);
@@ -249,6 +290,7 @@ impl ZBaseApp {
     }
 
     pub(crate) fn sort_context_column_explicit(&mut self, asc: bool) {
+        let waker = self.engine.get_waker().unwrap_or_default();
         let Some(tab) = self.tabs.get_mut(self.active_tab) else {
             return;
         };
@@ -260,18 +302,34 @@ impl ZBaseApp {
         } else {
             SortDirection::Desc
         };
+        if tab.virtual_source.is_some() {
+            tab.sort_col = Some((col, if asc { SortDirection::Desc } else { SortDirection::Asc }));
+            tab.toggle_sort_col_with_waker(col, waker);
+            if tab.sort_col != Some((col, dir)) {
+                tab.toggle_sort_col_with_waker(col, zero_ui::UiWaker::default());
+            }
+            return;
+        }
         tab.sort_col = Some((col, dir));
         tab.sorted_indices = tab
             .active_result_set()
             .map(|rs| rs.sorted_row_indices(col, asc));
-        tab.rebuild_grid_view_indices();
+        tab.rebuild_grid_view_indices_with_waker(waker);
     }
 
     pub(crate) fn clear_result_sort(&mut self) {
+        let waker = self.engine.get_waker().unwrap_or_default();
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             tab.sort_col = None;
             tab.sorted_indices = None;
-            tab.rebuild_grid_view_indices();
+            tab.virtual_sorted_rows = None;
+            if let Some(zbase_core::VirtualGridSource::RemotePaged(ref store)) = tab.virtual_source {
+                if let Ok(mut guard) = store.lock() {
+                    guard.sort = None;
+                    guard.clear_pages_for_requery();
+                }
+            }
+            tab.rebuild_grid_view_indices_with_waker(waker);
         }
     }
 
@@ -279,13 +337,11 @@ impl ZBaseApp {
         let Some(tab) = self.tabs.get(self.active_tab) else {
             return;
         };
-        let Some(rs) = tab.active_result_set() else {
-            return;
-        };
+        let cols = tab.active_columns();
         let Some(col) = self.v2.context_col.or_else(|| tab.selected_cell.map(|(_, c)| c)) else {
             return;
         };
-        if let Some(schema) = rs.columns.get(col) {
+        if let Some(schema) = cols.get(col) {
             let _ = zero_ui::clipboard::set_text(&schema.name);
             self.notice = Some(NoticeBanner {
                 message: format!("Copied column '{}'.", schema.name),

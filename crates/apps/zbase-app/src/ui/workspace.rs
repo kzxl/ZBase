@@ -119,7 +119,13 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
             Some((s.run_query, AppCommand::RunQuery.to_id())),
             t,
         ),
-        QueryExecState::Executing => z_skeleton_rows(8, t),
+        QueryExecState::Executing => {
+            if let Some(ref vs) = active.virtual_source {
+                crate::ui::result_grid::view_virtual_grid(vs, active, vis_rows, ctx, app)
+            } else {
+                z_skeleton_rows(8, t)
+            }
+        }
         QueryExecState::Error(err) => z_error_state(
             "Query Execution Error",
             err,
@@ -141,7 +147,7 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         )
         .child(spacer());
 
-    if active.active_result_set().is_some() {
+    if active.virtual_source.is_some() || active.active_result_set().is_some() {
         info_row = info_row.child(box_el().w(170.0).child(z_text_input_state(
             &active.grid_filter,
             s.filter_results,
@@ -163,13 +169,28 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     .child(z_icon(ZIcon::Close, 10.0, t.text_muted)),
             );
         }
+        info_row = info_row.child(z_button_ghost(
+            "Go to Row",
+            AppCommand::ToggleGoToRow.to_id(),
+            t,
+        ));
+        if active.virtual_streaming {
+            info_row = info_row.child(z_button_ghost(
+                "Stop",
+                AppCommand::StopStreamingQuery.to_id(),
+                t,
+            ));
+        }
     }
 
     info_row = info_row.child(
-        text(format!("Rows: {}", app.active_row_count()))
-            .font_size(11.5)
-            .mono()
-            .color(t.text_secondary),
+        text(format!(
+            "Rows: {}",
+            crate::ui::result_grid::bars::format_u64_commas(app.active_row_count_u64())
+        ))
+        .font_size(11.5)
+        .mono()
+        .color(t.text_secondary),
     );
 
     let ac_strip = if app.autocomplete.visible && !app.autocomplete.items.is_empty() {
@@ -216,10 +237,51 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
     if let Some(strip) = ac_strip {
         root_col = root_col.child(strip);
     }
-    root_col
+    root_col = root_col
         .child(z_splitter_h(AppCommand::EditorSplit.to_id(), t))
-        .child(info_row)
-        .child(result_el)
+        .child(info_row);
+
+    if active.go_to_row_open {
+        let total = active.effective_row_count_u64();
+        let goto_bar = row()
+            .w_full()
+            .px(8.0)
+            .py(4.0)
+            .gap(8.0)
+            .rounded(6.0)
+            .bg(t.bg_card)
+            .border(1.0, t.border_default)
+            .items_center()
+            .child(
+                text(format!(
+                    "Go to Row (1..={}):",
+                    crate::ui::result_grid::bars::format_u64_commas(total.max(1))
+                ))
+                .font_size(11.5)
+                .mono()
+                .color(t.text_secondary),
+            )
+            .child(box_el().w(160.0).child(z_text_input_state(
+                &active.go_to_row_input,
+                "e.g. 9500000",
+                AppCommand::FocusGoToRowInput.to_id(),
+                t,
+            )))
+            .child(
+                text("Enter to jump · Esc to close")
+                    .font_size(10.5)
+                    .color(t.text_muted),
+            )
+            .child(spacer())
+            .child(z_button_ghost(
+                "Esc",
+                AppCommand::ToggleGoToRow.to_id(),
+                t,
+            ));
+        root_col = root_col.child(goto_bar);
+    }
+
+    root_col.child(result_el)
 }
 
 fn view_ready_output(
@@ -387,7 +449,13 @@ fn view_ready_output(
             }
         }
         ResultTabView::ResultSet(idx) => {
-            if let Some(rs) = output.result_sets.get(idx).or_else(|| output.result_sets.first()) {
+            if let Some(ref vs) = active.virtual_source {
+                crate::ui::result_grid::view_virtual_grid(vs, active, vis_rows, ctx, app)
+            } else if let Some(rs) = output
+                .result_sets
+                .get(idx)
+                .or_else(|| output.result_sets.first())
+            {
                 crate::ui::result_grid::view_result_grid(rs, active, vis_rows, ctx, app)
             } else {
                 z_empty_state(

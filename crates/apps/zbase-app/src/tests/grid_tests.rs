@@ -83,7 +83,7 @@ fn ssms_grid_autofit_resize_hscroll_cell_copy_and_headless_render() {
 
     // Horizontal scroll clamps cleanly across wide 12-column result set.
     let rs = app.tabs[0].active_result_set().expect("wide rs");
-    let (s0, e0) = app.visible_col_range(rs, &app.tabs[0], 1100.0, false);
+    let (s0, e0) = app.visible_col_range_for_cols(&rs.columns, &app.tabs[0], 1100.0, false);
     assert_eq!(s0, 0);
     assert!(e0 < 12);
 
@@ -453,4 +453,76 @@ fn zero_alloc_filter_matches_numeric_null_and_utf8_text() {
     app.tabs[0].grid_filter.value = "NULL".into();
     app.tabs[0].rebuild_grid_view_indices();
     assert_eq!(app.tabs[0].filtered_indices.as_deref(), Some(&[1, 2][..]));
+}
+
+#[test]
+fn virtual_grid_10m_rows_f64_scroll_goto_dynamic_gutter_and_selection() {
+    use std::sync::{Arc, Mutex};
+    use zbase_core::{DbKind, RemotePagedStore, RemoteTableSpec, VirtualGridSource};
+    use zero_ui::{AppEvent, KeyCode};
+
+    assert!(crate::app::grid_ops::dynamic_gutter_width(10_000_000) >= 84.0);
+
+    let mut app = ZBaseApp::new();
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.bootstrap(&mut ctx);
+
+    let cols = vec![
+        ColumnSchema {
+            name: "id".into(),
+            col_type: ColumnType::Int64,
+        },
+        ColumnSchema {
+            name: "label".into(),
+            col_type: ColumnType::Text,
+        },
+    ];
+    let first_page = ResultSet {
+        columns: cols.clone(),
+        data: vec![
+            ColumnData::from_i64(vec![Some(1), Some(2)]),
+            ColumnData::from_text(vec![Some("alpha".into()), Some("beta".into())]),
+        ],
+    };
+    let spec = RemoteTableSpec {
+        schema: "dbo".into(),
+        table: "big_ledger".into(),
+        db_kind: DbKind::Mssql,
+        pk_columns: vec!["id".into()],
+    };
+    let store = RemotePagedStore::new(spec, cols, 10_000_000, Some(first_page));
+    let source = VirtualGridSource::RemotePaged(Arc::new(Mutex::new(store)));
+    app.apply_virtual_table_opened(0, source);
+    assert_eq!(app.active_row_count_u64(), 10_000_000);
+
+    // f64 scrollbar drag near the bottom of 10M rows reaches >9.9M without f32 ULP quantization.
+    app.dispatch_drag(
+        AppCommand::ResultScrollTrack,
+        5.0,
+        396.0,
+        Rect::new(0.0, 0.0, 10.0, 400.0),
+        &ctx,
+    );
+    assert!(
+        app.tabs[0].scroll_row > 9_800_000,
+        "expected scroll_row near bottom, got {}",
+        app.tabs[0].scroll_row
+    );
+
+    // Ctrl+G Go-to-Row jumps to exact 1-based row with comma formatting.
+    app.dispatch(AppCommand::ToggleGoToRow, &mut ctx);
+    assert!(app.tabs[0].go_to_row_open);
+    app.update(AppEvent::TextInput("9,999,980".into()), &mut ctx);
+    app.update(AppEvent::KeyPress(KeyCode::Enter), &mut ctx);
+    assert!(!app.tabs[0].go_to_row_open);
+    assert_eq!(app.tabs[0].selected_row, Some(9_999_979));
+
+    // Clicking visible row 3 when scrolled to 9_999_970 selects exact u64 row 9_999_973.
+    app.tabs[0].scroll_row = 9_999_970;
+    app.dispatch(AppCommand::SelectResultRow(3), &mut ctx);
+    assert_eq!(app.tabs[0].selected_row, Some(9_999_973));
+
+    // Render full workspace UI while scrolled near 10M with skeleton placeholders for unloaded page.
+    let (nodes, quads, texts, _) = zero_ui::run_headless_smoke_test(&app, &ctx, 1360.0, 840.0);
+    assert!(nodes > 20 && quads > 5 && texts > 5);
 }

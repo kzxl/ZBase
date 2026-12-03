@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use zbase_core::{
     ActiveSessionInfo, ConnectionProfile, DbError, DbaMonitorSnapshot, EnvGuard, MessageSeverity,
-    QueryMessage, QueryOutput, TableStorageInfo,
+    QueryMessage, QueryOutput, ResultSet, TableStorageInfo,
 };
 use zbase_dialect::{split_batches, SqlDialectKind};
 
@@ -17,6 +17,61 @@ pub(crate) fn execute_sqlite_batches(
     cancelled: &Arc<AtomicBool>,
     sql: &str,
     timeout_secs: Option<u64>,
+) -> Result<QueryOutput, DbError> {
+    let mut dummy = |_rs: ResultSet, _last: bool| true;
+    execute_sqlite_impl(
+        conn,
+        profile,
+        max_rows,
+        0,
+        interrupt,
+        cancelled,
+        sql,
+        timeout_secs,
+        None,
+        &mut dummy,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_sqlite_streaming(
+    conn: &Mutex<Connection>,
+    profile: &ConnectionProfile,
+    interrupt: &Arc<rusqlite::InterruptHandle>,
+    cancelled: &Arc<AtomicBool>,
+    sql: &str,
+    timeout_secs: Option<u64>,
+    chunk_rows: usize,
+    on_chunk: &mut dyn FnMut(ResultSet, bool) -> bool,
+) -> Result<QueryOutput, DbError> {
+    let mut sink = |_rs: ResultSet, _last: bool| true;
+    let _ = &mut sink;
+    execute_sqlite_impl(
+        conn,
+        profile,
+        0,
+        chunk_rows.max(1),
+        interrupt,
+        cancelled,
+        sql,
+        timeout_secs,
+        Some(on_chunk),
+        &mut sink,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_sqlite_impl(
+    conn: &Mutex<Connection>,
+    profile: &ConnectionProfile,
+    max_rows: usize,
+    chunk_rows: usize,
+    interrupt: &Arc<rusqlite::InterruptHandle>,
+    cancelled: &Arc<AtomicBool>,
+    sql: &str,
+    timeout_secs: Option<u64>,
+    stream_cb: Option<&mut dyn FnMut(ResultSet, bool) -> bool>,
+    _unused: &mut dyn FnMut(ResultSet, bool) -> bool,
 ) -> Result<QueryOutput, DbError> {
     EnvGuard::check_sql(profile.env, profile.read_only, sql)?;
     let batches = split_batches(sql, SqlDialectKind::Sqlite);
@@ -47,7 +102,16 @@ pub(crate) fn execute_sqlite_batches(
     });
 
     let started = Instant::now();
-    let res = run_batches_inner(conn, max_rows, &batches, cancelled, &timed_out, timeout_secs);
+    let res = run_batches_inner(
+        conn,
+        max_rows,
+        chunk_rows,
+        &batches,
+        cancelled,
+        &timed_out,
+        timeout_secs,
+        stream_cb,
+    );
 
     {
         let (lock, cv) = &*done_pair;
@@ -65,13 +129,16 @@ pub(crate) fn execute_sqlite_batches(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_batches_inner(
     conn_mutex: &Mutex<Connection>,
     max_rows: usize,
+    chunk_rows: usize,
     batches: &[String],
     cancelled: &Arc<AtomicBool>,
     timed_out: &Arc<AtomicBool>,
     timeout_secs: Option<u64>,
+    mut stream_cb: Option<&mut dyn FnMut(ResultSet, bool) -> bool>,
 ) -> Result<QueryOutput, DbError> {
     let conn = conn_mutex.lock().unwrap_or_else(|e| e.into_inner());
     let mut output = QueryOutput::default();
@@ -105,6 +172,22 @@ fn run_batches_inner(
                 severity: MessageSeverity::Info,
                 line: None,
                 text: format!("{changed} row(s) affected."),
+            });
+        } else if let Some(ref mut cb) = stream_cb {
+            let mut truncated = false;
+            let rows = decode::stream_result_set(
+                &mut stmt,
+                col_count,
+                0,
+                chunk_rows,
+                *cb,
+                &mut truncated,
+            )
+            .map_err(map_err_fn)?;
+            output.messages.push(QueryMessage {
+                severity: MessageSeverity::Info,
+                line: None,
+                text: format!("{rows} row(s) returned."),
             });
         } else {
             let (rs, truncated) =
