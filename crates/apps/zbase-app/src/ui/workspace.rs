@@ -1,11 +1,12 @@
 use crate::app::command::AppCommand;
 use crate::app::state::{compute_result_visible_rows, QueryExecState, QueryTabState, ResultTabView};
+use crate::app::v4::editor_ext::extract_error_lines;
 use crate::app::ZBaseApp;
 use zbase_core::{DbKind, MessageSeverity, QueryOutput};
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_card, z_empty_state, z_error_state, z_icon,
-    z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state, CursorKind, Element,
-    StatusTone, UiContext, ZIcon,
+    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_card, z_empty_state,
+    z_error_state, z_icon, z_skeleton_rows, z_splitter_h, z_status_pill, z_text_input_state,
+    CursorKind, Element, StatusTone, UiContext, ZIcon,
 };
 
 pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -17,13 +18,16 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
         return col().flex_1().h_full().p(12.0).child(tab_bar);
     };
 
-    let editor_el = super::sql_editor::view_sql_editor(
+    let editor_el = super::sql_editor::view_sql_editor_enhanced(
         &active.editor,
         s.sql_placeholder,
         s.lines_unit,
         app.editor_rows,
         AppCommand::FocusEditor.to_id(),
         t,
+        active.highlight_cache.cached_lines(&active.editor.value),
+        &active.error_lines,
+        active.editor_scroll_x,
     );
 
     let vis_rows = compute_result_visible_rows(ctx.window_size.1, app.editor_rows);
@@ -41,12 +45,31 @@ pub fn view_workspace(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 z_skeleton_rows(8, t)
             }
         }
-        QueryExecState::Error(err) => z_error_state(
-            "Query Execution Error",
-            err,
-            Some((s.run_query, AppCommand::RunQuery.to_id())),
-            t,
-        ),
+        QueryExecState::Error(err) => {
+            let err_lines = extract_error_lines(err);
+            let mut wrap = col().w_full().gap(6.0).child(z_error_state(
+                "Query Execution Error",
+                err,
+                Some((s.run_query, AppCommand::RunQuery.to_id())),
+                t,
+            ));
+            if !err_lines.is_empty() {
+                let mut jump_row = row().w_full().gap(6.0).items_center().child(
+                    text("Jump to error line:")
+                        .font_size(11.0)
+                        .color(t.text_muted),
+                );
+                for ln in err_lines {
+                    jump_row = jump_row.child(z_button_secondary(
+                        &format!("Line {ln}"),
+                        AppCommand::JumpToEditorLine(ln).to_id(),
+                        t,
+                    ));
+                }
+                wrap = wrap.child(jump_row);
+            }
+            wrap
+        }
         QueryExecState::Ready(output) => view_ready_output(output, active, vis_rows, ctx, app),
     };
 
@@ -231,14 +254,26 @@ fn view_ready_output(
                         MessageSeverity::Warning => ("WARN", StatusTone::Warning),
                         MessageSeverity::Error => ("ERR", StatusTone::Danger),
                     };
-                    card = card.child(
-                        row()
-                            .w_full()
-                            .gap(8.0)
-                            .items_center()
-                            .child(z_status_pill(badge, tone, t))
-                            .child(text(&msg.text).font_size(12.0).mono().color(t.text_primary)),
-                    );
+                    let mut line_row = row()
+                        .w_full()
+                        .gap(8.0)
+                        .items_center()
+                        .child(z_status_pill(badge, tone, t))
+                        .child(
+                            text(&msg.text)
+                                .font_size(12.0)
+                                .mono()
+                                .flex_1()
+                                .color(t.text_primary),
+                        );
+                    for ln in extract_error_lines(&msg.text) {
+                        line_row = line_row.child(z_button_ghost(
+                            &format!("Line {ln}"),
+                            AppCommand::JumpToEditorLine(ln).to_id(),
+                            t,
+                        ));
+                    }
+                    card = card.child(line_row);
                 }
             }
             card

@@ -15,6 +15,7 @@ pub mod editor_ops;
 pub mod formatter;
 pub mod highlight;
 mod lexer;
+pub mod mongo_format;
 pub mod splitter;
 pub mod variables;
 
@@ -27,7 +28,7 @@ pub use editor_ops::{
 };
 pub use formatter::{format_sql, FormatOptions};
 pub use highlight::{highlight_sql_lines, HighlightSpan, SqlHighlightKind};
-pub use splitter::{split_batches, SqlDialectKind};
+pub use splitter::{extract_statement_at_cursor, split_batches, SqlDialectKind};
 pub use variables::{
     compute_benchmark_stats, extract_sql_variables, substitute_sql_variables, BenchmarkStats,
 };

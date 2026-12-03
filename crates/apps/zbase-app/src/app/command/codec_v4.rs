@@ -28,6 +28,17 @@ pub(super) const fn to_id_v4(cmd: AppCommand) -> Option<ActionId> {
         AppCommand::TxBegin => Some(TAG_TX_BEGIN),
         AppCommand::TxCommit => Some(TAG_TX_COMMIT),
         AppCommand::TxRollback => Some(TAG_TX_ROLLBACK),
+        AppCommand::RunStatementAtCursor => Some(TAG_RUN_STATEMENT_AT_CURSOR),
+        AppCommand::EditorUndo => Some(TAG_EDITOR_UNDO),
+        AppCommand::EditorRedo => Some(TAG_EDITOR_REDO),
+        AppCommand::JumpToEditorLine(line) => {
+            Some(BASE_JUMP_TO_EDITOR_LINE + (line as u64) % V4_LINE_RANGE_LEN)
+        }
+        AppCommand::BrowseSqlFile => Some(TAG_BROWSE_SQL_FILE),
+        AppCommand::BrowseImportFile => Some(TAG_BROWSE_IMPORT_FILE),
+        AppCommand::BrowseGitRepoDir => Some(TAG_BROWSE_GIT_REPO_DIR),
+        AppCommand::BrowseSslCaCert => Some(TAG_BROWSE_SSL_CA_CERT),
+        AppCommand::BrowseSshKey => Some(TAG_BROWSE_SSH_KEY),
         _ => None,
     }
 }
@@ -57,8 +68,19 @@ pub(super) const fn from_id_v4(id: ActionId) -> Option<AppCommand> {
         TAG_TX_BEGIN => Some(AppCommand::TxBegin),
         TAG_TX_COMMIT => Some(AppCommand::TxCommit),
         TAG_TX_ROLLBACK => Some(AppCommand::TxRollback),
+        TAG_RUN_STATEMENT_AT_CURSOR => Some(AppCommand::RunStatementAtCursor),
+        TAG_EDITOR_UNDO => Some(AppCommand::EditorUndo),
+        TAG_EDITOR_REDO => Some(AppCommand::EditorRedo),
+        TAG_BROWSE_SQL_FILE => Some(AppCommand::BrowseSqlFile),
+        TAG_BROWSE_IMPORT_FILE => Some(AppCommand::BrowseImportFile),
+        TAG_BROWSE_GIT_REPO_DIR => Some(AppCommand::BrowseGitRepoDir),
+        TAG_BROWSE_SSL_CA_CERT => Some(AppCommand::BrowseSslCaCert),
+        TAG_BROWSE_SSH_KEY => Some(AppCommand::BrowseSshKey),
         x if x >= BASE_TOGGLE_IMPORT_COL && x < BASE_TOGGLE_IMPORT_COL + V4_RANGE_LEN => {
             Some(AppCommand::ToggleImportColumn((x - BASE_TOGGLE_IMPORT_COL) as usize))
+        }
+        x if x >= BASE_JUMP_TO_EDITOR_LINE && x < BASE_JUMP_TO_EDITOR_LINE + V4_LINE_RANGE_LEN => {
+            Some(AppCommand::JumpToEditorLine((x - BASE_JUMP_TO_EDITOR_LINE) as usize))
         }
         _ => None,
     }

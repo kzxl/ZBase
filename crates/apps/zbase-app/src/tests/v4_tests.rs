@@ -1,4 +1,5 @@
 use crate::app::command::{AppCommand, ConnectField};
+use crate::app::v4::editor_ext::{extract_error_lines, EditorHighlightCache, EditorHistory};
 use crate::app::v4::tx_ops::TxState;
 use crate::app::ZBaseApp;
 use crate::engine::query_pool::{PoolResponse, QueryPool, TxOpKind};
@@ -35,6 +36,15 @@ fn v4_commands_are_bijective() {
         AppCommand::TxBegin,
         AppCommand::TxCommit,
         AppCommand::TxRollback,
+        AppCommand::RunStatementAtCursor,
+        AppCommand::EditorUndo,
+        AppCommand::EditorRedo,
+        AppCommand::JumpToEditorLine(42),
+        AppCommand::BrowseSqlFile,
+        AppCommand::BrowseImportFile,
+        AppCommand::BrowseGitRepoDir,
+        AppCommand::BrowseSslCaCert,
+        AppCommand::BrowseSshKey,
     ];
     let mut seen = HashSet::new();
     for cmd in cmds {
@@ -287,4 +297,59 @@ fn query_pool_executes_concurrent_tabs_on_sqlite_file() {
     assert!(tab101_done, "tab 101 should complete");
     assert!(tab202_done, "tab 202 should complete");
     assert!(tab101_committed, "tab 101 should commit TX");
+}
+
+#[test]
+fn editor_history_highlight_cache_error_jump_and_run_at_cursor() {
+    // 1. EditorHistory coalesce & undo/redo
+    let mut hist = EditorHistory::default();
+    hist.record_edit("".into(), 0, 1); // initial snapshot ""
+    hist.record_edit("S".into(), 1, 2); // rapid 1-char typing -> coalesced
+    assert_eq!(hist.undo("SE", 2), Some(("".into(), 0)));
+    assert_eq!(hist.redo("", 0), Some(("SE".into(), 2)));
+
+    hist.record_edit("SE".into(), 2, 10); // multi-char paste -> new frame
+    assert_eq!(hist.undo("SELECT * ;", 10), Some(("SE".into(), 2)));
+
+    // 2. EditorHighlightCache
+    let mut cache = EditorHighlightCache::default();
+    let sql = "SELECT 1;\nSELECT Code FROM Invoices;";
+    assert!(cache.cached_lines(sql).is_none());
+    cache.ensure(sql, zbase_dialect::SqlDialectKind::Sqlite);
+    assert_eq!(cache.cached_lines(sql).map(|l| l.len()), Some(2));
+    assert!(cache.cached_lines("SELECT 2;").is_none());
+
+    // 3. Error line parser
+    assert_eq!(
+        extract_error_lines("Msg 102, Line 12: syntax; LINE 3: unexpected token"),
+        vec![3, 12]
+    );
+
+    // 4. App RunStatementAtCursor, Undo/Redo, JumpToEditorLine, native dialog guard, render
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let mut app = ZBaseApp::new();
+    app.bootstrap(&mut ctx);
+    assert!(!app.native_dialogs_enabled);
+
+    app.tabs[0].editor.value = "SELECT 1 AS FirstCol;\nSELECT Code FROM Invoices;".into();
+    app.tabs[0].editor.cursor = app.tabs[0].editor.value.find("Code").expect("cursor");
+    app.dispatch(AppCommand::RunStatementAtCursor, &mut ctx);
+    let rs = app.tabs[0].active_result_set().expect("result set");
+    assert_eq!(rs.columns[0].name, "Code");
+
+    // Jump to line 2 + horizontal scroll + error gutter + headless render
+    app.tabs[0].error_lines = vec![1];
+    app.tabs[0].editor_scroll_x = 3;
+    app.dispatch(AppCommand::JumpToEditorLine(2), &mut ctx);
+    assert!(app.tabs[0].editor.focused);
+    assert_eq!(app.tabs[0].editor.cursor, "SELECT 1 AS FirstCol;\n".len());
+    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 20);
+
+    // Non-blocking Browse* no-op guard in headless mode
+    app.dispatch(AppCommand::BrowseSqlFile, &mut ctx);
+    app.dispatch(AppCommand::BrowseImportFile, &mut ctx);
+    app.dispatch(AppCommand::BrowseGitRepoDir, &mut ctx);
+    app.dispatch(AppCommand::BrowseSslCaCert, &mut ctx);
+    app.dispatch(AppCommand::BrowseSshKey, &mut ctx);
 }

@@ -17,6 +17,16 @@ pub(super) const TAG_TOGGLE_TX_MODE: u64 = 315;
 pub(super) const TAG_TX_BEGIN: u64 = 316;
 pub(super) const TAG_TX_COMMIT: u64 = 317;
 pub(super) const TAG_TX_ROLLBACK: u64 = 318;
+pub(super) const TAG_RUN_STATEMENT_AT_CURSOR: u64 = 319;
+pub(super) const TAG_EDITOR_UNDO: u64 = 320;
+pub(super) const TAG_EDITOR_REDO: u64 = 321;
+pub(super) const TAG_BROWSE_SQL_FILE: u64 = 322;
+pub(super) const TAG_BROWSE_IMPORT_FILE: u64 = 323;
+pub(super) const TAG_BROWSE_GIT_REPO_DIR: u64 = 324;
+pub(super) const TAG_BROWSE_SSL_CA_CERT: u64 = 325;
+pub(super) const TAG_BROWSE_SSH_KEY: u64 = 326;
 
 pub(super) const BASE_TOGGLE_IMPORT_COL: u64 = 50_000;
+pub(super) const BASE_JUMP_TO_EDITOR_LINE: u64 = 51_000;
 pub(super) const V4_RANGE_LEN: u64 = 1_000;
+pub(super) const V4_LINE_RANGE_LEN: u64 = 10_000;

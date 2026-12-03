@@ -3,6 +3,7 @@ use super::state::{
     compute_virtual_col_widths, NoticeBanner, QueryExecState, QueryTabState, ResultTabView,
     SessionState,
 };
+use super::v4::editor_ext::extract_error_lines;
 use super::v4::tx_ops::TxState;
 use super::ZBaseApp;
 use crate::engine::query_pool::TxOpKind;
@@ -37,6 +38,7 @@ impl ZBaseApp {
             tab.virtual_filtered_rows = None;
             tab.virtual_sorted_rows = None;
             tab.virtual_compute_rx = None;
+            tab.error_lines.clear();
             tab.exec_state = QueryExecState::Executing;
             let tab_id = tab.tab_id;
             let auto_begin_tx = tab.tx_state == TxState::ManualIdle;
@@ -124,6 +126,7 @@ impl ZBaseApp {
             Ok(out) => {
                 let rows = out.result_sets.first().map(|r| r.row_count()).unwrap_or(0);
                 let elapsed = out.elapsed_ms;
+                tab.error_lines.clear();
                 tab.result_view = if out.result_sets.is_empty() {
                     ResultTabView::Messages
                 } else {
@@ -139,6 +142,7 @@ impl ZBaseApp {
             }
             Err(err) => {
                 let msg = err.to_string();
+                tab.error_lines = extract_error_lines(&msg);
                 tab.exec_state = QueryExecState::Error(msg.clone());
                 self.engine.record_history(&db_name, &sql, 0, 0, Some(&msg));
                 self.notice = Some(NoticeBanner {

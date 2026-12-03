@@ -111,6 +111,11 @@ pub(super) fn view_editor_action_bar(app: &ZBaseApp, ctx: &UiContext) -> Element
         .clip()
         .child(primary_btn)
         .child(z_button_secondary(
+            "Stmt",
+            AppCommand::RunStatementAtCursor.to_id(),
+            t,
+        ))
+        .child(z_button_secondary(
             s.est_plan,
             AppCommand::RunEstimatedPlan.to_id(),
             t,

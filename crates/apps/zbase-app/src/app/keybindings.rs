@@ -71,5 +71,24 @@ pub fn map_key_to_command(
     if key == KeyCode::F5 {
         return Some(AppCommand::RunQuery);
     }
+    if matches!(app.overlay, ActiveOverlay::None) && modifiers.ctrl && key == KeyCode::Enter {
+        return Some(AppCommand::RunStatementAtCursor);
+    }
+    if matches!(app.overlay, ActiveOverlay::None)
+        && app
+            .tabs
+            .get(app.active_tab)
+            .is_some_and(|t| t.editor.focused)
+    {
+        if modifiers.ctrl && modifiers.shift && key == KeyCode::KeyZ {
+            return Some(AppCommand::EditorRedo);
+        }
+        if modifiers.ctrl && key == KeyCode::KeyZ {
+            return Some(AppCommand::EditorUndo);
+        }
+        if modifiers.ctrl && key == KeyCode::KeyY {
+            return Some(AppCommand::EditorRedo);
+        }
+    }
     None
 }

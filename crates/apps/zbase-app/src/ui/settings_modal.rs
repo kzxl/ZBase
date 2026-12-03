@@ -209,6 +209,11 @@ pub fn view_settings_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                             t,
                         )))
                         .child(z_button_secondary(
+                            "Browse...",
+                            AppCommand::BrowseGitRepoDir.to_id(),
+                            t,
+                        ))
+                        .child(z_button_secondary(
                             app.tr_ext().apply,
                             AppCommand::ApplySettingsGitDir.to_id(),
                             t,

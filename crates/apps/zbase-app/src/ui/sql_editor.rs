@@ -35,14 +35,17 @@ pub fn sql_editor_layout(total_lines: usize, visible_lines: usize) -> TextAreaLa
     }
 }
 
-/// Multi-line SQL editor with syntax highlighting, line-number gutter, caret, and selection highlight.
-pub fn view_sql_editor(
+#[allow(clippy::too_many_arguments)]
+pub fn view_sql_editor_enhanced(
     state: &TextAreaState,
     placeholder: &str,
     lines_unit: &str,
     visible_lines: usize,
     action: ActionId,
     theme: &ZTheme,
+    cached_lines: Option<&[Vec<HighlightSpan>]>,
+    error_lines: &[usize],
+    scroll_x: usize,
 ) -> Element {
     let vis = visible_lines.max(2);
     let line_h = SQL_EDITOR_LINE_H;
@@ -56,7 +59,14 @@ pub fn view_sql_editor(
         theme.border_default
     };
 
-    let highlighted_lines = highlight_sql_lines(&state.value);
+    let computed_lines;
+    let highlighted_lines: &[Vec<HighlightSpan>] = match cached_lines {
+        Some(c) => c,
+        None => {
+            computed_lines = highlight_sql_lines(&state.value);
+            &computed_lines
+        }
+    };
     let gutter_w = sql_editor_gutter_width(total_lines);
 
     let mut lines_col = col().flex_1().min_w(0.0).gap(1.0).clip();
@@ -90,59 +100,82 @@ pub fn view_sql_editor(
                 continue;
             }
 
-            let spans = highlighted_lines
+            let raw_spans = highlighted_lines
                 .get(line_idx)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
+            let is_err_line = error_lines.contains(&(line_idx + 1));
             let line_no = text(format!("{}", line_idx + 1))
                 .w(gutter_w)
                 .font_size(11.0)
                 .mono()
-                .color(theme.text_muted);
+                .when(is_err_line, |el| el.bold().color(theme.danger))
+                .when(!is_err_line, |el| el.color(theme.text_muted));
 
             let mut code_row = row().flex_1().min_w(0.0).h(line_h).items_center().clip();
             let line_clean = raw_line.strip_suffix('\r').unwrap_or(raw_line);
             let line_clean_len = line_clean.len();
+            let shift = if scroll_x > 0 {
+                line_clean
+                    .char_indices()
+                    .nth(scroll_x)
+                    .map(|(b, _)| b)
+                    .unwrap_or(line_clean_len)
+            } else {
+                0
+            };
+            let shifted_line = &line_clean[shift..];
+            let shifted_spans_owned;
+            let spans: &[HighlightSpan] = if shift > 0 {
+                shifted_spans_owned = shift_spans(raw_spans, shift);
+                &shifted_spans_owned
+            } else {
+                raw_spans
+            };
 
             if let Some((sel_s, sel_e)) = sel {
                 let ov_s = sel_s.max(line_start).min(line_start + line_clean_len);
                 let ov_e = sel_e.max(line_start).min(line_start + line_clean_len);
-                if ov_e > ov_s {
+                let rel_s = (ov_s - line_start).saturating_sub(shift);
+                let rel_e = (ov_e - line_start).saturating_sub(shift);
+                if rel_e > rel_s {
                     code_row = render_spans_with_selection(
                         code_row,
-                        line_clean,
+                        shifted_line,
                         spans,
-                        ov_s - line_start,
-                        ov_e - line_start,
+                        rel_s,
+                        rel_e,
                         theme,
                     );
                 } else {
-                    code_row = render_plain_spans(code_row, line_clean, spans, theme);
+                    code_row = render_plain_spans(code_row, shifted_line, spans, theme);
                 }
             } else if state.focused && cur >= line_start && cur <= line_end {
-                let rel_cur = (cur - line_start).min(line_clean_len);
+                let rel_cur = (cur - line_start).min(line_clean_len).saturating_sub(shift);
                 code_row = render_spans_with_caret(
                     code_row,
-                    line_clean,
+                    shifted_line,
                     spans,
                     rel_cur,
                     &state.preedit,
                     theme,
                 );
             } else {
-                code_row = render_plain_spans(code_row, line_clean, spans, theme);
+                code_row = render_plain_spans(code_row, shifted_line, spans, theme);
             }
 
-            lines_col = lines_col.child(
-                row()
-                    .w_full()
-                    .h(line_h)
-                    .gap(SQL_EDITOR_GUTTER_GAP)
-                    .items_center()
-                    .clip()
-                    .child(line_no)
-                    .child(code_row),
-            );
+            let mut full_row = row()
+                .w_full()
+                .h(line_h)
+                .gap(SQL_EDITOR_GUTTER_GAP)
+                .items_center()
+                .clip()
+                .child(line_no)
+                .child(code_row);
+            if is_err_line {
+                full_row = full_row.rounded(3.0).bg(theme.danger.with_alpha(0.10));
+            }
+            lines_col = lines_col.child(full_row);
         }
     }
 
@@ -194,10 +227,14 @@ pub fn view_sql_editor(
         )
         .child(spacer())
         .child(
-            text(format!("Ln {cur_line}, Col {cur_col}"))
-                .font_size(10.5)
-                .mono()
-                .color(theme.text_muted),
+            text(if scroll_x > 0 {
+                format!("Ln {cur_line}, Col {cur_col} (H+{scroll_x})")
+            } else {
+                format!("Ln {cur_line}, Col {cur_col}")
+            })
+            .font_size(10.5)
+            .mono()
+            .color(theme.text_muted),
         );
 
     col()
@@ -376,4 +413,16 @@ fn clamp_boundary(s: &str, idx: usize) -> usize {
         i -= 1;
     }
     i
+}
+
+fn shift_spans(spans: &[HighlightSpan], shift: usize) -> Vec<HighlightSpan> {
+    spans
+        .iter()
+        .filter(|sp| sp.end > shift)
+        .map(|sp| HighlightSpan {
+            start: sp.start.saturating_sub(shift),
+            end: sp.end.saturating_sub(shift),
+            kind: sp.kind,
+        })
+        .collect()
 }

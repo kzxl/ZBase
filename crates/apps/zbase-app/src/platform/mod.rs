@@ -1,4 +1,5 @@
 pub mod config;
+pub mod file_dialog;
 pub mod i18n;
 pub mod i18n_ext;
 mod i18n_ext_asia;

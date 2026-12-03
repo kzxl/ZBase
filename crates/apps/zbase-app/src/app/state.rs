@@ -184,6 +184,10 @@ pub struct QueryTabState {
     pub virtual_compute_rx: Option<Receiver<VirtualComputeResult>>,
     pub go_to_row_open: bool,
     pub go_to_row_input: TextInputState,
+    pub editor_history: crate::app::v4::editor_ext::EditorHistory,
+    pub highlight_cache: crate::app::v4::editor_ext::EditorHighlightCache,
+    pub error_lines: Vec<usize>,
+    pub editor_scroll_x: usize,
 }
 
 impl QueryTabState {
@@ -193,6 +197,8 @@ impl QueryTabState {
         let mut editor = TextAreaState::default();
         editor.value = sql;
         editor.cursor = cursor;
+        let mut highlight_cache = crate::app::v4::editor_ext::EditorHighlightCache::default();
+        highlight_cache.ensure(&editor.value, zbase_dialect::SqlDialectKind::Sqlite);
         Self {
             tab_id: NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed),
             tx_state: crate::app::v4::tx_ops::TxState::AutoCommit,
@@ -228,6 +234,10 @@ impl QueryTabState {
             virtual_compute_rx: None,
             go_to_row_open: false,
             go_to_row_input: TextInputState::default(),
+            editor_history: crate::app::v4::editor_ext::EditorHistory::default(),
+            highlight_cache,
+            error_lines: Vec::new(),
+            editor_scroll_x: 0,
         }
     }
 

@@ -4,8 +4,8 @@ use crate::app::connect_state::ConnectFormState;
 use crate::app::v4::connect_ext::SshAuthChoice;
 use zbase_core::{DbKind, SslMode};
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_checkbox, z_icon, z_text_input_state,
-    CursorKind, Element, UiContext, ZIcon,
+    box_el, col, row, spacer, text, z_button_ghost, z_button_secondary, z_checkbox, z_icon,
+    z_text_input_state, CursorKind, Element, UiContext, ZIcon,
 };
 
 pub(super) fn render_ssl_and_ssh_section(form: &ConnectFormState, ctx: &UiContext) -> Element {
@@ -46,16 +46,28 @@ pub(super) fn render_ssl_and_ssh_section(form: &ConnectFormState, ctx: &UiContex
                             .child(z_icon(ZIcon::ChevronDown, 10.0, t.text_muted)),
                     ),
             )
-            .child(col().flex_1().min_w(0.0).child(labeled_input(
-                "CA Certificate (optional PEM)",
-                &form.ca_cert_path,
-                match form.ssl_mode {
-                    SslMode::VerifyCa | SslMode::VerifyFull => "/path/to/ca.pem",
-                    _ => "optional",
-                },
-                ConnectField::CaCert,
-                ctx,
-            )));
+            .child(
+                row()
+                    .flex_1()
+                    .min_w(0.0)
+                    .gap(6.0)
+                    .items_end()
+                    .child(col().flex_1().min_w(0.0).child(labeled_input(
+                        "CA Certificate (optional PEM)",
+                        &form.ca_cert_path,
+                        match form.ssl_mode {
+                            SslMode::VerifyCa | SslMode::VerifyFull => "/path/to/ca.pem",
+                            _ => "optional",
+                        },
+                        ConnectField::CaCert,
+                        ctx,
+                    )))
+                    .child(z_button_secondary(
+                        "Browse",
+                        AppCommand::BrowseSslCaCert.to_id(),
+                        t,
+                    )),
+            );
         out = out.child(ssl_row);
     }
 
@@ -162,13 +174,24 @@ pub(super) fn render_ssl_and_ssh_section(form: &ConnectFormState, ctx: &UiContex
             );
 
         if form.ssh.auth_choice == SshAuthChoice::PrivateKey {
-            box_ssh = box_ssh.child(labeled_input(
-                "Private Key Path",
-                &form.ssh.key_path,
-                "~/.ssh/id_ed25519",
-                ConnectField::SshKeyPath,
-                ctx,
-            ));
+            box_ssh = box_ssh.child(
+                row()
+                    .w_full()
+                    .gap(6.0)
+                    .items_end()
+                    .child(col().flex_1().min_w(0.0).child(labeled_input(
+                        "Private Key Path",
+                        &form.ssh.key_path,
+                        "~/.ssh/id_ed25519",
+                        ConnectField::SshKeyPath,
+                        ctx,
+                    )))
+                    .child(z_button_secondary(
+                        "Browse",
+                        AppCommand::BrowseSshKey.to_id(),
+                        t,
+                    )),
+            );
         }
         if form.ssh.auth_choice != SshAuthChoice::Agent {
             let sec_ph = if form.ssh.secret_stored_unchanged {

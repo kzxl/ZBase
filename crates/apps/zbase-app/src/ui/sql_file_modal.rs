@@ -2,8 +2,8 @@ use crate::app::command::AppCommand;
 use crate::app::state::ActiveOverlay;
 use crate::app::ZBaseApp;
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_button_primary, z_text_input_state,
-    CursorKind, Element, UiContext,
+    box_el, col, row, spacer, text, z_button_ghost, z_button_primary, z_button_secondary,
+    z_text_input_state, CursorKind, Element, UiContext,
 };
 
 pub fn view_rename_or_file_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
@@ -120,12 +120,23 @@ fn view_sql_file_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                 .font_size(11.5)
                 .color(t.text_secondary),
         )
-        .child(z_text_input_state(
-            &app.v2.sql_file.path_input,
-            s.file_path_label,
-            AppCommand::OpenSqlFileModal(save_mode).to_id(),
-            t,
-        ))
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .child(box_el().flex_1().min_w(0.0).child(z_text_input_state(
+                    &app.v2.sql_file.path_input,
+                    s.file_path_label,
+                    AppCommand::OpenSqlFileModal(save_mode).to_id(),
+                    t,
+                )))
+                .child(z_button_secondary(
+                    "Browse...",
+                    AppCommand::BrowseSqlFile.to_id(),
+                    t,
+                )),
+        )
         .child(recent_list)
         .child(
             row()

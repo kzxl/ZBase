@@ -101,6 +101,7 @@ pub struct ZBaseApp {
     pub git_drifts: Vec<DriftEntry>,
     pub drawer: DrawerCache,
     pub notice: Option<NoticeBanner>,
+    pub native_dialogs_enabled: bool,
     pub v2: v2_state::V2UiState,
     pub engine: WorkbenchEngine,
 }
@@ -169,6 +170,7 @@ impl ZBaseApp {
             git_drifts: Vec::new(),
             drawer: DrawerCache::default(),
             notice: None,
+            native_dialogs_enabled: false,
             v2: v2_state::V2UiState::default(),
             engine: WorkbenchEngine::default(),
         }
@@ -421,20 +423,44 @@ impl ZApplication for ZBaseApp {
             }
         }
 
+        let dialect = self.active_sql_dialect();
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             tab.editor.visible_lines = self.editor_rows.max(2);
-            let route_to_editor = tab.editor.focused
-                && !matches!(
+            let skip_editor_key = matches!(
+                event,
+                AppEvent::KeyPress(KeyCode::F5) | AppEvent::RightClick { .. }
+            ) || (ctx.modifiers.ctrl
+                && matches!(
                     event,
-                    AppEvent::KeyPress(KeyCode::F5) | AppEvent::RightClick { .. }
-                )
+                    AppEvent::KeyPress(KeyCode::Enter)
+                        | AppEvent::KeyPress(KeyCode::KeyZ)
+                        | AppEvent::KeyPress(KeyCode::KeyY)
+                ));
+            let route_to_editor = tab.editor.focused
+                && !skip_editor_key
                 && (!matches!(event, AppEvent::MouseWheel { .. }) || in_editor_band);
             if route_to_editor {
-                if matches!(event, AppEvent::MouseWheel { .. }) {
-                    tab.editor.handle_event(&event, ctx.modifiers);
+                if let AppEvent::MouseWheel { delta_y, .. } = event {
+                    if ctx.modifiers.shift {
+                        if delta_y < 0.0 {
+                            tab.editor_scroll_x = tab.editor_scroll_x.saturating_add(8);
+                        } else if delta_y > 0.0 {
+                            tab.editor_scroll_x = tab.editor_scroll_x.saturating_sub(8);
+                        }
+                    } else {
+                        tab.editor.handle_event(&event, ctx.modifiers);
+                    }
                     return;
                 }
+                let prev_val = tab.editor.value.clone();
+                let prev_cur = tab.editor.cursor;
                 tab.editor.handle_event(&event, ctx.modifiers);
+                if tab.editor.value != prev_val {
+                    tab.editor_history
+                        .record_edit(prev_val, prev_cur, tab.editor.value.len());
+                    tab.error_lines.clear();
+                    tab.highlight_cache.ensure(&tab.editor.value, dialect);
+                }
             }
         }
 

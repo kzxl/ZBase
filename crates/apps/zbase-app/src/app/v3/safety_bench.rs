@@ -101,6 +101,22 @@ impl ZBaseApp {
         let Some(sql) = self.resolve_active_sql() else {
             return;
         };
+        self.execute_sql_with_safety(sql, bypass_confirm);
+    }
+
+    pub fn execute_sql_with_safety(&mut self, mut sql: String, bypass_confirm: bool) {
+        if !self.v2.v3.sql_vars.entries.is_empty() {
+            let bindings: Vec<(String, String)> = self
+                .v2
+                .v3
+                .sql_vars
+                .entries
+                .iter()
+                .map(|e| (e.name.clone(), e.input.value.clone()))
+                .collect();
+            let dialect_mssql = self.active_db_kind == DbKind::Mssql;
+            sql = substitute_sql_variables(&sql, &bindings, dialect_mssql);
+        }
         if sql.trim().is_empty() {
             self.execute_resolved_sql(sql);
             return;

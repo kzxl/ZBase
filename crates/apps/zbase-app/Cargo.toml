@@ -18,6 +18,7 @@ zbase-catalog = { workspace = true }
 zbase-core = { workspace = true }
 zbase-dialect = { workspace = true }
 zbase-git = { workspace = true }
+zbase-mongo = { workspace = true }
 zbase-mssql = { workspace = true }
 zbase-mysql = { workspace = true }
 zbase-plan = { workspace = true }
@@ -27,4 +28,5 @@ zero-concurrency = { workspace = true }
 zero-ui = { workspace = true }
 cosmic-text = "0.13"
 png = "0.18"
+rfd = "0.15"
 tiny-skia = "0.11"

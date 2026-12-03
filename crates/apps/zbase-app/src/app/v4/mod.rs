@@ -1,4 +1,5 @@
 pub mod connect_ext;
+pub mod editor_ext;
 pub mod import_ops;
 pub mod state;
 pub mod tx_ops;
@@ -43,6 +44,15 @@ impl ZBaseApp {
             AppCommand::TxBegin => self.run_active_tx_op(TxOpKind::Begin),
             AppCommand::TxCommit => self.run_active_tx_op(TxOpKind::Commit),
             AppCommand::TxRollback => self.run_active_tx_op(TxOpKind::Rollback),
+            AppCommand::RunStatementAtCursor => self.run_statement_at_cursor(),
+            AppCommand::EditorUndo => self.editor_undo(),
+            AppCommand::EditorRedo => self.editor_redo(),
+            AppCommand::JumpToEditorLine(line) => self.jump_to_editor_line(line, ctx),
+            AppCommand::BrowseSqlFile => self.browse_sql_file(),
+            AppCommand::BrowseImportFile => self.browse_import_file(),
+            AppCommand::BrowseGitRepoDir => self.browse_git_repo_dir(),
+            AppCommand::BrowseSslCaCert => self.browse_ssl_ca_cert(),
+            AppCommand::BrowseSshKey => self.browse_ssh_key(),
             _ => {
                 let _ = ctx;
             }

@@ -38,7 +38,8 @@ fn main() {
         return;
     }
 
-    let app = ZBaseApp::new();
+    let mut app = ZBaseApp::new();
+    app.native_dialogs_enabled = true;
     if let Err(err) = run("ZBase — Multi-DB Workbench", 1360, 840, app) {
         eprintln!("Failed to launch zbase: {err}");
         std::process::exit(1);

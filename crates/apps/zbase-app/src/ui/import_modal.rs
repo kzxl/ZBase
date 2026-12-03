@@ -58,6 +58,11 @@ fn view_import_data_modal(app: &ZBaseApp, ctx: &UiContext) -> Element {
                     t,
                 )))
                 .child(z_button_secondary(
+                    "Browse...",
+                    AppCommand::BrowseImportFile.to_id(),
+                    t,
+                ))
+                .child(z_button_secondary(
                     "Preview",
                     AppCommand::PreviewImportFile.to_id(),
                     t,

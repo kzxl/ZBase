@@ -292,6 +292,15 @@ pub enum AppCommand {
     TxBegin,
     TxCommit,
     TxRollback,
+    RunStatementAtCursor,
+    EditorUndo,
+    EditorRedo,
+    JumpToEditorLine(usize),
+    BrowseSqlFile,
+    BrowseImportFile,
+    BrowseGitRepoDir,
+    BrowseSslCaCert,
+    BrowseSshKey,
 }
 
 impl AppCommand {

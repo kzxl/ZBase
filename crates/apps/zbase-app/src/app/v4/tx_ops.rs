@@ -1,9 +1,10 @@
+use super::editor_ext::extract_error_lines;
 use crate::app::state::{
     compute_virtual_col_widths, NoticeBanner, QueryExecState, QueryTabState, ResultTabView,
 };
 use crate::app::ZBaseApp;
 use crate::engine::query_pool::TxOpKind;
-use zbase_core::{DbKind, QueryOutput, VirtualGridSource};
+use zbase_core::{DbKind, MessageSeverity, QueryOutput, VirtualGridSource};
 use zero_ui::StatusTone;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -163,6 +164,16 @@ impl ZBaseApp {
             tab.virtual_source = None;
             tab.virtual_streaming = false;
             tab.virtual_busy_label = None;
+            tab.error_lines.clear();
+            for m in &output.messages {
+                if m.severity == MessageSeverity::Error {
+                    for ln in extract_error_lines(&m.text) {
+                        if !tab.error_lines.contains(&ln) {
+                            tab.error_lines.push(ln);
+                        }
+                    }
+                }
+            }
             tab.result_view = if output.result_sets.is_empty() {
                 ResultTabView::Messages
             } else {
@@ -266,6 +277,7 @@ impl ZBaseApp {
             ran_sql = tab.last_executed_sql.clone();
             tab.virtual_streaming = false;
             tab.virtual_busy_label = None;
+            tab.error_lines = extract_error_lines(&error);
             tab.exec_state = QueryExecState::Error(error.clone());
         }
         self.engine
